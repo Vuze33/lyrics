@@ -146,7 +146,10 @@ function cleanAlbumTitle(value){
 function isUsableAlbumTitle(value,track='',allowTitleTrack=false){
  const title=cleanAlbumTitle(value),key=norm(title);
  if(!title||key.length<3||(!allowTitleTrack&&key===norm(track)))return false;
- if(/^(?:e|single|ep|album|unknown|various artists|untitled)$/i.test(title))return false;
+ // Reject placeholders often returned by lyric databases or incomplete release metadata.
+ // Exact matching keeps legitimate album titles such as "Unknown Pleasures" valid.
+ const placeholders=new Set(['e','single','ep','album','unknown','unknown album','album unknown','untitled','various artists','no album','not available','n a','none','null','undefined']);
+ if(placeholders.has(key))return false;
  if(/^(?:https?:|[0-9a-f]{8}-[0-9a-f-]{27})/i.test(title))return false;
  return true;
 }
@@ -217,17 +220,25 @@ async function findReleases(track,artist){
  const directAlbumGroups=[];
  const directAlbumSeen=new Set();
  const groupQueries=[
-  `release:${q(track)} AND artistname:${q(artist)}`,
-  `release:${q(track)} AND artist:${q(artist)}`
+  // `releasegroup` searches the actual album/release-group title; this is
+  // essential for title-track albums such as "The Sign" by Ace of Base.
+  `releasegroup:${q(track)} AND artistname:${q(artist)}`,
+  `releasegroup:${q(track)} AND artist:${q(artist)}`,
+  // Keep `release` as a complementary query for cases where the song title
+  // occurs on an album whose title is different from the track.
+  `release:${q(track)} AND artistname:${q(artist)}`
  ];
  for(const query of groupQueries){
   try{
-   const groupSearch=await mb('release-group/?limit=50&type=album&query='+encodeURIComponent(query));
+   const groupSearch=await mb('release-group/?limit=50&query='+encodeURIComponent(query));
    (groupSearch?.['release-groups']||[]).forEach(g=>{
-    if(!g?.id||!g.title||!/^(album|ep)$/i.test(g['primary-type']||'Album'))return;
+    const title=String(g?.title||'').trim();
+    const primaryType=String(g?.['primary-type']||g?.primarytype||g?.type||'');
+    if(!g?.id||!title||!/^(album|ep)$/i.test(primaryType))return;
+    if(!isUsableAlbumTitle(title,track,true))return;
     if(directAlbumSeen.has(g.id))return;
     directAlbumSeen.add(g.id);
-    const item={gid:g.id,album:g.title,primaryType:g['primary-type']||'Album',year:String(g['first-release-date']||'').slice(0,4),directReleaseMatch:true};
+    const item={gid:g.id,album:title,primaryType,year:String(g?.['first-release-date']||'').slice(0,4),directReleaseMatch:true};
     directAlbumGroups.push(item);
     if(!groupMap.has(g.id))groupMap.set(g.id,item);
    });
@@ -277,7 +288,7 @@ function renderAlbums(albums){
  const unique=new Map();
  (albums||[]).forEach(g=>{
   const name=String(g?.album||g?.title||'').trim(),key=norm(name);
-  if(name&&key.length>=3&&!/^(single|various artists|unknown|e)$/i.test(name)&&!unique.has(key))unique.set(key,{...g,album:name});
+  if(name&&key.length>=3&&isUsableAlbumTitle(name,'',true)&&!unique.has(key))unique.set(key,{...g,album:name});
  });
  const list=[...unique.values()].slice(0,5);
  if(!list.length)return null;
@@ -1167,7 +1178,7 @@ function iramaBox(results,track,artist){
 /* Album unboxings: wait until MusicBrainz has confirmed album/release-group names.
    Search with exactly: <album name> unboxing. Do not add artist or apply video-quality filters. */
 async function findUnboxings(albumRows){
- const albums=[...new Set((albumRows||[]).map(a=>String(a.album||a.title||'').trim()).filter(Boolean))].slice(0,5);
+ const albums=[...new Set((albumRows||[]).map(a=>String(a.album||a.title||'').trim()).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,5);
  if(!albums.length)return null;
  const box=E('div');box.appendChild(H2('Album unboxings · YouTube'));
  const found=[];const failed=[];
@@ -1457,7 +1468,7 @@ async function run(){
   vinyl.forEach(r=>{const k=r.gid||norm(r.album);const g=groups.get(k)||{album:r.album,gid:r.gid,years:new Set(),countries:new Set(),labels:new Set(),n:0,source:'MusicBrainz vinyl edition'};if(r.year)g.years.add(r.year);if(r.country)g.countries.add(r.country);if(r.label)g.labels.add(r.label);g.n++;groups.set(k,g)});
   const albumRows=[...groups.values()].map(g=>({...g,years:[...g.years].sort(),year:[...g.years].sort().join('–'),country:[...g.countries].join(', '),label:[...g.labels].join(', ')})).sort((a,b)=>(a.years[0]||'9999').localeCompare(b.years[0]||'9999'));
   const albumNames=[],albumKeys=new Set();
-  const addMatchAlbum=name=>{const value=String(name||'').trim(),key=norm(value);if(value&&key&&!albumKeys.has(key)){albumKeys.add(key);albumNames.push(value)}};
+  const addMatchAlbum=name=>{const value=String(name||'').trim(),key=norm(value);if(isUsableAlbumTitle(value,'',true)&&key&&!albumKeys.has(key)){albumKeys.add(key);albumNames.push(value)}};
   if(selectedLyric?.albumName)addMatchAlbum(selectedLyric.albumName);
   (mbData.all||[]).forEach(r=>addMatchAlbum(r.album||r.title));
   albumRows.forEach(r=>addMatchAlbum(r.album));
@@ -1489,7 +1500,7 @@ async function run(){
   // track title accidentally misread as an album.
   (mbData.unboxingAlbums||[]).forEach(x=>addAlbum(x.album,x.directReleaseMatch?'MusicBrainz release match':'MusicBrainz parent album',!!x.directReleaseMatch||!!x.relatedFromSingle));
   musicBrainzAlbums.filter(x=>/^(album|ep)$/i.test(x.primaryType||'')&&!x.comp&&!/live|soundtrack|spoken/i.test((x.secondaryTypes||[]).join(' '))).forEach(x=>addAlbum(x.album,'MusicBrainz album'));
-  if(!candidates.length&&selectedLyric?.albumName)addAlbum(selectedLyric.albumName,'LRCLIB album fallback');
+  if(!candidates.length&&selectedLyric?.albumName&&isUsableAlbumTitle(selectedLyric.albumName,track,false))addAlbum(selectedLyric.albumName,'LRCLIB album fallback');
   activeSearch.albums=candidates.slice(0,5);
   appendExtra(renderAlbums(activeSearch.albums,[]));
   if(activeSearch.albums.length){
