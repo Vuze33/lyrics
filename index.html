@@ -227,8 +227,8 @@ async function findReleases(track,artist,albumTitle=''){
    if(directAlbumGroups.length&&norm(directAlbumGroups[0].album)===norm(albumTitle||track))break;
   }catch(error){errors.push(error)}
  }
+ let list=[];
  if(!knownMatches.length){
-  let list=[];
   try{
    const rec=await mb('recording/?limit=30&query='+encodeURIComponent('recording:'+q(track)+' AND artistname:'+q(artist)));
    list=rec?.recordings||[];
