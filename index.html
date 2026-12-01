@@ -143,9 +143,9 @@ function cleanAlbumTitle(value){
   .replace(/\bPt\.?\s*(\d+)\b/ig,'Part $1')
   .replace(/\s+/g,' ').trim();
 }
-function isUsableAlbumTitle(value,track=''){
+function isUsableAlbumTitle(value,track='',allowTitleTrack=false){
  const title=cleanAlbumTitle(value),key=norm(title);
- if(!title||key.length<3||key===norm(track))return false;
+ if(!title||key.length<3||(!allowTitleTrack&&key===norm(track)))return false;
  if(/^(?:e|single|ep|album|unknown|various artists|untitled)$/i.test(title))return false;
  if(/^(?:https?:|[0-9a-f]{8}-[0-9a-f-]{27})/i.test(title))return false;
  return true;
@@ -209,16 +209,30 @@ async function findReleases(track,artist){
   return{id:x.id,album:g.title||x.title,title:x.title,gid:g.id||'',primaryType:g['primary-type']||'',secondaryTypes,year:(x.date||'').slice(0,4),date:x.date||'',country:x.country||'',label:[...new Set((x['label-info']||[]).map(l=>l.label?.name).filter(Boolean))].join(' / '),fmts,vinyl:fmts.length>0&&fmts.every(f=>/vinyl/i.test(f)),comp:/compilation/i.test(secondaryTypes.join())||/various/i.test((x['artist-credit']||[]).map(a=>a.name).join())};
  });
 
- // Include exact release-group search hits as well: recording->release browsing can
- // omit a single group when a recording has many releases.
+ // Include exact release-group matches as well. Search the release title because
+ // MusicBrainz release-group search indexes the titles of releases within a group
+ // under the documented `release` field (not `releasegroup`).
  const groupMap=new Map();
  all.forEach(r=>{if(r.gid&&!groupMap.has(r.gid))groupMap.set(r.gid,{gid:r.gid,album:r.album,primaryType:r.primaryType})});
- try{
-  const groupSearch=await mb('release-group/?limit=25&query='+encodeURIComponent(`releasegroup:${q(track)} AND artistname:${q(artist)}`));
-  (groupSearch?.['release-groups']||[]).forEach(g=>{
-   if(g?.id&&!groupMap.has(g.id))groupMap.set(g.id,{gid:g.id,album:g.title||'',primaryType:g['primary-type']||''});
-  });
- }catch(_){/* The recording-linked release list remains the primary source. */}
+ const directAlbumGroups=[];
+ const directAlbumSeen=new Set();
+ const groupQueries=[
+  `release:${q(track)} AND artistname:${q(artist)}`,
+  `release:${q(track)} AND artist:${q(artist)}`
+ ];
+ for(const query of groupQueries){
+  try{
+   const groupSearch=await mb('release-group/?limit=50&type=album&query='+encodeURIComponent(query));
+   (groupSearch?.['release-groups']||[]).forEach(g=>{
+    if(!g?.id||!g.title||!/^(album|ep)$/i.test(g['primary-type']||'Album'))return;
+    if(directAlbumSeen.has(g.id))return;
+    directAlbumSeen.add(g.id);
+    const item={gid:g.id,album:g.title,primaryType:g['primary-type']||'Album',year:String(g['first-release-date']||'').slice(0,4),directReleaseMatch:true};
+    directAlbumGroups.push(item);
+    if(!groupMap.has(g.id))groupMap.set(g.id,item);
+   });
+  }catch(_){/* Keep other MusicBrainz paths available if one query is unavailable. */}
+ }
 
  const singles=[...groupMap.values()].filter(g=>/^(single|ep)$/i.test(g.primaryType||'')).slice(0,12);
  const relatedAlbums=[];
@@ -254,7 +268,9 @@ async function findReleases(track,artist){
    }
   }catch(_){/* A failed relationship lookup must not poison normal album candidates. */}
  }
- return{recordings:list.length,total:all.length,all,vinyl:all.filter(x=>x.vinyl),unboxingAlbums:relatedAlbums};
+ const unboxingMap=new Map();
+ [...directAlbumGroups,...relatedAlbums].forEach(x=>{if(x?.gid&&!unboxingMap.has(x.gid))unboxingMap.set(x.gid,x)});
+ return{recordings:list.length,total:all.length,all,vinyl:all.filter(x=>x.vinyl),unboxingAlbums:[...unboxingMap.values()]};
 }
 async function caaScan(rels){const items=[];let done=0;async function one(r){try{const d=await fetchJSON('https://coverartarchive.org/release/'+r.id,{},10000);(d.images||[]).forEach(im=>{const types=(im.types||[]).join(', ');items.push({key:im.image,url:im.image,thumb:im.thumbnails?.['500']||im.thumbnails?.large||im.image,title:r.album,album:r.album,year:r.year,country:r.country,label:r.label,sub:[types||'Image',r.year,r.country,r.label].filter(Boolean).join(' · '),page:'https://musicbrainz.org/release/'+r.id,booklet:/booklet/i.test(types),releaseId:r.id})})}catch(e){}done++;secondaryProgress(`Checking cover and booklet scans… ${done}/${rels.length}`)}const pool=[...rels];await Promise.all([0,1,2].map(async()=>{while(pool.length){const item=pool.shift();if(item)await one(item);await sleep(200)}}));return items}
 function renderAlbums(albums){
@@ -1463,12 +1479,15 @@ async function run(){
    return score(b)-score(a);
   });
   const candidates=[],seenAlbums=new Set();
-  const addAlbum=(name,source='')=>{
+  const addAlbum=(name,source='',allowTitleTrack=false)=>{
    const value=cleanAlbumTitle(name).replace(/\s+/g,' ').trim(),key=norm(value);
-   if(!isUsableAlbumTitle(value,track)||!key||seenAlbums.has(key))return;
+   if(!isUsableAlbumTitle(value,track,allowTitleTrack)||!key||seenAlbums.has(key))return;
    seenAlbums.add(key);candidates.push({album:value,source});
   };
-  (mbData.unboxingAlbums||[]).forEach(x=>addAlbum(x.album,'MusicBrainz parent album'));
+  // Direct MusicBrainz release-group hits can be title-track albums, e.g.
+  // "The Sign" by Ace of Base. These are verified album matches, not a duplicate
+  // track title accidentally misread as an album.
+  (mbData.unboxingAlbums||[]).forEach(x=>addAlbum(x.album,x.directReleaseMatch?'MusicBrainz release match':'MusicBrainz parent album',!!x.directReleaseMatch||!!x.relatedFromSingle));
   musicBrainzAlbums.filter(x=>/^(album|ep)$/i.test(x.primaryType||'')&&!x.comp&&!/live|soundtrack|spoken/i.test((x.secondaryTypes||[]).join(' '))).forEach(x=>addAlbum(x.album,'MusicBrainz album'));
   if(!candidates.length&&selectedLyric?.albumName)addAlbum(selectedLyric.albumName,'LRCLIB album fallback');
   activeSearch.albums=candidates.slice(0,5);
