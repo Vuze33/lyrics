@@ -243,6 +243,25 @@ async function findReleases(track,artist,albumTitle=''){
   addQuery('release:'+q(track)+' AND artistname:'+q(artist),'release',track);
  }
  let exactAlbumGroupFound=false;
+ const releaseSearches=[];
+ if(isUsableAlbumTitle(albumTitle,'',false))releaseSearches.push({title:albumTitle,query:'release:'+q(albumTitle)+' AND artistname:'+q(artist)});
+ if(!albumKey||albumKey!==trackKey)releaseSearches.push({title:track,query:'release:'+q(track)+' AND artistname:'+q(artist)});
+ for(const search of releaseSearches){
+  try{
+   const data=await mb('release/?limit=100&query='+encodeURIComponent(search.query)+'&inc=artist-credits+labels+media+release-groups');
+   (data?.releases||[]).forEach(r=>{
+    const g=r?.['release-group']||{};
+    const groupTitle=String(g.title||'').trim();
+    const releaseTitle=String(r?.title||'').trim();
+    if(!titleMatches(releaseTitle,search.title)&&!titleMatches(groupTitle,search.title))return;
+    if(!isUsableAlbumTitle(groupTitle||releaseTitle,'',true))return;
+    const releaseArtist=(r?.['artist-credit']||[]).map(c=>c?.name||c?.artist?.name||'').join(' ');
+    if(releaseArtist&&norm(releaseArtist)!==norm(artist)&&!norm(releaseArtist).includes(norm(artist))&&!norm(artist).includes(norm(releaseArtist)))return;
+    addRelease(r);
+    if(g.id)addGroup({gid:g.id,album:groupTitle||releaseTitle,primaryType:g['primary-type']||'Album',year:String(r.date||'').slice(0,4)},true);
+   });
+  }catch(error){errors.push(error)}
+ }
  for(const search of groupQueries){
   try{
    const data=await mb('release-group/?limit=50&query='+encodeURIComponent(search.query));
@@ -299,7 +318,7 @@ async function findReleases(track,artist,albumTitle=''){
   for(const recording of recordings.slice(0,8)){
    secondaryProgress('Searching album editions in MusicBrainz…');
    let offset=0;
-   for(let page=0;page<3;page++){
+   for(let page=0;page<15;page++){
     try{
      const data=await mb('release?recording='+encodeURIComponent(recording.id)+'&limit=100&offset='+offset+'&inc=artist-credits+labels+media+release-groups');
      const rows=data?.releases||[];
@@ -336,7 +355,10 @@ async function findReleases(track,artist,albumTitle=''){
   } 
   }catch(error){errors.push(error)}
  }
- const groupsToExpand=[...directAlbumGroups,...relatedAlbums].slice(0,10);
+ const groupsToExpand=[...directAlbumGroups,...relatedAlbums].sort((a,b)=>{
+  const score=g=>(titleMatches(g.album,albumTitle)?20:0)+(g.directReleaseMatch?5:0);
+  return score(b)-score(a);
+ }).slice(0,15);
  for(const group of groupsToExpand){
   try{
    const detail=await getReleaseGroupReleases(group.gid);
@@ -422,7 +444,7 @@ async function caaScan(rels,groups=[]){
   if(count>0)groupsWithArtwork.add(group.gid);
   if(done<uniqueGroups.size+uniqueReleases.size)await sleep(500);
  }
- const releases=[...uniqueReleases.values()].filter(r=>!r.gid||!groupsWithArtwork.has(r.gid));
+ const releases=[...uniqueReleases.values()];
  for(const release of releases){
   await request('https://coverartarchive.org/release/'+release.id,release,'release');
   if(done<uniqueGroups.size+uniqueReleases.size)await sleep(500);
@@ -1592,7 +1614,11 @@ async function run(){
   secondaryProgress('Checking Cover Art Archive for booklets and covers…');
   const releaseMap=new Map();
   [...(mbData.coverArtReleases||[]),...(mbData.all||[]).sort((a,b)=>Number(!!b.vinyl)-Number(!!a.vinyl))].forEach(r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)});
-  const rels=[...releaseMap.values()].slice(0,60);
+  const albumTitle=selectedLyric?.albumName||'';
+  const rels=[...releaseMap.values()].sort((a,b)=>{
+   const score=r=>(norm(r.title)===norm(albumTitle)?50:0)+(norm(r.album)===norm(albumTitle)?30:0)+(r.vinyl?10:0);
+   return score(b)-score(a);
+  }).slice(0,100);
   const artGroups=[...(mbData.coverArtGroups||[])].sort((a,b)=>{
    const score=x=>(/^(album)$/i.test(x.primaryType||'')?30:/^(ep)$/i.test(x.primaryType||'')?20:/^(single)$/i.test(x.primaryType||'')?5:0)+(x.directReleaseMatch?8:0);
    return score(b)-score(a);
