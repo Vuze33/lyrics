@@ -452,29 +452,39 @@ async function findReleases(track,artist,albumTitle=''){
   error:!hasData&&errors.length?new Error('MusicBrainz did not return usable album or release data: '+errors.slice(0,2).map(e=>e.message||String(e)).join('; ')):null
  };
 }
+function isCompilationArtworkTarget(item={}){
+ const title=[item.album,item.title,item.name].filter(Boolean).join(' ');
+ const secondary=Array.isArray(item.secondaryTypes)?item.secondaryTypes:[];
+ return !!item.comp||secondary.some(value=>/compilation/i.test(String(value)))||
+  /\b(?:greatest hits|best of|the hits|hits? collection|anthology|compilation|complete collection|essential(?:s)?|definitive collection)\b/i.test(title);
+}
 async function caaScan(rels,groups=[]){
  const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map();
- (rels||[]).forEach(r=>{if(r?.id&&!uniqueReleases.has(r.id))uniqueReleases.set(r.id,r)});
- (groups||[]).forEach(g=>{
+ const MAX_GROUP_REQUESTS=4,MAX_RELEASE_REQUESTS=8;
+ (rels||[]).filter(r=>!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
+  if(r?.id&&!uniqueReleases.has(r.id)&&uniqueReleases.size<MAX_RELEASE_REQUESTS)uniqueReleases.set(r.id,r);
+ });
+ (groups||[]).filter(g=>!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g?.primaryType||'Album')).forEach(g=>{
   const gid=g?.gid||g?.id;
-  if(gid&&!uniqueGroups.has(gid))uniqueGroups.set(gid,{...g,gid,album:g.album||g.title||''});
+  if(gid&&!uniqueGroups.has(gid)&&uniqueGroups.size<MAX_GROUP_REQUESTS)uniqueGroups.set(gid,{...g,gid,album:g.album||g.title||''});
  });
  let done=0,failed=0;
  function addImages(data,item,kind){
   let added=0;
   (data?.images||[]).forEach(im=>{
+   const types=Array.isArray(im.types)?im.types.map(value=>String(value).trim()):[];
+   if(!types.some(type=>norm(type)==='booklet'))return;
    const image=String(im.image||'').replace(/^http:/i,'https:');
    if(!image||seenImages.has(image))return;
    seenImages.add(image);
    const thumbs=im.thumbnails||{};
    const thumb=String(thumbs['500']||thumbs['1200']||thumbs.large||thumbs['250']||image).replace(/^http:/i,'https:');
    const page=String(data.release||'').trim()||(kind==='group'?'https://musicbrainz.org/release-group/'+item.gid:'https://musicbrainz.org/release/'+item.id);
-   const types=(im.types||[]).join(', ');
    items.push({
-    key:image,url:image,thumb,title:item.album||item.title||'Cover Art',
+    key:image,url:image,thumb,title:item.album||item.title||'Booklet',
     album:item.album||item.title||'',year:item.year||'',country:item.country||'',
-    label:item.label||'',sub:[types||'Image',item.year,item.country,item.label,kind==='group'?'Release-group artwork':'Release artwork'].filter(Boolean).join(' · '),
-    page,booklet:/booklet/i.test(types),releaseId:item.id||'',releaseGroupId:item.gid||''
+    label:item.label||'',sub:['Booklet',item.year,item.country,item.label,kind==='group'?'Release-group booklet':'Release booklet'].filter(Boolean).join(' · '),
+    page,booklet:true,releaseId:item.id||'',releaseGroupId:item.gid||''
    });
    added++;
   });
@@ -496,20 +506,20 @@ async function caaScan(rels,groups=[]){
    if(attempt<2)await sleep(1800*(attempt+1));
   }
   done++;
-  secondaryProgress('Checking album covers and booklet scans… '+done+' checked');
+  secondaryProgress('Checking booklet scans only… '+done+'/'+(uniqueGroups.size+uniqueReleases.size)+' checked');
   if(data)return addImages(data,item,kind);
   if(lastError&&!String(lastError?.message||lastError).includes('HTTP 404'))failed++;
   return 0;
  }
  for(const group of uniqueGroups.values()){
   await request('https://coverartarchive.org/release-group/'+group.gid,group,'group');
-  if(done<uniqueGroups.size+uniqueReleases.size)await sleep(500);
+  if(done<uniqueGroups.size+uniqueReleases.size)await sleep(350);
  }
  for(const release of uniqueReleases.values()){
   await request('https://coverartarchive.org/release/'+release.id,release,'release');
-  if(done<uniqueGroups.size+uniqueReleases.size)await sleep(500);
+  if(done<uniqueGroups.size+uniqueReleases.size)await sleep(350);
  }
- return{items,failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size};
+ return{items,failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size,limit:MAX_GROUP_REQUESTS+MAX_RELEASE_REQUESTS};
 }
 function renderAlbums(albums){
  const unique=new Map();
@@ -1744,31 +1754,31 @@ async function run(){
   secondaryProgress('Checking regional collector archives for exact matches…');
   try{const collectorMatches=await findCollectorSourceMatches(track,artist);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){}
 
-  secondaryProgress('Checking Cover Art Archive for booklets and covers…');
+  secondaryProgress('Checking Cover Art Archive for booklet scans only…');
   const releaseMap=new Map();
   [...(mbData.coverArtReleases||[]),...(mbData.all||[])].forEach(r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)});
   const albumTitle=selectedLyric?.albumName||'';
-  const rels=[...releaseMap.values()].sort((a,b)=>{
+  const rels=[...releaseMap.values()].filter(r=>!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).sort((a,b)=>{
    const score=r=>(norm(r.title)===norm(albumTitle)?50:0)+(norm(r.album)===norm(albumTitle)?30:0);
    return score(b)-score(a);
-  }).slice(0,100);
-  const artGroups=[...(mbData.coverArtGroups||[])].sort((a,b)=>{
-   const score=x=>(/^(album)$/i.test(x.primaryType||'')?30:/^(ep)$/i.test(x.primaryType||'')?20:/^(single)$/i.test(x.primaryType||'')?5:0)+(x.directReleaseMatch?8:0);
+  }).slice(0,8);
+  const artGroups=[...(mbData.coverArtGroups||[])].filter(g=>!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g.primaryType||'')).sort((a,b)=>{
+   const score=x=>(/^(album)$/i.test(x.primaryType||'')?30:20)+(x.directReleaseMatch?8:0);
    return score(b)-score(a);
-  }).slice(0,10);
+  }).slice(0,4);
   const caaResult=await caaScan(rels,artGroups);
   const imgs=caaResult.items;
   const sorted=[...imgs].sort((a,b)=>(!!marks[b.key]-!!marks[a.key])||(Number(b.booklet)-Number(a.booklet)));
-  const art=E('div');art.appendChild(H2(`Booklets and covers · Cover Art Archive (${sorted.length})`));
+  const art=E('div');art.appendChild(H2(`Booklet scans · Cover Art Archive (${sorted.length})`));
   if(!sorted.length){
    const diag=mbData.diagnostics||{};
-   const note=caaResult.failed?'Cover Art Archive could not be fully checked because some requests failed.': 'No Cover Art Archive images were returned.';
+   const note=caaResult.failed?'Some Cover Art Archive booklet checks could not be completed.': 'No images classified as Booklet were returned.';
    const formatSummary=(albumRows||[]).flatMap(row=>row.formats||[]).filter((value,index,array)=>array.indexOf(value)===index).slice(0,8).join(', ');
-   art.appendChild(E('div','note',note+' MusicBrainz: '+(diag.groupCount||0)+' album group(s), '+(diag.releaseCount||0)+' release(s); artist '+(diag.artistName||diag.artistId?'matched':'not matched')+(diag.artistId?' ['+diag.artistId+']':'')+', artist lookup '+(diag.artistLookupGroupCount||0)+' group(s), '+(diag.artistBrowsePages||0)+' browse page(s) / '+(diag.browseResultCount||0)+' group(s), '+(diag.recordingCount||0)+' recording match(es), '+(diag.groupSearchResults||0)+' group-search result(s), '+(diag.releaseSearchResults||0)+' release-search result(s), '+(diag.artistPageMatches||0)+' artist-page match(es).'+(diag.artistLookupSample?.length?' Lookup sample: '+diag.artistLookupSample.join(' · ')+'.':'')+(diag.browseSample?.length?' Browse sample: '+diag.browseSample.join(' · ')+'.':'')+(diag.browseResponseKeys?.length?' Browse keys: '+diag.browseResponseKeys.join(', ')+'.':'')+(diag.matchedGroups?.length?' Matched groups: '+diag.matchedGroups.map(g=>g.title+' ('+g.type+') ['+g.id+']').join(' · ')+'.':'')+' CAA: '+caaResult.checked+' request(s), '+caaResult.failed+' failed.'+(diag.searchErrors?.length?' MB errors: '+diag.searchErrors.join(' | ')+'.':'')+(formatSummary?' Formats checked: '+formatSummary+'.':'')));
+   art.appendChild(E('div','note',note+' MusicBrainz: '+(diag.groupCount||0)+' album group(s), '+(diag.releaseCount||0)+' release(s); artist '+(diag.artistName||diag.artistId?'matched':'not matched')+(diag.artistId?' ['+diag.artistId+']':'')+', artist lookup '+(diag.artistLookupGroupCount||0)+' group(s), '+(diag.artistBrowsePages||0)+' browse page(s) / '+(diag.browseResultCount||0)+' group(s), '+(diag.recordingCount||0)+' recording match(es), '+(diag.groupSearchResults||0)+' group-search result(s), '+(diag.releaseSearchResults||0)+' release-search result(s), '+(diag.artistPageMatches||0)+' artist-page match(es).'+(diag.artistLookupSample?.length?' Lookup sample: '+diag.artistLookupSample.join(' · ')+'.':'')+(diag.browseSample?.length?' Browse sample: '+diag.browseSample.join(' · ')+'.':'')+(diag.browseResponseKeys?.length?' Browse keys: '+diag.browseResponseKeys.join(', ')+'.':'')+(diag.matchedGroups?.length?' Matched groups: '+diag.matchedGroups.map(g=>g.title+' ('+g.type+') ['+g.id+']').join(' · ')+'.':'')+' CAA booklet checks: '+caaResult.checked+'/'+caaResult.limit+' maximum, '+caaResult.groups+' group(s), '+caaResult.releases+' release(s); '+caaResult.failed+' failed.'+(diag.searchErrors?.length?' MB errors: '+diag.searchErrors.join(' | ')+'.':'')+(formatSummary?' Formats checked: '+formatSummary+'.':'')));
   }
   else{const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid)}appendExtra(art);
   progress.textContent='Additional searches complete.';
-  status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet/cover image(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
+  status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet scan(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
  }catch(e){status('Search error: '+e.message);out.appendChild(E('div','note error',e.stack||e.message))}
  finally{$('#go').disabled=false}
 }
