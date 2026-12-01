@@ -790,7 +790,9 @@ function parolesMusiqueCandidateUrls(source,baseUrl='https://www.paroles-musique
  const urls=[];
  const add=raw=>{
   try{
-   const url=new URL(raw,baseUrl);
+   const value=String(raw||'').trim();
+   const candidate=/^(?:https?:\/\/|\/|\.\/|\.\.\/)/i.test(value)?value:'/'+value;
+   const url=new URL(candidate,baseUrl);
    if(!/^(?:www\.)?paroles-musique\.com$/i.test(url.hostname))return;
    if(!/^\/(?:eng\/)?paroles-/i.test(url.pathname))return;
    if(!/-lyrics(?:,|%2c)p?\d+/i.test(url.pathname))return;
