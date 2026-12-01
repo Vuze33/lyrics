@@ -779,43 +779,63 @@ function extractParolesMusiqueLyrics(raw,track=''){
  const htmlLyrics=extractLyricsFromHtml(raw);
  return htmlLyrics||'';
 }
+function parolesMusiqueCandidateUrls(source){
+ const text=String(source||'').replace(/\\u0026/gi,'&').replace(/&amp;/gi,'&').replace(/\\\//g,'/');
+ const matches=text.match(/(?:https?:\/\/(?:www\.)?paroles-musique\.com)?\/(?:eng\/)?paroles-[A-Za-z0-9_%.,'()!~+_-]+/gi)||[];
+ const urls=[];
+ for(const raw of matches){
+  try{
+   const url=new URL(raw.replace(/[),.;\]]+$/,''),'https://www.paroles-musique.com');
+   if(!/^(?:www\.)?paroles-musique\.com$/i.test(url.hostname))continue;
+   if(!/^\/(?:eng\/)?paroles-/i.test(url.pathname))continue;
+   if(!/(?:-lyrics|%2c|,p\d+)/i.test(url.pathname))continue;
+   if(!urls.includes(url.href))urls.push(url.href);
+  }catch(_){}
+ }
+ return urls;
+}
+function parolesMusiqueLanguage(page,lyrics){
+ const match=String(page||'').match(/(?:est une chanson en|is a song in|song in|language\s*:\s*)([a-zÀ-ÿ-]+)/i);
+ const language=String(match?.[1]||'').toLocaleLowerCase();
+ if(/^(?:espagnol|español|spanish|castellano)$/.test(language))return'es';
+ if(/^(?:portugais|português|portuguese|portugues)$/.test(language))return'pt';
+ const inferred=inferYoutubeLyricsLocale(lyrics);
+ return inferred==='es'||inferred==='pt'?inferred:'';
+}
 async function parolesMusiqueSearch(track,artist){
- const query='site:paroles-musique.com "'+track+'" "'+artist+'"';
- const searchUrl='https://www.google.com/search?q='+encodeURIComponent(query);
+ const query='site:paroles-musique.com/paroles- "'+track+'" "'+artist+'"';
+ const encoded=encodeURIComponent(query);
  const discoveryUrls=[
-  'https://r.jina.ai/http://www.google.com/search?q='+encodeURIComponent(query),
-  'https://r.jina.ai/http://html.duckduckgo.com/html/?q='+encodeURIComponent(query)
+  'https://r.jina.ai/http://www.google.com/search?q='+encoded,
+  'https://r.jina.ai/http://html.duckduckgo.com/html/?q='+encoded,
+  'https://r.jina.ai/http://www.bing.com/search?q='+encoded
  ];
  const candidates=[];
- for(const url of discoveryUrls){
+ for(const searchUrl of discoveryUrls){
   try{
-   const body=await fetchText(url,{headers:{Accept:'text/plain'}},13000);
-   const matches=body.match(/https?:\/\/(?:www\.)?paroles-musique\.com\/(?:eng\/)?[A-Za-z0-9_%.,'()!~+-]+/gi)||[];
-   matches.forEach(raw=>{
-    const value=raw.replace(/[),.;\]]+$/,'').replace(/&amp;/g,'&');
-    try{
-     const parsed=new URL(value);
-     if(!/^(?:www\.)?paroles-musique\.com$/i.test(parsed.hostname))return;
-     if(/(?:top_search|sitemap|contact|search-)/i.test(parsed.pathname))return;
-     if(!/(?:lyrics|paroles|p\d+)/i.test(parsed.pathname))return;
-     if(!candidates.includes(parsed.href))candidates.push(parsed.href);
-    }catch(_){}
-   });
-   if(candidates.length)break;
+   const body=await fetchText(searchUrl,{headers:{Accept:'text/plain'}},14000);
+   parolesMusiqueCandidateUrls(body).forEach(url=>{if(!candidates.includes(url))candidates.push(url)});
+   if(candidates.length>=8)break;
   }catch(_){}
  }
- for(const url of candidates.slice(0,5)){
-  try{
-   const page=await fetchLyricsSourcePage(url);
-   const lyrics=extractParolesMusiqueLyrics(page,track);
-   if(lyrics&&matchScore(url,artist,track,artist)>=150){
-    const languageMatch=page.match(/(?:is a song in|song in|chanson en|est une chanson en)\s+(spanish|portuguese|espagnol|portugais)/i);
-    const language=/spanish|espagnol/i.test(languageMatch?.[1]||'')?'es':/portuguese|portugais/i.test(languageMatch?.[1]||'')?'pt':inferYoutubeLyricsLocale(lyrics,track,artist);
+ for(const url of candidates.slice(0,8)){
+  const pageAttempts=[
+   {url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:9000},
+   {url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:10000},
+   {url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'12'}},timeout:15000}
+  ];
+  for(const attempt of pageAttempts){
+   try{
+    const page=await fetchText(attempt.url,attempt.opts,attempt.timeout);
+    const lyrics=extractParolesMusiqueLyrics(page,track);
+    if(!lyrics||matchScore(url,artist,track,artist)<150)continue;
+    const language=parolesMusiqueLanguage(page,lyrics);
+    if(language!=='es'&&language!=='pt')continue;
     return{provider:'Paroles-Musique',title:track,artist,url,lyrics,synced:false,language};
-   }
-  }catch(_){}
+   }catch(_){}
+  }
  }
- return{provider:'Paroles-Musique',title:track,artist,url:candidates[0]||searchUrl,lyrics:'',searchOnly:true};
+ return null;
 }
 async function lyricsOvhSearch(track,artist){
  let match=null;
@@ -846,9 +866,11 @@ async function geniusMetadataSearch(track,artist){
 }
 function renderAdditionalLyrics(results,geniusRows){
  const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim());
- const searchOnly=(results||[]).filter(x=>x?.searchOnly&&x.url);
- if(!usable.length&&!searchOnly.length&&!geniusRows?.length)return null;
- const box=E('section');box.appendChild(H2('Additional lyric sources · Letras, Paroles-Musique, lyrics.ovh and Genius'));
+ if(!usable.length&&!geniusRows?.length)return null;
+ const box=E('section');
+ const providerNames=[...new Set(usable.map(x=>x.provider))];
+ if(geniusRows?.length)providerNames.push('Genius');
+ box.appendChild(H2('Additional lyric sources · '+providerNames.join(', ')));
  const dedupe=new Set();
  usable.forEach(item=>{
   const key=norm(item.lyrics).slice(0,1000);if(dedupe.has(key))return;dedupe.add(key);
@@ -857,12 +879,6 @@ function renderAdditionalLyrics(results,geniusRows){
   const meta=E('div','muted',[item.album,item.language?`Language: ${item.language}`:''].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
   const pre=E('pre','',item.lyrics);details.appendChild(pre);
   const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(normalizeCopyText(item.lyrics),cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
- });
- searchOnly.forEach(item=>{
-  const details=E('details','details');
-  details.appendChild(E('summary','',item.provider+' · Search '+item.title+' — '+item.artist));
-  details.appendChild(E('div','muted','No lyric text was extracted automatically. Open the Paroles-Musique search result to check the match.'));
-  const acts=E('div','acts');acts.appendChild(A(item.url,'Search Paroles-Musique'));details.appendChild(acts);box.appendChild(details);
  });
  if(geniusRows?.length){
   const heading=E('div','subrow');heading.appendChild(E('strong','','Genius matches · Metadata only'));box.appendChild(heading);
