@@ -822,11 +822,16 @@ async function fetchParolesMusiquePage(url){
  }
  return'';
 }
+function parolesMusiqueSearchSlug(value){
+ return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'');
+}
 async function parolesMusiqueSearch(track,artist){
- const searchUrl='https://www.paroles-musique.com/recherche-'+lyricsSlug(track)+'-'+lyricsSlug(artist)+'-paroles,0';
+ const trackSlug=parolesMusiqueSearchSlug(track),artistSlug=parolesMusiqueSearchSlug(artist);
+ const searchUrl='https://www.paroles-musique.com/recherche-'+trackSlug+'-'+artistSlug+'-paroles,0';
  const searchPages=[
   searchUrl,
-  'https://paroles-musique.com/recherche-'+lyricsSlug(track)+'-'+lyricsSlug(artist)+'-paroles,0'
+  'https://paroles-musique.com/recherche-'+trackSlug+'-'+artistSlug+'-paroles,0',
+  'https://www.paroles-musique.com/recherche-'+lyricsSlug(track)+'-'+lyricsSlug(artist)+'-paroles,0'
  ];
  const candidates=[];
  for(const pageUrl of searchPages){
