@@ -115,7 +115,31 @@ function refreshMatchingSaved(){const out=$('#out'),old=$('#matchingSaved');if(!
 function starBtn(item){const b=E('button','star');const sync=()=>{const on=!!marks[item.key];b.classList.toggle('on',on);b.textContent=on?'★ Contains lyrics':'☆ Contains lyrics';b.closest('.card')?.classList.toggle('on',on)};b.onclick=()=>{if(marks[item.key])delete marks[item.key];else{const savedAlbum=item.album||item.albumName||activeSearch.albumNames?.find(a=>norm(typeof a==='string'?a:(a?.album||a?.title||''))===norm(item.title))||'';marks[item.key]={...item,savedArtist:activeSearch.artist,savedAlbum,queryTrack:activeSearch.track,queryArtist:activeSearch.artist,queryKey:norm(activeSearch.track)+'::'+norm(activeSearch.artist),at:new Date().toISOString()}}store.set('vbf_marks',marks);refreshMatchingSaved();document.querySelectorAll('.star').forEach(x=>x._sync&&x._sync())};b._sync=sync;queueMicrotask(sync);return b}
 function bookletCard(item,withStar=true){const c=E('div','card'+(marks[item.key]?' on':''));if(ok(item.thumb)){const a=A(ok(item.url)||item.thumb,'');const im=E('img');im.src=item.thumb;im.loading='lazy';im.alt=item.title||'Booklet scan';a.appendChild(im);c.appendChild(a)}c.appendChild(E('h3','',item.title||'Saved booklet'));c.appendChild(E('div','muted',item.sub||''));const acts=E('div','acts');if(ok(item.url))acts.appendChild(A(item.url,'Open image'));if(ok(item.page))acts.appendChild(A(item.page,'Source page'));if(withStar)acts.appendChild(starBtn(item));c.appendChild(acts);return c}
 
-async function mb(path){const wait=1100-(Date.now()-mbLast);if(wait>0)await sleep(wait);mbLast=Date.now();for(let i=0;i<3;i++){try{const u='https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json';const r=await fetch(u);if(r.ok)return await r.json();if(r.status===404)return null;if(r.status===429)await sleep(2500*(i+1));else await sleep(1200*(i+1))}catch(e){if(i===2)throw e;await sleep(1000*(i+1))}}throw new Error('MusicBrainz did not answer. Try again shortly.')}
+async function mb(path){
+ const wait=1500-(Date.now()-mbLast);
+ if(wait>0)await sleep(wait);
+ mbLast=Date.now();
+ let lastError=null;
+ for(let attempt=0;attempt<4;attempt++){
+  try{
+   const url='https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json';
+   const response=await fetch(url,{headers:{Accept:'application/json'},cache:'no-store'});
+   if(response.ok)return await response.json();
+   if(response.status===404)return null;
+   lastError=new Error('MusicBrainz HTTP '+response.status);
+   if([408,429,500,502,503,504].includes(response.status)&&attempt<3){
+    await sleep(response.status===429?3000*(attempt+1):1600*(attempt+1));
+    continue;
+   }
+   throw lastError;
+  }catch(error){
+   lastError=error;
+   if(attempt===3)break;
+   await sleep(1200*(attempt+1));
+  }
+ }
+ throw lastError||new Error('MusicBrainz did not answer. Try again shortly.');
+}
 const q=s=>'"'+String(s).replace(/["\\]/g,'\\$&')+'"';
 function mbidFromAny(value){
  if(value&&typeof value==='object'){
@@ -239,7 +263,7 @@ async function findReleases(track,artist,albumTitle=''){
   try{
    const artistData=await mb('artist/?limit=10&query='+encodeURIComponent('artist:'+q(artist)));
    const artists=artistData?.artists||[];
-   const artistMatch=artists.find(a=>norm(a.name)===norm(artist))||artists[0];
+   const artistMatch=artists.find(a=>norm(a.name)===norm(artist));
    if(artistMatch?.id){
     let offset=0;
     for(let page=0;page<5;page++){
@@ -387,7 +411,7 @@ async function caaScan(rels,groups=[]){
    }
   }
   done++;
-  secondaryProgress('Checking album covers and booklet scans… '+done+'/'+(uniqueGroups.size+uniqueReleases.size));
+  secondaryProgress('Checking album covers and booklet scans… '+done+' checked');
   if(data)return addImages(data,item,kind);
   if(lastError&&!/HTTP 404\b/.test(String(lastError?.message||lastError)))failed++;
   return 0;
