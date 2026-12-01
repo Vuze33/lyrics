@@ -1,0 +1,12 @@
+{
+  "name": "paroles-musique-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "diagnose": "node diagnose.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0"
+  }
+}
