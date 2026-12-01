@@ -855,7 +855,9 @@ async function parolesMusiqueSearch(track,artist){
  const searchPages=[
   searchUrl,
   'https://paroles-musique.com/recherche-'+trackSlug+'-'+artistSlug+'-paroles,0',
-  'https://www.paroles-musique.com/recherche-'+lyricsSlug(track)+'-'+lyricsSlug(artist)+'-paroles,0'
+  'https://www.paroles-musique.com/recherche-'+lyricsSlug(track)+'-'+lyricsSlug(artist)+'-paroles,0',
+  'https://www.google.com/search?q='+encodeURIComponent('site:paroles-musique.com/paroles- '+track+' '+artist+' lyrics'),
+  'https://www.bing.com/search?q='+encodeURIComponent('site:paroles-musique.com/paroles- '+track+' '+artist+' lyrics')
  ];
  const candidates=[];
  for(const pageUrl of searchPages){
