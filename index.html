@@ -119,24 +119,18 @@ async function mb(path){
  const wait=1500-(Date.now()-mbLast);
  if(wait>0)await sleep(wait);
  mbLast=Date.now();
+ const url='https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json';
  let lastError=null;
  for(let attempt=0;attempt<4;attempt++){
-  try{
-   const url='https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json';
-   const response=await fetch(url,{headers:{Accept:'application/json'},cache:'no-store'});
-   if(response.ok)return await response.json();
-   if(response.status===404)return null;
-   lastError=new Error('MusicBrainz HTTP '+response.status);
-   if([408,429,500,502,503,504].includes(response.status)&&attempt<3){
-    await sleep(response.status===429?3000*(attempt+1):1600*(attempt+1));
-    continue;
-   }
-   throw lastError;
-  }catch(error){
-   lastError=error;
-   if(attempt===3)break;
-   await sleep(1200*(attempt+1));
+  for(const requestUrl of [url,'https://proxy.cors.dev/'+url]){
+   try{
+    const response=await fetch(requestUrl,{headers:{Accept:'application/json'},cache:'no-store'});
+    if(response.ok)return await response.json();
+    if(response.status===404)return null;
+    lastError=new Error('MusicBrainz HTTP '+response.status);
+   }catch(error){lastError=error}
   }
+  if(attempt<3)await sleep(1400*(attempt+1));
  }
  throw lastError||new Error('MusicBrainz did not answer. Try again shortly.');
 }
@@ -417,25 +411,23 @@ async function caaScan(rels,groups=[]){
  }
  async function request(url,item,kind){
   let data=null,lastError=null;
+  const requestUrls=['https://proxy.cors.dev/'+url,url];
   for(let attempt=0;attempt<3;attempt++){
-   try{
-    data=await fetchJSON(url,{headers:{Accept:'application/json'}},16000);
-    lastError=null;
-    break;
-   }catch(error){
-    lastError=error;
-    if(/HTTP 404\b/.test(String(error?.message||error)))break;
-    if(/HTTP (?:429|503|502|504)\b/.test(String(error?.message||error))&&attempt<2){
-     await sleep(1800*(attempt+1));
-     continue;
-    }
-    break;
+   for(const requestUrl of requestUrls){
+    try{
+     data=await fetchJSON(requestUrl,{headers:{Accept:'application/json'},credentials:'omit'},18000);
+     lastError=null;
+     break;
+    }catch(error){lastError=error}
    }
+   if(data)break;
+   if(String(lastError?.message||lastError).includes('HTTP 404'))break;
+   if(attempt<2)await sleep(1800*(attempt+1));
   }
   done++;
   secondaryProgress('Checking album covers and booklet scans… '+done+' checked');
   if(data)return addImages(data,item,kind);
-  if(lastError&&!/HTTP 404\b/.test(String(lastError?.message||lastError)))failed++;
+  if(lastError&&!String(lastError?.message||lastError).includes('HTTP 404'))failed++;
   return 0;
  }
  const groupsWithArtwork=new Set();
