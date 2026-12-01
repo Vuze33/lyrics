@@ -1169,28 +1169,31 @@ async function run(){
   if(lrclibResult?.error)out.appendChild(E('div','note','LRCLIB could not be reached: '+lrclibResult.error.message));
   if(selectedLyric?.albumName)activeSearch.albums.push({album:selectedLyric.albumName,source:'LRCLIB'});
 
-  // Start secondary lyric providers while catalog searches run; their reserved slot
-  // is rendered below YouTube so the primary LRCLIB -> SecondHandSongs -> YouTube order stays intact.
+  // Start secondary lyric providers immediately after LRCLIB and reserve their
+  // visible position before any slower catalogue or YouTube work begins.
+  const additionalLyricsSlot=E('section');additionalLyricsSlot.id='additionalLyricsSlot';out.appendChild(additionalLyricsSlot);
   const additionalLyricsPromise=searchAdditionalLyrics(track,artist).catch(()=>({box:null,lyrics:[],results:[],geniusRows:[]}));
 
-  // Reserve fixed result slots before either request starts. This keeps the visual
-  // order stable even when asynchronous renderers finish later or append nested nodes.
-  // Order is always: LRCLIB -> SecondHandSongs -> YouTube.
+  // Fixed result order: LRCLIB -> Additional lyric sources -> SecondHandSongs -> YouTube.
+  // Every section gets its slot up front so late network responses cannot reorder the page.
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const youtubeSlot=E('section');youtubeSlot.id='youtubeResultsSlot';out.appendChild(youtubeSlot);
 
-  // Stage 2: resolve and render SecondHandSongs in its reserved slot.
-  status('Checking SecondHandSongs original performances and songwriting credits…');
-  const shsBox=await secondHandSearch(track,artist).catch(()=>null);
+  // Resolve the additional lyric providers and SecondHandSongs in parallel.
+  // Their results are rendered into their own fixed slots before YouTube starts.
+  status('Checking additional lyric sources and SecondHandSongs…');
+  const [additionalLyrics,shsBox]=await Promise.all([
+   additionalLyricsPromise,
+   secondHandSearch(track,artist).catch(()=>null)
+  ]);
+  if(additionalLyrics.box)additionalLyricsSlot.appendChild(additionalLyrics.box);else additionalLyricsSlot.remove();
   if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
 
-  // Stage 3: start YouTube only after SecondHandSongs has completed. Its content
-  // is inserted into the slot below SecondHandSongs, never appended/reordered above it.
+  // YouTube starts only after the two preceding sections have settled.
+  // Its reserved slot remains below SecondHandSongs.
   status('Searching YouTube descriptions and comments…');
   const ytResult=await renderYoutubeLyrics(track,artist).catch(error=>({error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}));
   youtubeSlot.appendChild(ytResult.box);
-  const additionalLyrics=await additionalLyricsPromise;
-  if(additionalLyrics.box)out.appendChild(additionalLyrics.box);
   const lyricsFound=lyrics.found||!!ytResult.found||!!additionalLyrics.lyrics?.length;
   const lyricMaterial=[selectedLyric?.plainLyrics,selectedLyric?.syncedLyrics,...(ytResult.lyricsTexts||[]),...(additionalLyrics.lyrics||[])].filter(Boolean).join('\n');
   const detectedLanguage=detectTrackLanguage(track,artist,lyricMaterial);
