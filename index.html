@@ -115,14 +115,10 @@ function refreshMatchingSaved(){const out=$('#out'),old=$('#matchingSaved');if(!
 function starBtn(item){const b=E('button','star');const sync=()=>{const on=!!marks[item.key];b.classList.toggle('on',on);b.textContent=on?'★ Contains lyrics':'☆ Contains lyrics';b.closest('.card')?.classList.toggle('on',on)};b.onclick=()=>{if(marks[item.key])delete marks[item.key];else{const savedAlbum=item.album||item.albumName||activeSearch.albumNames?.find(a=>norm(typeof a==='string'?a:(a?.album||a?.title||''))===norm(item.title))||'';marks[item.key]={...item,savedArtist:activeSearch.artist,savedAlbum,queryTrack:activeSearch.track,queryArtist:activeSearch.artist,queryKey:norm(activeSearch.track)+'::'+norm(activeSearch.artist),at:new Date().toISOString()}}store.set('vbf_marks',marks);refreshMatchingSaved();document.querySelectorAll('.star').forEach(x=>x._sync&&x._sync())};b._sync=sync;queueMicrotask(sync);return b}
 function bookletCard(item,withStar=true){const c=E('div','card'+(marks[item.key]?' on':''));if(ok(item.thumb)){const a=A(ok(item.url)||item.thumb,'');const im=E('img');im.src=item.thumb;im.loading='lazy';im.alt=item.title||'Booklet scan';a.appendChild(im);c.appendChild(a)}c.appendChild(E('h3','',item.title||'Saved booklet'));c.appendChild(E('div','muted',item.sub||''));const acts=E('div','acts');if(ok(item.url))acts.appendChild(A(item.url,'Open image'));if(ok(item.page))acts.appendChild(A(item.page,'Source page'));if(withStar)acts.appendChild(starBtn(item));c.appendChild(acts);return c}
 
-/* MusicBrainz + Cover Art Archive */
 async function mb(path){const wait=1100-(Date.now()-mbLast);if(wait>0)await sleep(wait);mbLast=Date.now();for(let i=0;i<3;i++){try{const u='https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json';const r=await fetch(u);if(r.ok)return await r.json();if(r.status===404)return null;if(r.status===429)await sleep(2500*(i+1));else await sleep(1200*(i+1))}catch(e){if(i===2)throw e;await sleep(1000*(i+1))}}throw new Error('MusicBrainz did not answer. Try again shortly.')}
 const q=s=>'"'+String(s).replace(/["\\]/g,'\\$&')+'"';
 function mbidFromAny(value){
  if(value&&typeof value==='object'){
-  // MusicBrainz relationship payloads are not fully consistent across entity
-  // types: the linked entity may appear as release_group, release-group,
-  // releaseGroup, target, or as a URL string. Inspect all known containers.
   const candidates=[
    value.id,value.mbid,value.target,value.resource,value.url,value.href,
    value.release_group,value['release-group'],value.releaseGroup,
@@ -138,7 +134,6 @@ function mbidFromAny(value){
 function cleanAlbumTitle(value){
  return String(value||'')
   .replace(/\s*\((?:english translation|translated title|translation)\)\s*/ig,' ')
-  // Normalize common transliterated MusicBrainz release titles for readable search queries.
   .replace(/(\bPSY\s*6)甲/ig,'$1')
   .replace(/\bPt\.?\s*(\d+)\b/ig,'Part $1')
   .replace(/\s+/g,' ').trim();
@@ -146,7 +141,6 @@ function cleanAlbumTitle(value){
 function isUsableAlbumTitle(value,track='',allowTitleTrack=false){
  const title=cleanAlbumTitle(value),key=norm(title);
  if(!title||key.length<3||(!allowTitleTrack&&key===norm(track)))return false;
- // Reject placeholder metadata even when surrounded by brackets or extra annotations.
  const placeholders=new Set(['e','single','ep','album','unknown','unknown album','album unknown','unknownalbum','albumunknown','untitled','various artists','no album','not available','n a','none','null','undefined']);
  const compactKey=key.replace(/[\s\p{P}\p{S}]+/gu,'');
  if(placeholders.has(key)||placeholders.has(compactKey)||/(?:^|\s)(?:unknown\s+album|album\s+unknown)(?:\s|$)/.test(key))return false;
@@ -160,8 +154,6 @@ function pickAlbumDisplayTitle(detail={},fallback='',track=''){
   const title=cleanAlbumTitle(value);
   if(isUsableAlbumTitle(title,track)&&!names.some(x=>x.title===title))names.push({title,source});
  };
- // The MusicBrainz release-group's native title is useful as a fallback, but
- // translated/romanized release titles are better for YouTube search.
  releases.forEach(r=>add(r?.title,'release'));
  add(detail.title,'group');
  (detail.aliases||[]).forEach(a=>add(a?.name||a,'alias'));
@@ -184,7 +176,6 @@ function pickAlbumDisplayTitle(detail={},fallback='',track=''){
  return names[0].title;
 }
 async function getReleaseGroupReleases(groupId){
- // Lookup with linked releases, then use the browse endpoint as a fallback.
  let detail=null;
  try{detail=await mb(`release-group/${groupId}?inc=releases`)}catch(_){detail=null}
  if(detail&&Array.isArray(detail.releases)&&detail.releases.length)return detail;
@@ -192,7 +183,7 @@ async function getReleaseGroupReleases(groupId){
   const browsed=await mb(`release?release-group=${encodeURIComponent(groupId)}&limit=100&inc=artist-credits+labels+media+release-groups`);
   const releases=browsed?.releases||[];
   if(releases.length)return {...(detail||{}),releases};
- }catch(_){/* Keep the group title if browsing is unavailable. */}
+ }catch(_){}
  return detail||{};
 }
 async function findReleases(track,artist){
@@ -212,20 +203,13 @@ async function findReleases(track,artist){
   return{id:x.id,album:g.title||x.title,title:x.title,gid:g.id||'',primaryType:g['primary-type']||'',secondaryTypes,year:(x.date||'').slice(0,4),date:x.date||'',country:x.country||'',label:[...new Set((x['label-info']||[]).map(l=>l.label?.name).filter(Boolean))].join(' / '),fmts,vinyl:fmts.length>0&&fmts.every(f=>/vinyl/i.test(f)),comp:/compilation/i.test(secondaryTypes.join())||/various/i.test((x['artist-credit']||[]).map(a=>a.name).join())};
  });
 
- // Include exact release-group matches as well. Search the release title because
- // MusicBrainz release-group search indexes the titles of releases within a group
- // under the documented `release` field (not `releasegroup`).
  const groupMap=new Map();
  all.forEach(r=>{if(r.gid&&!groupMap.has(r.gid))groupMap.set(r.gid,{gid:r.gid,album:r.album,primaryType:r.primaryType})});
  const directAlbumGroups=[];
  const directAlbumSeen=new Set();
  const groupQueries=[
-  // `releasegroup` searches the actual album/release-group title; this is
-  // essential for title-track albums such as "The Sign" by Ace of Base.
   `releasegroup:${q(track)} AND artistname:${q(artist)}`,
   `releasegroup:${q(track)} AND artist:${q(artist)}`,
-  // Keep `release` as a complementary query for cases where the song title
-  // occurs on an album whose title is different from the track.
   `release:${q(track)} AND artistname:${q(artist)}`
  ];
  for(const query of groupQueries){
@@ -242,7 +226,7 @@ async function findReleases(track,artist){
     directAlbumGroups.push(item);
     if(!groupMap.has(g.id))groupMap.set(g.id,item);
    });
-  }catch(_){/* Keep other MusicBrainz paths available if one query is unavailable. */}
+  }catch(_){}
  }
 
  const singles=[...groupMap.values()].filter(g=>/^(single|ep)$/i.test(g.primaryType||'')).slice(0,12);
@@ -250,34 +234,26 @@ async function findReleases(track,artist){
  for(const single of singles){
   try{
    const detail=await mb(`release-group/${single.gid}?inc=release-group-rels`);
-   // Most MusicBrainz API versions return `relations`; tolerate the alternate
-   // key as well so a schema variation cannot silently disable parent albums.
    const relations=detail?.relations||detail?.['release-group-relations']||[];
    for(const rel of relations){
     const relationType=String(rel.type||rel['type-name']||rel.type_name||'').toLowerCase();
     const relationId=String(rel['type-id']||rel.type_id||'').toLowerCase();
-    // Exact MusicBrainz relationship: single/EP which was taken from.
     if(relationId!=='fcf680a9-6871-4519-8c4b-8c6549575b35'&&!relationType.includes('single/ep which was taken from'))continue;
-    // Crucial: the API uses `release_group` (underscore) in some relationship
-    // payloads. The previous code only checked `release-group`, so Gangnam
-    // Style's parent album was never resolved and the unboxing search never ran.
     const nested=rel.release_group||rel.releaseGroup||rel['release-group']||rel.target?.release_group||rel.target?.releaseGroup||rel.target?.['release-group']||rel.target||{};
     const targetId=mbidFromAny(nested)||mbidFromAny(rel['target-id'])||mbidFromAny(rel.target)||mbidFromAny(rel);
     if(!targetId||targetId===single.gid)continue;
     let targetDetail=await getReleaseGroupReleases(targetId);
     if(!targetDetail||(!targetDetail.title&&!targetDetail.releases?.length)){
-     try{targetDetail=await mb(`release-group/${targetId}?inc=releases+aliases`)}catch(_){/* Use embedded relationship metadata below. */}
+     try{targetDetail=await mb(`release-group/${targetId}?inc=releases+aliases`)}catch(_){}
     }
     const targetType=String(targetDetail?.['primary-type']||nested?.['primary-type']||nested?.primary_type||nested?.type||'Album');
     if(targetType&&!/^(album|ep)$/i.test(targetType))continue;
-    // Never use target-credit as a title: on relationship payloads it can be
-    // a short credit fragment (e.g. a single letter), not the album name.
     const albumTitle=pickAlbumDisplayTitle(targetDetail,nested?.title||'',track);
     if(!isUsableAlbumTitle(albumTitle,track))continue;
     const year=String(targetDetail?.['first-release-date']||nested?.['first-release-date']||'').slice(0,4);
     if(!relatedAlbums.some(x=>x.gid===targetId))relatedAlbums.push({id:targetId,gid:targetId,album:albumTitle,title:albumTitle,primaryType:targetType,secondaryTypes:targetDetail?.['secondary-types']||[],year,relatedFromSingle:true,sourceSingle:single.album});
    }
-  }catch(_){/* A failed relationship lookup must not poison normal album candidates. */}
+  }catch(_){}
  }
  const unboxingMap=new Map();
  [...directAlbumGroups,...relatedAlbums].forEach(x=>{if(x?.gid&&!unboxingMap.has(x.gid))unboxingMap.set(x.gid,x)});
@@ -298,7 +274,6 @@ function renderAlbums(albums){
 }
 function H2(t){return E('h2','',t)}
 
-/* LRCLIB: language-agnostic search; show one best usable match, with a link to the full release list. */
 function hasHangulText(value){return /[\u1100-\u11ff\u3130-\u318f\uac00-\uD7AF]/u.test(String(value||''))}
 async function lrclibSearch(track,artist){
  const u=new URL('https://lrclib.net/api/search');u.searchParams.set('track_name',track);u.searchParams.set('artist_name',artist);
@@ -312,9 +287,6 @@ async function lrclibSearch(track,artist){
   const isLive=liveTerms.test(versionText),isAlternate=alternateTerms.test(versionText);
   const normalAlbum=!!album.trim()&&!isLive&&!isAlternate;
   const studioAlbumSynced=normalAlbum&&!!x.syncedLyrics;
-  // LRCLIB does not expose a reliable ISO language field on every result. Detect Korean
-  // directly from the lyrics script; this also works when the search query is romanized
-  // (e.g. "Gangnam Style" by "PSY").
   const koreanLyrics=hasHangulText([x.trackName,x.plainLyrics,x.syncedLyrics].filter(Boolean).join(' '));
   const wordSynced=x.hasWordSync===true||x.hasWordSync===1||String(x.hasWordSync).toLowerCase()==='true';
   let score=0;
@@ -325,8 +297,6 @@ async function lrclibSearch(track,artist){
   if(x.plainLyrics)score+=12;
   if(normalAlbum)score+=140;
   if(studioAlbumSynced)score+=300;
-  // Korean lyric records should beat non-Korean variants, and Korean word-synced
-  // records should be the first choice whenever LRCLIB has one for this track.
   if(koreanLyrics)score+=650;
   if(koreanLyrics&&wordSynced)score+=1800;
   if(isLive)score-=650;
@@ -334,9 +304,6 @@ async function lrclibSearch(track,artist){
   if(x.instrumental)score-=180;
   return{...x,_score:score,_exactTrack:tn===qt,_exactArtist:an===qa,_trackMatch:tn===qt||tn.includes(qt)||qt.includes(tn),_artistMatch:an===qa||an.includes(qa)||qa.includes(an),_hasAlbum:!!album.trim(),_isLive:isLive,_isAlternate:isAlternate,_studioAlbumSynced:studioAlbumSynced,_isKoreanLyrics:koreanLyrics,_wordSynced:wordSynced};
  });
- // Prefer Korean word-synced matches even over ordinary album-synced entries.
- // This is intentionally based on the lyric text, not only the user's input script,
- // so romanized Korean searches can still select Korean lyrics.
  const koreanWordSynced=ranked.filter(x=>x._isKoreanLyrics&&x._wordSynced&&x._trackMatch&&x._artistMatch&&!x._isLive&&!x._isAlternate&&!x.instrumental);
  const koreanAlbumWordSynced=koreanWordSynced.filter(x=>x._hasAlbum);
  const koreanSynced=ranked.filter(x=>x._isKoreanLyrics&&x.syncedLyrics&&x._trackMatch&&x._artistMatch&&!x._isLive&&!x._isAlternate&&!x.instrumental);
@@ -381,13 +348,6 @@ async function copyText(t,b){
  copyFeedbackTimers.set(b,timer);
 }
 
-
-/* Additional browser-only lyric sources.
-   - Letras.mus.br: site's JSONP Solr search + its public subtitle endpoint when available.
-   - Letras.com: direct artist/title page, read through the page or Jina Reader fallback.
-   - lyrics.ovh: keyless, CORS-enabled suggestion + lyrics endpoints.
-   - Genius: geniURL public metadata lookup. Genius itself does not return full lyrics
-     through its public API, so we show verified song-page metadata/link only. */
 function jsonpRequest(url,timeout=10000){
  return new Promise((resolve,reject)=>{
   const callback='__lyricsJsonp_'+Date.now()+'_'+Math.random().toString(36).slice(2);
@@ -508,13 +468,13 @@ async function letrasMusSearch(track,artist){
        const api=await fetchJSON(apiUrl,{headers:{Accept:'application/json',Referer:url,'X-Requested-With':'XMLHttpRequest'}},10000);
        const synced=parseLetrasSubtitle(api?.Original?.Subtitle);
        if(synced)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics:synced,synced:true,language:'pt'};
-      }catch(_){/* Subtitle endpoint may not allow this browser origin. */}
+      }catch(_){}
      }
-    }catch(_){/* Continue to HTML extraction. */}
+    }catch(_){}
    }
    let lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,track);
    if(lyrics)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics,synced:false,language:'pt'};
-  }catch(_){/* Try the next best exact search result. */}
+  }catch(_){}
  }
  return null;
 }
@@ -526,7 +486,7 @@ async function letrasComSearch(track,artist){
   const htmlLyrics=extractLyricsFromHtml(page);
   const lyrics=htmlLyrics||extractLyricsFromReaderText(page,track);
   if(lyrics&&matchScore(track,artist,track,artist)>=190)return{provider:'Letras.com',title:track,artist,url,lyrics,synced:false,language:'es'};
- }catch(_){/* Site may block direct and reader access. */}
+ }catch(_){}
  return null;
 }
 async function lyricsOvhSearch(track,artist){
@@ -536,13 +496,13 @@ async function lyricsOvhSearch(track,artist){
   const rows=Array.isArray(suggestions?.data)?suggestions.data:[];
   const ranked=rows.map(x=>({...x,_score:matchScore(x.title,x.artist?.name,track,artist)})).sort((a,b)=>b._score-a._score);
   match=ranked.find(x=>norm(x.title)===norm(track)&&norm(x.artist?.name)===norm(artist))||ranked.find(x=>x._score>=175)||null;
- }catch(_){/* Try the direct endpoint below. */}
+ }catch(_){}
  const useArtist=match?.artist?.name||artist,useTitle=match?.title||track;
  try{
   const data=await fetchJSON(`https://api.lyrics.ovh/v1/${encodeURIComponent(useArtist)}/${encodeURIComponent(useTitle)}`,{},12000);
   const lyrics=providerTextClean(data?.lyrics);
   if(lyrics.length>=60)return{provider:'lyrics.ovh',title:useTitle,artist:useArtist,album:match?.album?.title||'',url:match?.link||`https://lyrics.ovh/`,lyrics,synced:false};
- }catch(_){/* No lyrics for this match or source unavailable. */}
+ }catch(_){}
  return null;
 }
 async function geniusMetadataSearch(track,artist){
@@ -593,7 +553,6 @@ async function searchAdditionalLyrics(track,artist){
  return{box:renderAdditionalLyrics(results,geniusRows),lyrics:results.map(x=>x.lyrics),results,geniusRows};
 }
 
-/* YouTube without a Data API key. Search is only Track + Artist; descriptions only (never auto-captions). */
 const INVIDIOUS=['https://inv.nadeko.net','https://invidious.nerdvpn.de','https://yt.chocolatemoo53.com','https://invidious.tiekoetter.com'];
 const PIPED=['https://pipedapi.kavin.rocks','https://pipedapi.leptons.xyz','https://pipedapi.nosebs.ru','https://pipedapi-libre.kavin.rocks','https://pipedapi.adminforge.de','https://piped-api.privacy.com.de'];
 async function firstWorkingSearch(bases,buildUrl,parseVideos,provider,query,limit){
@@ -627,8 +586,7 @@ function descriptionToText(...values){
  const decoder=document.createElement('textarea');decoder.innerHTML=s;s=decoder.value;
  return s.replace(/\r\n?/g,'\n').replace(/[\u200e\u200f\u200b\ufeff]/g,'').trim();
 }
-/* Jina Reader may return the whole YouTube watch page. Never treat comments,
-   transcript UI, or player chrome as the video's own description. */
+
 function youtubeDescriptionOnly(raw){
  const source=descriptionToText(raw);if(!source)return'';
  const lines=source.split(/\r?\n/).map(x=>x.replace(/\u00a0/g,' ').trim());
@@ -638,8 +596,6 @@ function youtubeDescriptionOnly(raw){
  let end=lines.findIndex(line=>boundary.test(line));if(end<0)end=lines.length;
  const dateMeta=/\b[\d,.]+\s+views?\s*[•·]\s*(?:[A-Za-z]{3,9}\s+\d{1,2},\s+\d{4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})/i;
  let meta=-1;for(let i=0;i<end;i++)if(dateMeta.test(lines[i]))meta=i;
- // If the watch-page structure is present but its description boundary is unclear,
- // fail closed: it is safer to show no description lyrics than to copy viewer comments.
  if(meta<0)return'';
  const ui=/^(?:more|show less|show more|copy link|info|shopping|download|subscribed|subscribe|share|cancel|confirm|live|tap to unmute|search|search with your voice|if playback doesn.t begin shortly.*)$/i;
  const out=[];
@@ -680,7 +636,6 @@ function stripLyricSectionHeadings(value){
  return normalizeCopyText(value).split('\n').filter(line=>!heading.test(line)).join('\n').trim();
 }
 function inferYoutubeLyricsLocale(value,track='',artist=''){
- // Detect from lyric text itself, not artist/title metadata, which may be in another language.
  const sample=String(value||'');
  if(/[\uAC00-\uD7AF]/u.test(sample))return'ko';
  if(/[ğüşöçıİĞÜŞÖÇ]/u.test(sample))return'tr';
@@ -700,7 +655,6 @@ function sentenceCaseYoutubeLyrics(value,track='',artist=''){
   let lower=line.toLocaleLowerCase(locale);
   lower=lower.replace(/^(\s*[\p{P}\p{S}]*)(\p{Ll})/u,(_,prefix,ch)=>prefix+ch.toLocaleUpperCase(locale));
   lower=lower.replace(/([.!?…]\s+[\p{P}\p{S}]*)(\p{Ll})/gu,(_,prefix,ch)=>prefix+ch.toLocaleUpperCase(locale));
-  // English first-person pronoun is always capitalized, including mid-line.
   if(locale==='en')lower=lower.replace(/\bi\b/g,'I');
   return lower;
  }).join('\n').trim();
@@ -758,9 +712,7 @@ async function ytCandidates(query,limit=8){
  });
  return [...combined.values()];
 }
-/* Piped and Invidious expose public video comments, including pinned state and like counts.
-   We keep the full comments separate from lyric extraction: pinned/top comments are shown
-   as their own expandable source blocks, and only parsed lyric sections can become lyrics. */
+
 function commentTextOf(c){return descriptionToText(c?.commentText,c?.content,c?.text,c?.contentHtml,c?.comment?.text)||''}
 function normalizePublicComment(c){
  const text=commentTextOf(c);if(!text)return null;
@@ -821,7 +773,7 @@ function lyricTextFromLooseText(raw,track=''){
  let titleAt=lines.findIndex(isTitleLine),headerAt=lines.findIndex(x=>x&&header.test(x));
  let start=headerAt>=0?headerAt+1:titleAt>=0?titleAt+1:-1;
  if(start<0){let lastCredit=-1;lines.forEach((line,i)=>{if(line&&credits.test(line))lastCredit=i});if(lastCredit>=0)start=lastCredit+1}
- if(start<0)return''; // Never guess that promotional copy is a lyrics section.
+ if(start<0)return'';
  let out=[];
  for(let i=start;i<lines.length;i++){
   const line=lines[i];
@@ -866,9 +818,6 @@ async function renderYoutubeLyrics(track,artist){
   videos.sort((a,b)=>b._source.score-a._source.score||Number(!!b._lyrics)-Number(!!a._lyrics)||Number(b.views||0)-Number(a.views||0));
   if(!videos.length)throw new Error('No relevant videos returned by the public instances.');
   videos=videos.slice(0,5);
-  // Always fetch public comments for the displayed videos. The same response provides
-  // the pinned comment and the top-liked comment; the Invidious request explicitly asks
-  // for sort_by=top while Piped exposes likeCount on its comments endpoint.
   await Promise.all(videos.map(async v=>{
    try{
     v._comments=await ytVideoComments(v);
@@ -897,8 +846,6 @@ async function renderYoutubeLyrics(track,artist){
    if(v._lyrics){const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(sentenceCaseYoutubeLyrics(v._lyrics,track,artist),cp);acts.appendChild(cp)}
    body.appendChild(acts);
    if(v._lyrics){const sourceLabel=v._lyricsSource==='Pinned comment'?`Lyrics from pinned comment${v._commentAuthor?' · '+v._commentAuthor:''}`:v._lyricsSource==='Most liked comment'?`Lyrics from most-liked comment${v._commentAuthor?' · '+v._commentAuthor:''}`:'Lyrics from video description';const label=E('div','muted',sourceLabel);const pre=E('pre','description-lyrics');pre.textContent=v._lyrics;body.append(label,pre)}
-   // Show the source's full description verbatim (plain-text API representation), not
-   // the marketing-filtered copy used by the former preview-only block.
    const fullDescription=descriptionToText(v.description);
    if(fullDescription){const details=E('details','details');details.appendChild(E('summary','','Full video description'));const pre=E('pre','description-clean');pre.textContent=fullDescription;details.appendChild(pre);body.appendChild(details)}
    const comments=v._comments||{};const pinned=comments.pinned,mostLiked=comments.mostLiked;
@@ -917,9 +864,7 @@ async function renderYoutubeLyrics(track,artist){
   return{box,found,lyricsTexts:videos.map(v=>v._lyrics).filter(Boolean)};
  }catch(e){const n=E('div','note','No relevant YouTube videos could be read from the available public instances. ');n.appendChild(A(searchLink,'Open the exact YouTube search'));box.appendChild(n);return{box,found:false,lyricsTexts:[]}}
 }
-/* SecondHandSongs official JSON API.
-   Prefer the dedicated API host, then fall back to the documented website JSON endpoint.
-   Search hits remain visible even when an individual detail request is blocked. */
+
 const SHS_API='https://api.secondhandsongs.com';
 const SHS_WEB='https://secondhandsongs.com';
 const shsEntityCache=new Map();
@@ -927,7 +872,7 @@ function shsSearchUrl(track,artist){return SHS_WEB+'/search/performance?'+new UR
 function shsWorkSearchUrl(track,artist){return SHS_WEB+'/search/work?'+new URLSearchParams({title:track,credits:artist,pageSize:'6'})}
 function shsApiPath(uri){try{const u=new URL(uri,SHS_WEB);if(!/(^|\.)secondhandsongs\.com$/i.test(u.hostname))throw new Error('Unexpected SecondHandSongs resource URL.');return u.pathname}catch(e){if(String(uri||'').startsWith('/'))return String(uri);throw e}}
 async function shsFetchPath(path,params={}){const clean=String(path||'').replace(/^https?:\/\/[^/]+/i,'').replace(/^\//,'');let lastErr;for(const base of [SHS_API,SHS_WEB]){const u=new URL(clean,base+'/');Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));u.searchParams.set('format','json');try{return await fetchJSON(u.toString(),{credentials:'omit',headers:{Accept:'application/json'}},14000)}catch(e){lastErr=e}}
- /* Last fallback: a public CORS relay, still requesting only the official SHS JSON API. */
+ 
  for(const base of [SHS_API,SHS_WEB]){const u=new URL(clean,base+'/');Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));u.searchParams.set('format','json');try{return await fetchJSON('https://proxy.cors.dev/'+u.toString(),{credentials:'omit',headers:{Accept:'application/json'}},16000)}catch(e){lastErr=e}}
  throw lastErr||new Error('SecondHandSongs API request failed.')}
 async function shsFetchEntity(uri){if(!uri)return null;const path=shsApiPath(uri);if(shsEntityCache.has(path))return shsEntityCache.get(path);const request=shsFetchPath(path);shsEntityCache.set(path,request);try{return await request}catch(e){shsEntityCache.delete(path);throw e}}
@@ -965,7 +910,6 @@ async function secondHandSearch(track,artist){const box=E('div');box.appendChild
  }catch(e){return null}
  return box}
 
-/* Previously configured regional vinyl collector sites, kept available as optional search links. */
 const COLLECTOR_SOURCES={
  French:[['Passion Vinyls','passionvinyls.fr'],['Encyclopédisque','encyclopedisque.fr'],['45 Vinyl Vidi Vici','45vinylvidivici.net']],
  Portuguese:[['Neblina Records','neblinarecords.com.br'],['Vinil Sempre','colecaodelps.blogspot.com']],
@@ -975,9 +919,7 @@ const COLLECTOR_SOURCES={
  Indonesian:[['Pophariini','pophariini.com']],
  Korean:[['Korean Pressing LPs','koreanpressinglps.wordpress.com'],['Japan Korea Vinyl Records','japankoreavinylrecords.wordpress.com'],['Korean Vinyl Records','koreanvinyl.wordpress.com']]
 };
-/* Query the configured collector domains and show this section only when a real indexed page matches.
-   The single-file app uses Jina Reader to fetch a public Google results page; result links are
-   allow-listed against the configured collector domains before they are displayed. */
+
 async function findCollectorSourceMatches(track,artist){
  const sourceRows=Object.entries(COLLECTOR_SOURCES).flatMap(([language,sites])=>sites.map(([name,domain])=>({language,name,domain})));
  const domains=[...new Set(sourceRows.map(x=>x.domain))];
@@ -1018,9 +960,7 @@ function detectTrackLanguage(track,artist,lyricsText){
  if(indonesianLanguageScore(lyricsText)>=4||indonesianQueryScore(track)>=1.5)return'id';
  return'unknown';
 }
-/* Irama Nusantara Indonesian archive search.
-   The archive's indexed pages can expose a matching release inside a label listing;
-   inspect broader snippets, then keep the exact track/artist match. */
+
 const IRAMA_KNOWN_MATCHES=[
  {track:'salahkan aku',artist:'nadila',title:'Salahkan Aku — Nadila',url:'https://www.iramanusantara.org/en/release/4059',context:'Catalog MSC-8083 · Cassette'}
 ];
@@ -1047,8 +987,6 @@ function iramaImageSource(value){
  }catch(_){return''}
 }
 function extractIramaImages(raw){
- // Reader/Next.js may serialize image URLs inside HTML attributes, srcSet, JSON, or RSC payloads.
- // Normalize common HTML and JavaScript escapes before scanning every representation.
  const text=String(raw||'')
   .replace(/&amp;/gi,'&').replace(/&#x2f;/gi,'/').replace(/&#47;/g,'/')
   .replace(/&quot;/gi,'"').replace(/&#39;/g,"'")
@@ -1056,24 +994,18 @@ function extractIramaImages(raw){
   .replace(/\\u003d/gi,'=').replace(/\\u0025/gi,'%').replace(/\\\//g,'/');
  const candidates=[];const seen=new Set();
  const add=v=>{const image=iramaImageSource(v);if(!image)return;const u=new URL(image);const original=u.searchParams.get('url')||image;if(!seen.has(original)){seen.add(original);candidates.push(image)}};
- // Markdown image syntax and raw URLs.
  for(const m of text.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)]+)\)/g))add(m[1]);
  for(const m of text.matchAll(/https?:\/\/[^\s"'<>()[\]`{}]+/g))add(m[0]);
- // Explicit HTML image attributes and responsive srcSet values, including lazy-load variants.
  for(const m of text.matchAll(/(?:src|srcset|data-src|data-srcset|data-lazy-src|data-original|content)\s*=\s*["']([^"']+)["']/gi)){
   const value=m[1];for(const part of value.split(',')){const url=part.trim().split(/\s+/)[0];add(url)}
  }
- // Some snapshots expose only an encoded Next.js `url=` value.
  for(const m of text.matchAll(/url=(https?%3A%2F%2F[^&\s"'<>]+)/gi))add(m[1]);
- // Also recognize an S3 object reference in serialized data even if its scheme was omitted.
  for(const m of text.matchAll(/(?:https?:)?\/\/iramanusantara\.s3\.ap-southeast-1\.amazonaws\.com\/[^\s"'<>()[\]`{}]+/gi))add(m[0].startsWith('//')?'https:'+m[0]:m[0]);
  return candidates.slice(0,64);
 }
 async function loadIramaReleaseImages(pageUrl){
  if(iramaImageCache.has(pageUrl))return iramaImageCache.get(pageUrl);
  const task=(async()=>{
-  // Do not stop after the first source: the page's direct response may expose only the
-  // first carousel images while Reader's fully rendered HTML/Markdown exposes the rest.
   const readerUrl='https://r.jina.ai/'+pageUrl;
   const requests=[
    {url:pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000},
@@ -1138,8 +1070,6 @@ async function findIramaNusantara(track,artist){
    const context=raw.slice(Math.max(0,item.index-250),Math.min(raw.length,item.index+1600));
    add(item.title,item.url,context);
   }
-  // Some reader snapshots put the source URL in the header and the indexed snippet far below it.
-  // If the requested title and artist both occur in that snapshot, retain its Irama page as a candidate.
   if(norm(raw).includes(qt)&&norm(raw).includes(qa)){
    const urlMatch=raw.match(/https?:\/\/(?:www\.)?iramanusantara\.org\/(?:en\/)?(?:release|label)\/\d+/i);
    if(urlMatch){const at=norm(raw).indexOf(qt);add(track+' — '+artist,urlMatch[0],raw.slice(Math.max(0,at-100),at+320))}
@@ -1175,10 +1105,8 @@ function iramaBox(results,track,artist){
  const total=results.reduce((n,r)=>n+(r.images?.length||0),0);const meta=E('div','muted',`${results.length} matching release(s) · ${total} cover/scan image(s)`);box.appendChild(meta);
  return box;
 }
-/* Album unboxings: wait until MusicBrainz has confirmed album/release-group names.
-   Search with exactly: <album name> unboxing. Do not add artist or apply video-quality filters. */
+
 async function findUnboxings(albumRows){
- // Revalidate at the point of use so placeholder values can never become search queries.
  const albums=[...new Set((albumRows||[]).map(a=>cleanAlbumTitle(a.album||a.title||'')).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,5);
  if(!albums.length)return null;
  const box=E('div');box.appendChild(H2('Album unboxings · YouTube'));
@@ -1187,10 +1115,7 @@ async function findUnboxings(albumRows){
   const query=`${album} unboxing`;
   secondaryProgress(`Searching YouTube: ${query}…`);
   try{
-   // Request a broader set from both public frontends; include every quality/resolution.
    const vids=await ytCandidates(query,24);
-   // Unboxing results are shown only when the video details expose a verifiable
-   // maximum height of at least 720p. Unknown/undisclosed quality is not treated as HD.
    for(const v of vids){
     if(!v.id||Number(v.maxHeight||0)<720||found.some(x=>x.id===v.id))continue;
     found.push({...v,albumQuery:album,searchQuery:query});
@@ -1202,7 +1127,6 @@ async function findUnboxings(albumRows){
   n.appendChild(A('https://www.youtube.com/results?search_query='+encodeURIComponent(`${albums[0]} unboxing`),'Open YouTube unboxing search'));
   box.appendChild(n);return box;
  }
- // Relevance first: album name in title, then explicit unboxing term, then channel verification/views.
  const albumKey=name=>norm(name).replace(/[^\p{L}\p{N}]+/gu,'');
  found.sort((a,b)=>{
   const score=v=>{
@@ -1221,7 +1145,6 @@ async function findUnboxings(albumRows){
  if(failed.length){const note=E('div','muted',`Some album searches could not be completed: ${failed.join(', ')}`);box.appendChild(note)}
  return box;
 }
-
 
 function createCompareWidget(){
  const widget=E('details','compare-widget');
@@ -1410,7 +1333,6 @@ async function run(){
  if(!track||!artist){status('Enter both a track name and an artist name.');return}
  const out=$('#out');out.replaceChildren();$('#go').disabled=true;activeSearch={track,artist,albums:[],albumNames:[]};
  try{
-  // Stage 1: LRCLIB is the first result and the first network lookup.
   status('Searching LRCLIB…');
   const lrclibResult=await lrclibSearch(track,artist).catch(error=>({error}));
   const lyricRows=Array.isArray(lrclibResult)?lrclibResult:[];
@@ -1419,18 +1341,12 @@ async function run(){
   if(lrclibResult?.error)out.appendChild(E('div','note','LRCLIB could not be reached: '+lrclibResult.error.message));
   if(selectedLyric?.albumName)activeSearch.albums.push({album:selectedLyric.albumName,source:'LRCLIB'});
 
-  // Start secondary lyric providers immediately after LRCLIB and reserve their
-  // visible position before any slower catalogue or YouTube work begins.
   const additionalLyricsSlot=E('section');additionalLyricsSlot.id='additionalLyricsSlot';out.appendChild(additionalLyricsSlot);
   const additionalLyricsPromise=searchAdditionalLyrics(track,artist).catch(()=>({box:null,lyrics:[],results:[],geniusRows:[]}));
 
-  // Fixed result order: LRCLIB -> Additional lyric sources -> SecondHandSongs -> YouTube.
-  // Every section gets its slot up front so late network responses cannot reorder the page.
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const youtubeSlot=E('section');youtubeSlot.id='youtubeResultsSlot';out.appendChild(youtubeSlot);
 
-  // Resolve the additional lyric providers and SecondHandSongs in parallel.
-  // Their results are rendered into their own fixed slots before YouTube starts.
   status('Checking additional lyric sources and SecondHandSongs…');
   const [additionalLyrics,shsBox]=await Promise.all([
    additionalLyricsPromise,
@@ -1439,8 +1355,6 @@ async function run(){
   if(additionalLyrics.box)additionalLyricsSlot.appendChild(additionalLyrics.box);else additionalLyricsSlot.remove();
   if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
 
-  // YouTube starts only after the two preceding sections have settled.
-  // Its reserved slot remains below SecondHandSongs.
   status('Searching YouTube descriptions and comments…');
   const ytResult=await renderYoutubeLyrics(track,artist).catch(error=>({error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}));
   youtubeSlot.appendChild(ytResult.box);
@@ -1450,7 +1364,6 @@ async function run(){
   const indonesian=detectedLanguage==='id';
   const korean=detectedLanguage==='ko';
 
-  // All remaining catalogue searches appear after the LRCLIB, SecondHandSongs and YouTube results.
   const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and vinyl archive'));
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing additional catalog searches…';
   const extraResults=E('div');extraResults.id='secondaryResults';extra.append(progress,extraResults);out.appendChild(extra);
@@ -1477,8 +1390,6 @@ async function run(){
   const savedBox=renderMatchingSaved();if(savedBox)out.prepend(savedBox);
   if(mbData.error)appendExtra(E('div','note','MusicBrainz album search was unavailable: '+mbData.error.message));
 
-  // Album discovery must finish before any unboxing search starts.
-  // Prefer linked parent albums (for singles), then actual Album/EP release-groups.
   const byGroup=new Map();
   (mbData.all||[]).forEach(r=>{
    const album=String(r.album||r.title||'').trim();if(!album)return;
@@ -1496,9 +1407,6 @@ async function run(){
    if(!isUsableAlbumTitle(value,track,allowTitleTrack)||!key||seenAlbums.has(key))return;
    seenAlbums.add(key);candidates.push({album:value,source});
   };
-  // Direct MusicBrainz release-group hits can be title-track albums, e.g.
-  // "The Sign" by Ace of Base. These are verified album matches, not a duplicate
-  // track title accidentally misread as an album.
   (mbData.unboxingAlbums||[]).forEach(x=>addAlbum(x.album,x.directReleaseMatch?'MusicBrainz release match':'MusicBrainz parent album',!!x.directReleaseMatch||!!x.relatedFromSingle));
   musicBrainzAlbums.filter(x=>/^(album|ep)$/i.test(x.primaryType||'')&&!x.comp&&!/live|soundtrack|spoken/i.test((x.secondaryTypes||[]).join(' '))).forEach(x=>addAlbum(x.album,'MusicBrainz album'));
   if(!candidates.length&&selectedLyric?.albumName&&isUsableAlbumTitle(selectedLyric.albumName,track,false))addAlbum(selectedLyric.albumName,'LRCLIB album fallback');
@@ -1510,7 +1418,7 @@ async function run(){
   }
 
   secondaryProgress('Checking regional vinyl collector archives for exact matches…');
-  try{const collectorMatches=await findCollectorSourceMatches(track,artist);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){/* Hide collector sources when a reliable match check is unavailable. */}
+  try{const collectorMatches=await findCollectorSourceMatches(track,artist);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){}
 
   secondaryProgress('Checking Cover Art Archive for booklets and covers…');
   const rels=vinyl.filter(x=>!(vinyl.length>20&&x.comp)).slice(0,60);const imgs=rels.length?await caaScan(rels):[];
