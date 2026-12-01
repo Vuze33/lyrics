@@ -146,10 +146,10 @@ function cleanAlbumTitle(value){
 function isUsableAlbumTitle(value,track='',allowTitleTrack=false){
  const title=cleanAlbumTitle(value),key=norm(title);
  if(!title||key.length<3||(!allowTitleTrack&&key===norm(track)))return false;
- // Reject placeholders often returned by lyric databases or incomplete release metadata.
- // Exact matching keeps legitimate album titles such as "Unknown Pleasures" valid.
- const placeholders=new Set(['e','single','ep','album','unknown','unknown album','album unknown','untitled','various artists','no album','not available','n a','none','null','undefined']);
- if(placeholders.has(key))return false;
+ // Reject placeholder metadata even when surrounded by brackets or extra annotations.
+ const placeholders=new Set(['e','single','ep','album','unknown','unknown album','album unknown','unknownalbum','albumunknown','untitled','various artists','no album','not available','n a','none','null','undefined']);
+ const compactKey=key.replace(/[\s\p{P}\p{S}]+/gu,'');
+ if(placeholders.has(key)||placeholders.has(compactKey)||/(?:^|\s)(?:unknown\s+album|album\s+unknown)(?:\s|$)/.test(key))return false;
  if(/^(?:https?:|[0-9a-f]{8}-[0-9a-f-]{27})/i.test(title))return false;
  return true;
 }
@@ -1178,7 +1178,8 @@ function iramaBox(results,track,artist){
 /* Album unboxings: wait until MusicBrainz has confirmed album/release-group names.
    Search with exactly: <album name> unboxing. Do not add artist or apply video-quality filters. */
 async function findUnboxings(albumRows){
- const albums=[...new Set((albumRows||[]).map(a=>String(a.album||a.title||'').trim()).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,5);
+ // Revalidate at the point of use so placeholder values can never become search queries.
+ const albums=[...new Set((albumRows||[]).map(a=>cleanAlbumTitle(a.album||a.title||'')).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,5);
  if(!albums.length)return null;
  const box=E('div');box.appendChild(H2('Album unboxings · YouTube'));
  const found=[];const failed=[];
