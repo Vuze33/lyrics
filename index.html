@@ -753,37 +753,28 @@ async function letrasComSearch(track,artist){
 }
 function extractParolesMusiqueLyrics(raw,track=''){
  const html=String(raw||'');
+ // Some mirrors return the page HTML entity-escaped instead of as markup.
+ const source=/<div\\b/i.test(html)?html:html.replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'");
  if(typeof DOMParser!=='undefined'){
   try{
-   const doc=new DOMParser().parseFromString(html,'text/html');
-   const nodes=[...doc.querySelectorAll('div[id]')].filter(node=>/^b\d+$/i.test(node.id));
+   const doc=new DOMParser().parseFromString(source,'text/html');
+   const nodes=[...doc.querySelectorAll('div[id]')].filter(node=>/^b\\d+$/i.test(node.id));
    const candidates=[];
    nodes.forEach(node=>{
     const clone=node.cloneNode(true);
-    clone.querySelectorAll('script,style,noscript,iframe,svg,button,form,.ads_cont,.adsbygoogle,ins,[data-ad-client],[id*="ads"],[class*="ads"]').forEach(el=>el.remove());
-    clone.querySelectorAll('br').forEach(el=>el.replaceWith(doc.createTextNode('\n')));
-    let text=String(clone.textContent||'').replace(/\r\n?/g,'\n').replace(/[\u200e\u200f\u200b\ufeff]/g,'');
-    text=text.split('\n').map(line=>line.replace(/\u00a0/g,' ').trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim();
-    const nonEmpty=text.split('\n').filter(Boolean);
+    clone.querySelectorAll('script,style,noscript,iframe,svg,button,form,nav,aside,.ads_cont,.adsbygoogle,ins,[data-ad-client],[id*="ads"],[class*="ads"]').forEach(el=>el.remove());
+    clone.querySelectorAll('br').forEach(el=>el.replaceWith(doc.createTextNode('\\n')));
+    clone.querySelectorAll('p,li').forEach(el=>el.appendChild(doc.createTextNode('\\n')));
+    let text=String(clone.textContent||'').replace(/\\r\\n?/g,'\\n').replace(/[\\u200e\\u200f\\u200b\\ufeff]/g,'');
+    text=text.split('\\n').map(line=>line.replace(/\\u00a0/g,' ').trim()).join('\\n').replace(/\\n{3,}/g,'\\n\\n').trim();
+    const nonEmpty=text.split('\\n').filter(Boolean);
     if(text.length>=100&&nonEmpty.length>=4)candidates.push(text);
    });
    if(candidates.length)return candidates.sort((a,b)=>b.length-a.length)[0];
   }catch(_){}
  }
- const match=html.match(/<div\b(?=[^>]*\bid\s*=\s*["']b\d+["'])[^>]*>([\s\S]*?)<\/div>/i);
- if(match){
-  let inner=match[1]
-   .replace(/<div\b[^>]*class=["'][^"']*ads[^"']*["'][^>]*>[\s\S]*?<\/div>/gi,'')
-   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'')
-   .replace(/<br\s*\/?>/gi,'\n')
-   .replace(/<\/(?:p|li)>/gi,'\n')
-   .replace(/<[^>]+>/g,' ');
-  const decoder=document.createElement('textarea');decoder.innerHTML=inner;inner=decoder.value;
-  const text=inner.replace(/\r\n?/g,'\n').split('\n').map(line=>line.replace(/\u00a0/g,' ').trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim();
-  if(text.length>=100&&text.split('\n').filter(Boolean).length>=4)return text;
- }
- const fallback=extractLyricsFromHtml(html);
- return fallback.length>=100?fallback:'';
+ const fallback=extractLyricsFromHtml(source)||extractLyricsFromReaderText(source,track);
+ return fallback.length>=100&&fallback.split('\\n').filter(Boolean).length>=4?fallback:'';
 }
 function parolesMusiqueCandidateUrls(source,baseUrl='https://www.paroles-musique.com/'){
  const text=String(source||'').replace(/\\u0026/gi,'&').replace(/&amp;/gi,'&').replace(/\\\//g,'/');
@@ -840,9 +831,9 @@ async function parolesMusiqueSearch(track,artist){
   const body=await fetchParolesMusiquePage(pageUrl);
   if(!body)continue;
   parolesMusiqueCandidateUrls(body,pageUrl).forEach(url=>{if(!candidates.includes(url))candidates.push(url)});
-  if(candidates.length)break;
  }
- for(const url of candidates.slice(0,8)){
+ candidates.sort((a,b)=>matchScore(b,artist,track,artist)-matchScore(a,artist,track,artist));
+ for(const url of candidates.slice(0,12)){
   const page=await fetchParolesMusiquePage(url);
   if(!page)continue;
   const lyrics=extractParolesMusiqueLyrics(page,track);
@@ -851,6 +842,8 @@ async function parolesMusiqueSearch(track,artist){
   return{provider:'Paroles-Musique',title:track,artist,url,lyrics,synced:false,language};
  }
  return null;
+}
+async function lyricsOvhSearch return null;
 }
 async function lyricsOvhSearch(track,artist){
  let match=null;
@@ -1802,10 +1795,7 @@ async function run(){
   const sorted=[...imgs].sort((a,b)=>(!!marks[b.key]-!!marks[a.key])||(Number(b.booklet)-Number(a.booklet)));
   const art=E('div');art.appendChild(H2(`Booklet scans · Cover Art Archive (${sorted.length})`));
   if(!sorted.length){
-   const diag=mbData.diagnostics||{};
-   const note=caaResult.failed?'Some Cover Art Archive booklet checks could not be completed.': 'No images classified as Booklet were returned.';
-   const formatSummary=(albumRows||[]).flatMap(row=>row.formats||[]).filter((value,index,array)=>array.indexOf(value)===index).slice(0,8).join(', ');
-   art.appendChild(E('div','note',note+' MusicBrainz: '+(diag.groupCount||0)+' album group(s), '+(diag.releaseCount||0)+' release(s); artist '+(diag.artistName||diag.artistId?'matched':'not matched')+(diag.artistId?' ['+diag.artistId+']':'')+', artist lookup '+(diag.artistLookupGroupCount||0)+' group(s), '+(diag.artistBrowsePages||0)+' browse page(s) / '+(diag.browseResultCount||0)+' group(s), '+(diag.recordingCount||0)+' recording match(es), '+(diag.groupSearchResults||0)+' group-search result(s), '+(diag.releaseSearchResults||0)+' release-search result(s), '+(diag.artistPageMatches||0)+' artist-page match(es).'+(diag.artistLookupSample?.length?' Lookup sample: '+diag.artistLookupSample.join(' · ')+'.':'')+(diag.browseSample?.length?' Browse sample: '+diag.browseSample.join(' · ')+'.':'')+(diag.browseResponseKeys?.length?' Browse keys: '+diag.browseResponseKeys.join(', ')+'.':'')+(diag.matchedGroups?.length?' Matched groups: '+diag.matchedGroups.map(g=>g.title+' ('+g.type+') ['+g.id+']').join(' · ')+'.':'')+' CAA booklet checks: '+caaResult.checked+'/'+caaResult.limit+' maximum, '+caaResult.groups+' group(s), '+caaResult.releases+' release(s); '+caaResult.failed+' failed.'+(diag.searchErrors?.length?' MB errors: '+diag.searchErrors.join(' | ')+'.':'')+(formatSummary?' Formats checked: '+formatSummary+'.':'')));
+   art.appendChild(E('div','note','No results found.'));
   }
   else{const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid)}appendExtra(art);
   progress.textContent='Additional searches complete.';
