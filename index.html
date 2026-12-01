@@ -1539,7 +1539,7 @@ async function run(){
   const indonesian=detectedLanguage==='id';
   const korean=detectedLanguage==='ko';
 
-  const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and vinyl archive'));
+  const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and editions'));
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing additional catalog searches…';
   const extraResults=E('div');extraResults.id='secondaryResults';extra.append(progress,extraResults);out.appendChild(extra);
   const appendExtra=node=>{if(node)extraResults.appendChild(node)};
@@ -1552,10 +1552,10 @@ async function run(){
   secondaryProgress('Searching album editions in MusicBrainz…');
   const mbResult=await findReleases(track,artist).catch(error=>({error}));
   const mbData=mbResult?.error?{all:[],vinyl:[],error:mbResult.error}:mbResult;
-  const vinyl=mbData.vinyl||[];
+  const editions=mbData.all||[];
   const groups=new Map();
-  vinyl.forEach(r=>{const k=r.gid||norm(r.album);const g=groups.get(k)||{album:r.album,gid:r.gid,years:new Set(),countries:new Set(),labels:new Set(),n:0,source:'MusicBrainz vinyl edition'};if(r.year)g.years.add(r.year);if(r.country)g.countries.add(r.country);if(r.label)g.labels.add(r.label);g.n++;groups.set(k,g)});
-  const albumRows=[...groups.values()].map(g=>({...g,years:[...g.years].sort(),year:[...g.years].sort().join('–'),country:[...g.countries].join(', '),label:[...g.labels].join(', ')})).sort((a,b)=>(a.years[0]||'9999').localeCompare(b.years[0]||'9999'));
+  editions.forEach(r=>{const k=r.gid||norm(r.album);const g=groups.get(k)||{album:r.album,gid:r.gid,years:new Set(),countries:new Set(),labels:new Set(),formats:new Set(),n:0,source:'MusicBrainz release edition'};if(r.year)g.years.add(r.year);if(r.country)g.countries.add(r.country);if(r.label)g.labels.add(r.label);(r.fmts||[]).forEach(format=>g.formats.add(format));g.n++;groups.set(k,g)});
+  const albumRows=[...groups.values()].map(g=>({...g,years:[...g.years].sort(),year:[...g.years].sort().join('–'),country:[...g.countries].join(', '),label:[...g.labels].join(', '),formats:[...g.formats].sort()})).sort((a,b)=>(a.years[0]||'9999').localeCompare(b.years[0]||'9999'));
   const albumNames=[],albumKeys=new Set();
   const addMatchAlbum=name=>{const value=String(name||'').trim(),key=norm(value);if(isUsableAlbumTitle(value,'',true)&&key&&!albumKeys.has(key)){albumKeys.add(key);albumNames.push(value)}};
 
@@ -1592,15 +1592,15 @@ async function run(){
    appendExtra(await findUnboxings(activeSearch.albums));
   }
 
-  secondaryProgress('Checking regional vinyl collector archives for exact matches…');
+  secondaryProgress('Checking regional collector archives for exact matches…');
   try{const collectorMatches=await findCollectorSourceMatches(track,artist);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){}
 
   secondaryProgress('Checking Cover Art Archive for booklets and covers…');
   const releaseMap=new Map();
-  [...(mbData.coverArtReleases||[]),...(mbData.all||[]).sort((a,b)=>Number(!!b.vinyl)-Number(!!a.vinyl))].forEach(r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)});
+  [...(mbData.coverArtReleases||[]),...(mbData.all||[])].forEach(r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)});
   const albumTitle=selectedLyric?.albumName||'';
   const rels=[...releaseMap.values()].sort((a,b)=>{
-   const score=r=>(norm(r.title)===norm(albumTitle)?50:0)+(norm(r.album)===norm(albumTitle)?30:0)+(r.vinyl?10:0);
+   const score=r=>(norm(r.title)===norm(albumTitle)?50:0)+(norm(r.album)===norm(albumTitle)?30:0);
    return score(b)-score(a);
   }).slice(0,100);
   const artGroups=[...(mbData.coverArtGroups||[])].sort((a,b)=>{
@@ -1614,11 +1614,12 @@ async function run(){
   if(!sorted.length){
    const diag=mbData.diagnostics||{};
    const note=caaResult.failed?'Cover Art Archive could not be fully checked because some requests failed.': 'No Cover Art Archive images were returned.';
-   art.appendChild(E('div','note',note+' MusicBrainz: '+(diag.groupCount||0)+' album group(s), '+(diag.releaseCount||0)+' release(s). CAA: '+caaResult.checked+' request(s), '+caaResult.failed+' failed.'));
+   const formatSummary=(albumRows||[]).flatMap(row=>row.formats||[]).filter((value,index,array)=>array.indexOf(value)===index).slice(0,8).join(', ');
+   art.appendChild(E('div','note',note+' MusicBrainz: '+(diag.groupCount||0)+' album group(s), '+(diag.releaseCount||0)+' release(s). CAA: '+caaResult.checked+' request(s), '+caaResult.failed+' failed.'+(formatSummary?' Formats checked: '+formatSummary+'.':'')));
   }
   else{const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid)}appendExtra(art);
   progress.textContent='Additional searches complete.';
-  status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} vinyl album group(s), ${imgs.length} booklet/cover image(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
+  status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet/cover image(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
  }catch(e){status('Search error: '+e.message);out.appendChild(E('div','note error',e.stack||e.message))}
  finally{$('#go').disabled=false}
 }
