@@ -218,7 +218,7 @@ async function findReleases(track,artist,albumTitle=''){
  const addRelease=r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)};
  const addGroup=(g,direct=false)=>{
   const gid=g?.gid||g?.id,title=String(g?.album||g?.title||'').trim(),primaryType=String(g?.primaryType||g?.['primary-type']||'Album');
-  if(!gid||!isUsableAlbumTitle(title,'',true)||!/^(album|ep)$/i.test(primaryType))return;
+  if(!gid||!isUsableAlbumTitle(title,'',true)||!/^(album|ep|single)$/i.test(primaryType))return;
   const item={...g,gid,album:title,primaryType};
   if(!groupMap.has(gid))groupMap.set(gid,item);
   if(direct&&!directSeen.has(gid)){directSeen.add(gid);directAlbumGroups.push({...item,directReleaseMatch:true})}
@@ -257,7 +257,7 @@ async function findReleases(track,artist,albumTitle=''){
    artistLookupSample=rows.slice(0,12).map(g=>String(g?.title||''));
    rows.forEach(g=>{
     const title=String(g?.title||'').trim(),type=String(g?.['primary-type']||'');
-    if(titleMatches(title,targetTitle)&&/^(album|ep)$/i.test(type)){
+    if(titleMatches(title,targetTitle)&&/^(album|ep|single)$/i.test(type)){
      addGroup({gid:g.id,album:title,primaryType:type,year:String(g['first-release-date']||'').slice(0,4),artistLookupMatch:true},true);
      exactAlbumGroupFound=true;
     }
@@ -274,7 +274,7 @@ async function findReleases(track,artist,albumTitle=''){
     if(!browseSample.length)browseSample=rows.slice(0,12).map(g=>String(g?.title||''));
     rows.forEach(g=>{
      const title=String(g?.title||'').trim(),type=String(g?.['primary-type']||'');
-     if(titleMatches(title,targetTitle)&&/^(album|ep)$/i.test(type)){
+     if(titleMatches(title,targetTitle)&&/^(album|ep|single)$/i.test(type)){
       addGroup({gid:g.id,album:title,primaryType:type,year:String(g['first-release-date']||'').slice(0,4),artistBrowseMatch:true},true);
       exactAlbumGroupFound=true;
      }
@@ -289,17 +289,20 @@ async function findReleases(track,artist,albumTitle=''){
   groupQueries.push({query:'releasegroup:'+q(targetTitle)+' AND arid:'+artistId,strict:true});
   groupQueries.push({query:'releasegroup:'+q(targetTitle)+' AND artistname:'+q(artist),strict:true});
   groupQueries.push({query:'releasegroup:'+q(targetTitle)+' AND artist:'+q(artist),strict:true});
+  groupQueries.push({query:'release:'+q(targetTitle)+' AND arid:'+artistId,strict:true});
+  groupQueries.push({query:'release:'+q(targetTitle)+' AND artistname:'+q(artist),strict:true});
  }
  groupQueries.push({query:'releasegroup:'+q(targetTitle),strict:false});
+ groupQueries.push({query:'release:'+q(targetTitle),strict:false});
  for(const entry of groupQueries){
   if(exactAlbumGroupFound)break;
   try{
-   const data=await mb('release-group/?query='+encodeURIComponent(entry.query)+'&limit=100');
+   const data=await mb('release-group/?query='+encodeURIComponent(entry.query)+'&limit=100&inc=artist-credits');
    const rows=data?.['release-groups']||[];
    groupSearchResults+=rows.length;
    rows.forEach(g=>{
     const title=String(g?.title||'').trim(),type=String(g?.['primary-type']||'');
-    if(!titleMatches(title,targetTitle)||!/^(album|ep)$/i.test(type))return;
+    if(!titleMatches(title,targetTitle)||!/^(album|ep|single)$/i.test(type))return;
     if(entry.strict){if(Array.isArray(g?.['artist-credit'])&&!creditMatches(g))return}
     else if(!creditMatches(g))return;
     addGroup({gid:g.id,album:title,primaryType:type,year:String(g['first-release-date']||'').slice(0,4),searchMatch:true},true);
@@ -338,7 +341,7 @@ async function findReleases(track,artist,albumTitle=''){
    try{
     const detail=await mb('release-group/'+candidate.gid+'?inc=artist-credits');
     const title=String(detail?.title||candidate.title||'').trim(),type=String(detail?.['primary-type']||'');
-    if(!titleMatches(title,targetTitle)||!/^(album|ep)$/i.test(type)||!creditMatches(detail))continue;
+    if(!titleMatches(title,targetTitle)||!/^(album|ep|single)$/i.test(type)||!creditMatches(detail))continue;
     artistPageMatches++;
     addGroup({gid:candidate.gid,album:title,primaryType:type,year:String(detail?.['first-release-date']||'').slice(0,4),disambiguation:detail?.disambiguation||'',artistPageMatch:true},true);
     exactAlbumGroupFound=true;
