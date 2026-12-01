@@ -24,6 +24,44 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 .note{border:1px solid var(--line);border-radius:7px;padding:10px 13px;margin:8px 0;background:var(--card)}.error{border-color:#c45b5b}.album-inline{color:var(--muted);font-size:12px;line-height:1.6;margin:8px 0 14px}.album-inline strong{color:var(--ink);font-weight:600}.album-inline a{font-size:12px}
 .video-card{display:grid;grid-template-columns:190px 1fr;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:10px;margin:9px 0}.video-card img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:4px;background:var(--bg)}.video-main{min-width:0;display:flex;flex-direction:column;gap:5px}
 .description-lyrics{margin-top:8px}.description-clean{margin-top:8px;max-height:220px;font-size:12px}.shs-title{display:block;font-size:15px;margin-bottom:6px}.empty{color:var(--muted);font-size:13px;padding:8px 0}#additionalSearch{margin-top:18px}#secondaryStatus{margin:4px 0 10px;min-height:18px}
+
+.compare-widget{margin:16px 0;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.compare-widget>summary{cursor:pointer;padding:11px 14px;font-weight:700;list-style:none;display:flex;align-items:center;justify-content:space-between}
+.compare-widget>summary::-webkit-details-marker{display:none}
+.compare-widget>summary:after{content:"＋";color:var(--muted);font-size:16px}
+.compare-widget[open]>summary:after{content:"−"}
+.compare-body{padding:0 12px 13px;border-top:1px solid var(--line)}
+.compare-input-grid,.compare-diff-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.compare-side,.compare-diff-panel{min-width:0;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--bg)}
+.compare-side-head,.compare-diff-title{padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px;font-weight:700;display:flex;justify-content:space-between;gap:8px}
+.compare-count,.compare-diff-count{font-size:11px;font-weight:400;color:var(--muted)}
+.compare-textarea{display:block;width:100%;min-height:170px;resize:vertical;border:0;border-radius:0;padding:10px;background:var(--card);color:var(--ink);font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;outline:none}
+.compare-textarea:focus{box-shadow:inset 0 0 0 2px var(--accent)}
+.compare-controls{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:11px 0}
+.compare-controls button{padding:7px 10px;font-size:12px}
+.compare-controls button.compare-primary{background:#1DB954;border-color:#1DB954;color:#fff}
+.compare-option{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);margin:2px 5px}
+.compare-option input{accent-color:#1DB954}
+.compare-summary{font-size:12px;color:var(--muted);margin:5px 0 8px}
+.compare-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:7px 0}
+.compare-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.compare-output{padding:10px;min-height:72px;max-height:360px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card)}
+.compare-removed{background:#fde2e0;color:#b3261e;text-decoration:line-through;border-radius:2px;outline:1px solid rgba(179,38,30,.2)}
+.compare-added{background:#d9f7df;color:#137333;border-radius:2px;outline:1px solid rgba(19,115,51,.2)}
+.compare-ws{color:var(--muted);font-size:.82em;font-weight:700;background:var(--bg);border-radius:2px;padding:0 1px;user-select:none}
+.compare-change-list{margin-top:10px;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--card)}
+.compare-change-head{padding:8px 10px;border-bottom:1px solid var(--line);font-size:12px;font-weight:700}
+.compare-change-items{padding:7px 10px;max-height:190px;overflow:auto}
+.compare-change-item{padding:7px 0;border-bottom:1px solid var(--line);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.compare-change-item:last-child{border-bottom:0}
+.compare-pos{color:var(--muted)}
+.compare-minus{color:#b3261e;background:#fde2e0;padding:1px 3px;border-radius:2px}
+.compare-plus{color:#137333;background:#d9f7df;padding:1px 3px;border-radius:2px}
+@media(prefers-color-scheme:dark){
+ .compare-removed{background:#4b2424;color:#f28b82;outline-color:rgba(242,139,130,.2)}
+ .compare-added{background:#173b27;color:#81c995;outline-color:rgba(129,201,149,.2)}
+ .compare-minus{color:#f28b82;background:#4b2424}.compare-plus{color:#81c995;background:#173b27}
+}
 @media(max-width:700px){.bar{grid-template-columns:1fr}.video-card{grid-template-columns:1fr}.video-card img{max-width:100%;max-height:220px;object-fit:contain}}
 </style>
 </head>
@@ -36,6 +74,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 <button class="go" id="go">Search</button>
 </div>
 <div id="status" class="muted" role="status" aria-live="polite"></div>
+<div id="compareMount"></div>
 <div id="out"></div>
 </main>
 <script>
@@ -1154,6 +1193,189 @@ async function findUnboxings(albumRows){
  if(failed.length){const note=E('div','muted',`Some album searches could not be completed: ${failed.join(', ')}`);box.appendChild(note)}
  return box;
 }
+
+
+function createCompareWidget(){
+ const widget=E('details','compare-widget');
+ widget.innerHTML=
+  '<summary>Compare lyrics</summary>'+
+  '<div class="compare-body">'+
+   '<div class="compare-input-grid">'+
+    '<section class="compare-side"><div class="compare-side-head">Lyrics A <span class="compare-count" data-count="a">0 characters</span></div><textarea class="compare-textarea" data-input="a" placeholder="Paste lyrics A…" spellcheck="false"></textarea></section>'+
+    '<section class="compare-side"><div class="compare-side-head">Lyrics B <span class="compare-count" data-count="b">0 characters</span></div><textarea class="compare-textarea" data-input="b" placeholder="Paste lyrics B…" spellcheck="false"></textarea></section>'+
+   '</div>'+
+   '<div class="compare-controls">'+
+    '<button type="button" class="compare-primary" data-action="compare">Compare</button>'+
+    '<button type="button" data-action="swap">Swap A ↔ B</button>'+
+    '<button type="button" data-action="copy">Copy comparison</button>'+
+    '<button type="button" data-action="clear">Clear</button>'+
+    '<label class="compare-option"><input type="checkbox" data-option="case"> Ignore case</label>'+
+    '<label class="compare-option"><input type="checkbox" data-option="space"> Ignore whitespace</label>'+
+    '<label class="compare-option"><input type="checkbox" data-option="punct"> Ignore punctuation</label>'+
+    '<label class="compare-option"><input type="checkbox" data-option="marks" checked> Show whitespace marks</label>'+
+   '</div>'+
+   '<div class="compare-summary" data-stats></div>'+
+   '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span>· space　⇥ tab　↵ line break</span></div>'+
+   '<div class="compare-diff-grid">'+
+    '<section class="compare-diff-panel"><div class="compare-diff-title">A — original <span class="compare-diff-count" data-diff-count="a"></span></div><div class="compare-output" data-output="a"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
+    '<section class="compare-diff-panel"><div class="compare-diff-title">B — comparison <span class="compare-diff-count" data-diff-count="b"></span></div><div class="compare-output" data-output="b"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
+   '</div>'+
+   '<div class="compare-change-list"><div class="compare-change-head">Exact change list <span class="compare-diff-count" data-change-total></span></div><div class="compare-change-items" data-change-items><span class="empty">Differences will appear here.</span></div></div>'+
+  '</div>';
+
+ const q=s=>widget.querySelector(s);
+ const inputA=q('[data-input="a"]'),inputB=q('[data-input="b"]');
+ const outputA=q('[data-output="a"]'),outputB=q('[data-output="b"]');
+ const stats=q('[data-stats]'),changeItems=q('[data-change-items]');
+ const segmenter=(typeof Intl!=='undefined'&&Intl.Segmenter)?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
+ const split=text=>segmenter?Array.from(segmenter.segment(text),x=>x.segment):Array.from(text);
+ let lastOps=[],hasCompared=false;
+ function count(){
+  q('[data-count="a"]').textContent=split(inputA.value).length.toLocaleString()+' characters';
+  q('[data-count="b"]').textContent=split(inputB.value).length.toLocaleString()+' characters';
+ }
+ function tokenKey(token){
+  let value=token;
+  if(q('[data-option="case"]').checked)value=value.toLocaleLowerCase();
+  if(q('[data-option="space"]').checked&&/^\s+$/u.test(value))return '\u0000IGNORED_SPACE';
+  if(q('[data-option="punct"]').checked&&/^\p{P}+$/u.test(value))return '\u0000IGNORED_PUNCT';
+  return value;
+ }
+ function backtrack(trace,a,b){
+  let x=a.length,y=b.length,ops=[];
+  for(let d=trace.length-1;d>=0;d--){
+   const v=trace[d],k=x-y;let prevK;
+   if(k===-d||(k!==d&&(v.get(k-1)??-Infinity)<(v.get(k+1)??-Infinity)))prevK=k+1;
+   else prevK=k-1;
+   const prevX=v.get(prevK)??0,prevY=prevX-prevK;
+   while(x>prevX&&y>prevY){ops.push({t:'eq',a:a[x-1],b:b[y-1]});x--;y--}
+   if(d===0)break;
+   if(x===prevX){ops.push({t:'add',s:b[y-1]});y--}
+   else{ops.push({t:'del',s:a[x-1]});x--}
+  }
+  return ops.reverse();
+ }
+ function makeDiff(a,b){
+  const n=a.length,m=b.length,max=n+m,v=new Map([[1,0]]),trace=[];
+  for(let d=0;d<=max;d++){
+   trace.push(new Map(v));
+   for(let k=-d;k<=d;k+=2){
+    let x;
+    if(k===-d||(k!==d&&(v.get(k-1)??-Infinity)<(v.get(k+1)??-Infinity)))x=v.get(k+1)??0;
+    else x=(v.get(k-1)??0)+1;
+    let y=x-k;
+    while(x<n&&y<m&&tokenKey(a[x])===tokenKey(b[y])){x++;y++}
+    v.set(k,x);
+    if(x>=n&&y>=m)return backtrack(trace,a,b);
+   }
+  }
+  return [];
+ }
+ function esc(text){return String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+ function visible(token){
+  if(!q('[data-option="marks"]').checked)return esc(token);
+  if(token===' ')return '<span class="compare-ws" title="Space">·</span>';
+  if(token==='\t')return '<span class="compare-ws" title="Tab">⇥</span>';
+  if(token==='\n')return '<span class="compare-ws" title="Line feed">↵</span>\n';
+  if(token==='\r')return '<span class="compare-ws" title="Carriage return">␍</span>';
+  if(token==='\r\n')return '<span class="compare-ws" title="CRLF line ending">␍↵</span>\n';
+  if(/^\s+$/u.test(token))return '<span class="compare-ws">'+esc(token).replace(/ /g,'·').replace(/\t/g,'⇥')+'</span>';
+  return esc(token);
+ }
+ function renderSide(ops,side){
+  let html='',marked=0;
+  for(const op of ops){
+   if(op.t==='eq')html+=visible(side==='a'?op.a:op.b);
+   else if((side==='a'&&op.t==='del')||(side==='b'&&op.t==='add')){
+    html+='<span class="'+(op.t==='del'?'compare-removed':'compare-added')+'">'+visible(op.s)+'</span>';marked++;
+   }
+  }
+  return{html,marked};
+ }
+ function advance(pos,token){return token==='\r\n'||token==='\n'||token==='\r'?{line:pos.line+1,col:1}:{line:pos.line,col:pos.col+1}}
+ function showToken(text){return split(text).map(ch=>ch===' '?'·':ch==='\t'?'⇥':ch==='\n'?'↵':ch==='\r'?'␍':ch==='\r\n'?'␍↵':ch).join('')}
+ function renderChanges(ops){
+  changeItems.replaceChildren();
+  let posA={line:1,col:1},posB={line:1,col:1},groups=[];
+  for(let i=0;i<ops.length;){
+   if(ops[i].t==='eq'){posA=advance(posA,ops[i].a);posB=advance(posB,ops[i].b);i++;continue}
+   const startA={...posA},startB={...posB},del=[],add=[];
+   while(i<ops.length&&ops[i].t!=='eq'){
+    const op=ops[i++];
+    if(op.t==='del'){del.push(op.s);posA=advance(posA,op.s)}
+    else{add.push(op.s);posB=advance(posB,op.s)}
+   }
+   groups.push({startA,startB,del:del.join(''),add:add.join('')});
+  }
+  q('[data-change-total]').textContent=groups.length?groups.length+' difference group(s)':'';
+  if(!groups.length){changeItems.appendChild(E('span','empty','No differences found. The texts are identical.'));return}
+  groups.forEach((group,index)=>{
+   const row=E('div','compare-change-item');
+   row.appendChild(E('strong','', 'Difference '+(index+1)));
+   if(group.del){
+    const line=E('div');line.appendChild(E('span','compare-pos','A · line '+group.startA.line+', column '+group.startA.col+' — removed: '));
+    line.appendChild(E('span','compare-minus',showToken(group.del)));row.appendChild(line);
+   }
+   if(group.add){
+    const line=E('div');line.appendChild(E('span','compare-pos','B · line '+group.startB.line+', column '+group.startB.col+' — added: '));
+    line.appendChild(E('span','compare-plus',showToken(group.add)));row.appendChild(line);
+   }
+   changeItems.appendChild(row);
+  });
+ }
+ function plainSide(ops,side){
+  let text='';
+  for(const op of ops){
+   if(op.t==='eq')text+=side==='a'?op.a:op.b;
+   else if((side==='a'&&op.t==='del')||(side==='b'&&op.t==='add'))text+=op.s;
+  }
+  return text;
+ }
+ function compare(){
+  const a=split(inputA.value),b=split(inputB.value);
+  if(!inputA.value&&!inputB.value){
+   lastOps=[];hasCompared=false;
+   outputA.innerHTML=outputB.innerHTML='<span class="empty">Paste both lyrics and press Compare.</span>';
+   changeItems.innerHTML='<span class="empty">Differences will appear here.</span>';
+   q('[data-change-total]').textContent='';stats.textContent='';
+   q('[data-diff-count="a"]').textContent='';q('[data-diff-count="b"]').textContent='';
+   return;
+  }
+  lastOps=makeDiff(a,b);hasCompared=true;
+  const ra=renderSide(lastOps,'a'),rb=renderSide(lastOps,'b');
+  outputA.innerHTML=ra.html||'<span class="empty">(empty)</span>';
+  outputB.innerHTML=rb.html||'<span class="empty">(empty)</span>';
+  renderChanges(lastOps);
+  const removed=lastOps.filter(x=>x.t==='del').length,added=lastOps.filter(x=>x.t==='add').length;
+  stats.textContent='A: '+a.length.toLocaleString()+' · B: '+b.length.toLocaleString()+' characters · '+removed+' removed · '+added+' added'+(removed===0&&added===0?' · No differences':'');
+  q('[data-diff-count="a"]').textContent=removed?removed+' removed':'';
+  q('[data-diff-count="b"]').textContent=added?added+' added':'';
+ }
+ function clear(){
+  inputA.value='';inputB.value='';count();compare();
+  stats.textContent='';
+ }
+ async function copy(){
+  const text='=== LYRICS A ===\n'+plainSide(lastOps,'a')+'\n\n=== LYRICS B ===\n'+plainSide(lastOps,'b');
+  const button=q('[data-action="copy"]');
+  try{await navigator.clipboard.writeText(text);button.textContent='Copied'}
+  catch(e){
+   const ta=E('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+   try{document.execCommand('copy');button.textContent='Copied'}catch(_){button.textContent='Copy unavailable'}
+   ta.remove();
+  }
+  setTimeout(()=>{button.textContent='Copy comparison'},1800);
+ }
+ inputA.addEventListener('input',count);inputB.addEventListener('input',count);
+ q('[data-action="compare"]').addEventListener('click',compare);
+ q('[data-action="swap"]').addEventListener('click',()=>{const value=inputA.value;inputA.value=inputB.value;inputB.value=value;count();compare()});
+ q('[data-action="clear"]').addEventListener('click',clear);
+ q('[data-action="copy"]').addEventListener('click',copy);
+ widget.querySelectorAll('[data-option]').forEach(el=>el.addEventListener('change',()=>{if(hasCompared||inputA.value||inputB.value)compare()}));
+ count();
+ return widget;
+}
+$('#compareMount').appendChild(createCompareWidget());
 
 async function run(){
  const track=$('#track').value.trim(),artist=$('#artist').value.trim();
