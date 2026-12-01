@@ -248,7 +248,7 @@ async function findReleases(track,artist,albumTitle=''){
   let offset=0;
   for(let page=0;page<10;page++){
    try{
-    const data=await mb('release-group?artist='+encodeURIComponent(artistId)+'&type=album%7Cep&release-group-status=all&limit=100&offset='+offset);
+    const data=await mb('release-group?artist='+encodeURIComponent(artistId)+'&release-group-status=all&limit=100&offset='+offset);
     const rows=data?.['release-groups']||[];
     artistBrowsePages++;
     rows.forEach(g=>{
@@ -265,10 +265,9 @@ async function findReleases(track,artist,albumTitle=''){
   }
  }
  const groupQueries=[];
- if(artistId){
-  groupQueries.push('releasegroup:'+q(targetTitle)+' AND arid:'+artistId);
- }
+ if(artistId)groupQueries.push('releasegroup:'+q(targetTitle)+' AND arid:'+artistId);
  groupQueries.push('releasegroup:'+q(targetTitle)+' AND artistname:'+q(artist));
+ groupQueries.push('releasegroup:'+String(targetTitle||'').trim()+' AND artistname:'+q(artist));
  for(const query of groupQueries){
   if(exactAlbumGroupFound)break;
   try{
@@ -295,7 +294,7 @@ async function findReleases(track,artist,albumTitle=''){
    });
   }catch(error){errors.push(error)}
  }
- if(!exactAlbumGroupFound){
+ {
   let recordings=[];
   try{
    const data=await mb('recording/?query='+encodeURIComponent('recording:'+q(track)+' AND artistname:'+q(artist))+'&limit=30');
@@ -373,7 +372,7 @@ async function findReleases(track,artist,albumTitle=''){
   recordings:recordingCount,total:all.length,all,vinyl:all.filter(x=>x.vinyl),
   unboxingAlbums:[...unboxingMap.values()],coverArtGroups:[...coverArtGroups.values()],
   coverArtReleases:[...coverArtReleases.values()],
-  diagnostics:{artistId,artistBrowsePages,groupCount:coverArtGroups.size,releaseCount:coverArtReleases.size},
+  diagnostics:{artistId,artistBrowsePages,recordingCount,groupCount:coverArtGroups.size,releaseCount:coverArtReleases.size,searchErrors:errors.slice(0,4).map(e=>e.message||String(e))},
   error:!hasData&&errors.length?new Error('MusicBrainz did not return usable album or release data: '+errors.slice(0,2).map(e=>e.message).join('; ')):null
  };
 }
@@ -1615,7 +1614,7 @@ async function run(){
    const diag=mbData.diagnostics||{};
    const note=caaResult.failed?'Cover Art Archive could not be fully checked because some requests failed.': 'No Cover Art Archive images were returned.';
    const formatSummary=(albumRows||[]).flatMap(row=>row.formats||[]).filter((value,index,array)=>array.indexOf(value)===index).slice(0,8).join(', ');
-   art.appendChild(E('div','note',note+' MusicBrainz: '+(diag.groupCount||0)+' album group(s), '+(diag.releaseCount||0)+' release(s). CAA: '+caaResult.checked+' request(s), '+caaResult.failed+' failed.'+(formatSummary?' Formats checked: '+formatSummary+'.':'')));
+   art.appendChild(E('div','note',note+' MusicBrainz: '+(diag.groupCount||0)+' album group(s), '+(diag.releaseCount||0)+' release(s); artist '+(diag.artistId?'matched':'not matched')+', '+(diag.artistBrowsePages||0)+' browse page(s), '+(diag.recordingCount||0)+' recording match(es). CAA: '+caaResult.checked+' request(s), '+caaResult.failed+' failed.'+(diag.searchErrors?.length?' MB errors: '+diag.searchErrors.join(' | ')+'.':'')+(formatSummary?' Formats checked: '+formatSummary+'.':'')));
   }
   else{const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid)}appendExtra(art);
   progress.textContent='Additional searches complete.';
