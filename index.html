@@ -214,7 +214,7 @@ async function getReleaseGroupReleases(groupId){
 }
 async function findReleases(track,artist,albumTitle=''){
  const errors=[],releaseMap=new Map(),groupMap=new Map(),directAlbumGroups=[],directSeen=new Set(),relatedAlbums=[];
- let recordingCount=0,artistId='',artistBrowsePages=0;
+ let recordingCount=0,artistId='',artistBrowsePages=0,browseResultCount=0,browseSample=[],browseResponseKeys=[],groupSearchResults=0,releaseSearchResults=0,artistPageMatches=0,artistLookupGroupCount=0,artistLookupSample=[];
  const addRelease=r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)};
  const addGroup=(g,direct=false)=>{
   const gid=g?.gid||g?.id,title=String(g?.album||g?.title||'').trim(),primaryType=String(g?.primaryType||g?.['primary-type']||'Album');
@@ -228,12 +228,17 @@ async function findReleases(track,artist,albumTitle=''){
   const a=norm(candidate),b=norm(target);
   return !!a&&!!b&&(a===b||a.startsWith(b+' ')||b.startsWith(a+' '));
  };
+ const creditMatches=entity=>{
+  const credits=Array.isArray(entity?.['artist-credit'])?entity['artist-credit']:[];
+  const ids=credits.map(x=>x?.artist?.id).filter(Boolean);
+  const names=credits.map(x=>x?.artist?.name||x?.name).filter(Boolean);
+  if(artistId&&ids.length)return ids.includes(artistId);
+  if(names.length)return names.some(name=>norm(name)===norm(artist));
+  const phrase=String(entity?.['artist-credit-phrase']||'');
+  return !!phrase&&norm(phrase).includes(norm(artist));
+ };
  let artistMatch=null;
- const artistQueries=[
-  'artist:'+q(artist),
-  String(artist||'').trim()
- ];
- for(const query of artistQueries){
+ for(const query of ['artist:'+q(artist),String(artist||'').trim()]){
   try{
    const data=await mb('artist/?query='+encodeURIComponent(query)+'&limit=20');
    const rows=data?.artists||[];
@@ -245,16 +250,31 @@ async function findReleases(track,artist,albumTitle=''){
  }
  let exactAlbumGroupFound=false;
  if(artistId){
+  try{
+   const detail=await mb('artist/'+artistId+'?inc=release-groups');
+   const rows=Array.isArray(detail?.['release-groups'])?detail['release-groups']:[];
+   artistLookupGroupCount=rows.length;
+   artistLookupSample=rows.slice(0,12).map(g=>String(g?.title||''));
+   rows.forEach(g=>{
+    const title=String(g?.title||'').trim(),type=String(g?.['primary-type']||'');
+    if(titleMatches(title,targetTitle)&&/^(album|ep)$/i.test(type)&&creditMatches(g)){
+     addGroup({gid:g.id,album:title,primaryType:type,year:String(g['first-release-date']||'').slice(0,4),artistLookupMatch:true},true);
+     exactAlbumGroupFound=true;
+    }
+   });
+  }catch(error){errors.push(error)}
   let offset=0;
   for(let page=0;page<10;page++){
    try{
-    const data=await mb('release-group?artist='+encodeURIComponent(artistId)+'&release-group-status=all&limit=100&offset='+offset);
-    const rows=data?.['release-groups']||[];
+    const data=await mb('release-group?artist='+encodeURIComponent(artistId)+'&release-group-status=all&limit=100&offset='+offset+'&inc=artist-credits');
+    const rows=Array.isArray(data?.['release-groups'])?data['release-groups']:[];
     artistBrowsePages++;
+    browseResponseKeys=Object.keys(data||{});
+    browseResultCount=Math.max(browseResultCount,Number(data?.['release-group-count']||data?.count||0),rows.length);
+    if(!browseSample.length)browseSample=rows.slice(0,12).map(g=>String(g?.title||''));
     rows.forEach(g=>{
-     const title=String(g?.title||'').trim();
-     const type=String(g?.['primary-type']||g?.primarytype||g?.type||'Album');
-     if(titleMatches(title,targetTitle)&&/^(album|ep)$/i.test(type)){
+     const title=String(g?.title||'').trim(),type=String(g?.['primary-type']||'');
+     if(titleMatches(title,targetTitle)&&/^(album|ep)$/i.test(type)&&creditMatches(g)){
       addGroup({gid:g.id,album:title,primaryType:type,year:String(g['first-release-date']||'').slice(0,4),artistBrowseMatch:true},true);
       exactAlbumGroupFound=true;
      }
@@ -265,45 +285,98 @@ async function findReleases(track,artist,albumTitle=''){
   }
  }
  const groupQueries=[];
- if(artistId)groupQueries.push('releasegroup:'+q(targetTitle)+' AND arid:'+artistId);
- groupQueries.push('releasegroup:'+q(targetTitle)+' AND artistname:'+q(artist));
- groupQueries.push('releasegroup:'+String(targetTitle||'').trim()+' AND artistname:'+q(artist));
- for(const query of groupQueries){
+ if(artistId){
+  groupQueries.push({query:'releasegroup:'+q(targetTitle)+' AND arid:'+artistId,strict:true});
+  groupQueries.push({query:'releasegroup:'+q(targetTitle)+' AND artistname:'+q(artist),strict:true});
+  groupQueries.push({query:'releasegroup:'+q(targetTitle)+' AND artist:'+q(artist),strict:true});
+ }
+ groupQueries.push({query:'releasegroup:'+q(targetTitle),strict:false});
+ for(const entry of groupQueries){
   if(exactAlbumGroupFound)break;
   try{
-   const data=await mb('release-group/?query='+encodeURIComponent(query)+'&limit=50');
+   const data=await mb('release-group/?query='+encodeURIComponent(entry.query)+'&limit=100');
    const rows=data?.['release-groups']||[];
+   groupSearchResults+=rows.length;
    rows.forEach(g=>{
-    const title=String(g?.title||'').trim(),type=String(g?.['primary-type']||g?.primarytype||g?.type||'');
-    if(titleMatches(title,targetTitle)&&/^(album|ep)$/i.test(type)){
-     addGroup({gid:g.id,album:title,primaryType:type,year:String(g['first-release-date']||'').slice(0,4)},true);
-     exactAlbumGroupFound=true;
-    }
+    const title=String(g?.title||'').trim(),type=String(g?.['primary-type']||'');
+    if(!titleMatches(title,targetTitle)||!/^(album|ep)$/i.test(type))return;
+    if(entry.strict){if(creditMatches(g)===false&&Array.isArray(g?.['artist-credit']))return}
+    else if(!creditMatches(g))return;
+    addGroup({gid:g.id,album:title,primaryType:type,year:String(g['first-release-date']||'').slice(0,4),searchMatch:true},true);
+    exactAlbumGroupFound=true;
    });
   }catch(error){errors.push(error)}
  }
- if(exactAlbumGroupFound&&artistId){
-  try{
-   const data=await mb('release/?query='+encodeURIComponent('release:'+q(targetTitle)+' AND arid:'+artistId)+'&limit=100&inc=artist-credits+labels+media+release-groups');
-   (data?.releases||[]).forEach(r=>{
-    const g=r?.['release-group']||{};
-    if(g.id&&titleMatches(g.title||r.title,targetTitle)){
+ if(!exactAlbumGroupFound&&artistId){
+  const artistPageUrl='https://musicbrainz.org/artist/'+encodeURIComponent(artistId);
+  let artistHtml='';
+  for(const requestUrl of [artistPageUrl,'https://proxy.cors.dev/'+artistPageUrl,'https://r.jina.ai/'+artistPageUrl]){
+   try{
+    artistHtml=await fetchText(requestUrl,{headers:{Accept:'text/html,application/xhtml+xml,text/plain'}},13000);
+    if(artistHtml&&artistHtml.length>500)break;
+   }catch(error){errors.push(error)}
+  }
+  const candidates=[];
+  if(artistHtml){
+   try{
+    if(typeof DOMParser!=='undefined'){
+     const doc=new DOMParser().parseFromString(artistHtml,'text/html');
+     doc.querySelectorAll('a[href*="/release-group/"]').forEach(link=>{
+      if(!titleMatches(link.textContent||'',targetTitle))return;
+      const gid=mbidFromAny(link.getAttribute('href')||link.href);
+      if(gid&&!candidates.some(x=>x.gid===gid))candidates.push({gid,title:link.textContent.trim()});
+     });
+    }
+   }catch(error){errors.push(error)}
+   const markdownLinks=[...artistHtml.matchAll(/\[([^\]]+)\]\((?:https?:\/\/musicbrainz\.org)?\/release-group\/([0-9a-f-]{36})(?:\/[^)]*)?\)/gi)];
+   markdownLinks.forEach(match=>{
+    if(!titleMatches(match[1],targetTitle))return;
+    if(!candidates.some(x=>x.gid===match[2]))candidates.push({gid:match[2],title:match[1]});
+   });
+  }
+  for(const candidate of candidates.slice(0,10)){
+   try{
+    const detail=await mb('release-group/'+candidate.gid+'?inc=artist-credits');
+    const title=String(detail?.title||candidate.title||'').trim(),type=String(detail?.['primary-type']||'');
+    if(!titleMatches(title,targetTitle)||!/^(album|ep)$/i.test(type)||!creditMatches(detail))continue;
+    artistPageMatches++;
+    addGroup({gid:candidate.gid,album:title,primaryType:type,year:String(detail?.['first-release-date']||'').slice(0,4),disambiguation:detail?.disambiguation||'',artistPageMatch:true},true);
+    exactAlbumGroupFound=true;
+   }catch(error){errors.push(error)}
+   if(exactAlbumGroupFound)break;
+  }
+ }
+ if(artistId){
+  for(const query of [
+   'release:'+q(targetTitle)+' AND arid:'+artistId,
+   'release:'+q(targetTitle)+' AND artistname:'+q(artist)
+  ]){
+   try{
+    const data=await mb('release/?query='+encodeURIComponent(query)+'&limit=100&inc=artist-credits+labels+media+release-groups');
+    const rows=data?.releases||[];
+    releaseSearchResults+=rows.length;
+    rows.forEach(r=>{
+     const g=r?.['release-group']||{},title=String(g.title||r.title||'').trim();
+     if(!titleMatches(title,targetTitle))return;
+     if(Array.isArray(r?.['artist-credit'])&&!creditMatches(r))return;
      addRelease(r);
      addGroup({gid:g.id,album:g.title||r.title,primaryType:g['primary-type']||'Album',year:String(r.date||'').slice(0,4)},true);
-    }
-   });
-  }catch(error){errors.push(error)}
+    });
+   }catch(error){errors.push(error)}
+  }
  }
  {
   let recordings=[];
-  try{
-   const data=await mb('recording/?query='+encodeURIComponent('recording:'+q(track)+' AND artistname:'+q(artist))+'&limit=30');
-   recordings=data?.recordings||[];
-  }catch(error){errors.push(error)}
-  if(!recordings.length){
+  const recordingQueries=[
+   ...(artistId?['recording:'+q(track)+' AND arid:'+artistId]:[]),
+   'recording:'+q(track)+' AND artistname:'+q(artist),
+   'recording:'+q(track)+' AND artist:'+q(artist)
+  ];
+  for(const query of recordingQueries){
    try{
-    const data=await mb('recording/?query='+encodeURIComponent('recording:'+q(track)+' AND artist:'+q(artist))+'&limit=30');
-    recordings=data?.recordings||[];
+    const data=await mb('recording/?query='+encodeURIComponent(query)+'&limit=30');
+    const rows=data?.recordings||[];
+    if(rows.length){recordings=rows;break}
    }catch(error){errors.push(error)}
   }
   recordingCount=recordings.length;
@@ -372,8 +445,8 @@ async function findReleases(track,artist,albumTitle=''){
   recordings:recordingCount,total:all.length,all,vinyl:all.filter(x=>x.vinyl),
   unboxingAlbums:[...unboxingMap.values()],coverArtGroups:[...coverArtGroups.values()],
   coverArtReleases:[...coverArtReleases.values()],
-  diagnostics:{artistId,artistBrowsePages,recordingCount,groupCount:coverArtGroups.size,releaseCount:coverArtReleases.size,searchErrors:errors.slice(0,4).map(e=>e.message||String(e))},
-  error:!hasData&&errors.length?new Error('MusicBrainz did not return usable album or release data: '+errors.slice(0,2).map(e=>e.message).join('; ')):null
+  diagnostics:{artistId,artistName:artistMatch?.name||'',artistLookupGroupCount,artistLookupSample,artistBrowsePages,browseResultCount,browseSample,browseResponseKeys,recordingCount,groupSearchResults,releaseSearchResults,artistPageMatches,groupCount:coverArtGroups.size,releaseCount:coverArtReleases.size,searchErrors:errors.slice(0,8).map(e=>e.message||String(e))},
+  error:!hasData&&errors.length?new Error('MusicBrainz did not return usable album or release data: '+errors.slice(0,2).map(e=>e.message||String(e)).join('; ')):null
  };
 }
 async function caaScan(rels,groups=[]){
@@ -1683,7 +1756,7 @@ async function run(){
    const diag=mbData.diagnostics||{};
    const note=caaResult.failed?'Cover Art Archive could not be fully checked because some requests failed.': 'No Cover Art Archive images were returned.';
    const formatSummary=(albumRows||[]).flatMap(row=>row.formats||[]).filter((value,index,array)=>array.indexOf(value)===index).slice(0,8).join(', ');
-   art.appendChild(E('div','note',note+' MusicBrainz: '+(diag.groupCount||0)+' album group(s), '+(diag.releaseCount||0)+' release(s); artist '+(diag.artistId?'matched':'not matched')+', '+(diag.artistBrowsePages||0)+' browse page(s) / '+(diag.browseResultCount||0)+' group(s), '+(diag.recordingCount||0)+' recording match(es), '+(diag.groupSearchResults||0)+' group-search result(s), '+(diag.releaseSearchResults||0)+' release-search result(s).'+(diag.browseSample?.length?' Browse sample: '+diag.browseSample.join(' · ')+'.':'')+' CAA: '+caaResult.checked+' request(s), '+caaResult.failed+' failed.'+(diag.searchErrors?.length?' MB errors: '+diag.searchErrors.join(' | ')+'.':'')+(formatSummary?' Formats checked: '+formatSummary+'.':'')));
+   art.appendChild(E('div','note',note+' MusicBrainz: '+(diag.groupCount||0)+' album group(s), '+(diag.releaseCount||0)+' release(s); artist '+(diag.artistName||diag.artistId?'matched':'not matched')+(diag.artistId?' ['+diag.artistId+']':'')+', artist lookup '+(diag.artistLookupGroupCount||0)+' group(s), '+(diag.artistBrowsePages||0)+' browse page(s) / '+(diag.browseResultCount||0)+' group(s), '+(diag.recordingCount||0)+' recording match(es), '+(diag.groupSearchResults||0)+' group-search result(s), '+(diag.releaseSearchResults||0)+' release-search result(s), '+(diag.artistPageMatches||0)+' artist-page match(es).'+(diag.artistLookupSample?.length?' Lookup sample: '+diag.artistLookupSample.join(' · ')+'.':'')+(diag.browseSample?.length?' Browse sample: '+diag.browseSample.join(' · ')+'.':'')+(diag.browseResponseKeys?.length?' Browse keys: '+diag.browseResponseKeys.join(', ')+'.':'')+' CAA: '+caaResult.checked+' request(s), '+caaResult.failed+' failed.'+(diag.searchErrors?.length?' MB errors: '+diag.searchErrors.join(' | ')+'.':'')+(formatSummary?' Formats checked: '+formatSummary+'.':'')));
   }
   else{const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid)}appendExtra(art);
   progress.textContent='Additional searches complete.';
