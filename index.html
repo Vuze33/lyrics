@@ -876,8 +876,7 @@ async function letrasMusDirectSlugSearch(track,artist){
  return{provider:'Letras.mus.br',title,artist:pageArtist,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
 }
 async function letrasMusIndexedSearch(track,artist){
- const artistExpr='('+artistSearchNames(artist).slice(0,4).map(name=>'\"'+name.replace(/\"/g,'')+'\"').join(' OR ')+')';
- const query=`\"${track}\" ${artistExpr} (${domainExpr})`;
+ const query='site:letras.mus.br "'+track+'" "'+artist+'"';
  const engines=['https://www.google.com/search?q=','https://www.bing.com/search?q='];
  let lastError=null;
  for(const engine of engines){
@@ -1713,7 +1712,8 @@ async function findCollectorSourceMatches(track,artist){
  const sourceRows=Object.entries(COLLECTOR_SOURCES).flatMap(([language,sites])=>sites.map(([name,domain])=>({language,name,domain})));
  const domains=[...new Set(sourceRows.map(x=>x.domain))];
  const domainExpr=domains.map(d=>`site:${d}`).join(' OR ');
- const query=`\"${track}\" \"${artist}\" (${domainExpr})`;
+ const artistExpr='('+artistSearchNames(artist).slice(0,4).map(name=>'"'+name.replace(/"/g,'')+'"').join(' OR ')+')';
+ const query=`"${track}" ${artistExpr} (${domainExpr})`;
  const target='https://www.google.com/search?'+new URLSearchParams({q:query,num:'30'});
  const reader='https://r.jina.ai/'+target;
  const raw=await fetchText(reader,{headers:{Accept:'text/plain'}},20000);
