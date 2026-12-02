@@ -3097,21 +3097,13 @@ async function run(){
   assertSearchActive(session);
   if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
 
-  const preYoutubeLyrics=[selectedLyric?.plainLyrics,selectedLyric?.syncedLyrics,...(additionalLyrics.lyrics||[])].filter(Boolean).join('\n');
-  const preYoutubeLanguage=detectTrackLanguage(track,artist,preYoutubeLyrics);
-  let ytResult={box:null,found:false,lyricsTexts:[]};
-  if(preYoutubeLanguage==='en'||preYoutubeLanguage==='ko'){
-   secondaryProgress('English/Korean detected — skipping track-based YouTube search; only album + artist unboxing searches will run.');
-   youtubeSlot.remove();
-  }else{
-   status('Searching YouTube descriptions and comments…');
-   ytResult=await renderYoutubeLyrics(queryTrack,queryArtist).catch(error=>{if(session.stopped)throw error;return{error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}});
-   assertSearchActive(session);
-   youtubeSlot.appendChild(ytResult.box);
-  }
+  status('Searching YouTube descriptions and comments…');
+  const ytResult=await renderYoutubeLyrics(queryTrack,queryArtist).catch(error=>{if(session.stopped)throw error;return{error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}});
+  assertSearchActive(session);
+  youtubeSlot.appendChild(ytResult.box);
   let lyricsFound=lyrics.found||!!ytResult.found||!!additionalLyrics.lyrics?.length;
   const lyricMaterial=[selectedLyric?.plainLyrics,selectedLyric?.syncedLyrics,...(ytResult.lyricsTexts||[]),...(additionalLyrics.lyrics||[])].filter(Boolean).join('\n');
-  const detectedLanguage=(preYoutubeLanguage==='en'||preYoutubeLanguage==='ko')?preYoutubeLanguage:detectTrackLanguage(track,artist,lyricMaterial);
+  const detectedLanguage=detectTrackLanguage(track,artist,lyricMaterial);
   const indonesian=detectedLanguage==='id';
   const korean=detectedLanguage==='ko';
   const hindi=detectedLanguage==='hi';
