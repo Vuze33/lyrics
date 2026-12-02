@@ -1833,6 +1833,32 @@ function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sour
  return box;
 }
 
+async function searchAdditionalLyrics(track,artist){
+ Object.keys(lyricDiagnostics).forEach(key=>delete lyricDiagnostics[key]);
+ // Baseline lyric sources intentionally run for every language.
+ const providers=[
+  ['Genius',()=>geniusLyricsSearch(track,artist)],
+  ['Letras.com',()=>letrasComSearch(track,artist)],
+  ['Musica.com',()=>musicaComSearch(track,artist)],
+  ['Letras.mus.br',()=>letrasMusSearch(track,artist)]
+ ];
+ const tasks=await Promise.allSettled(providers.map(([,search])=>search()));
+ const value=i=>tasks[i].status==='fulfilled'?tasks[i].value:null;
+ const geniusResults=Array.isArray(value(0))?value(0):[];
+ const results=[...geniusResults,...[value(1),value(2),value(3)].filter(Boolean)]
+  .map((item,index)=>({item,index}))
+  .sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index)
+  .map(x=>x.item);
+ const checks=providers.map(([provider],i)=>({
+  provider,
+  found:i===0?geniusResults.length>0:!!value(i),
+  note:tasks[i].status==='rejected'
+   ?`request failed · ${tasks[i].reason?.message||'unknown error'}`
+   :(lyricDiagnostics[provider]?`${lyricDiagnostics[provider].stage} · ${lyricDiagnostics[provider].error}`:'No matching lyrics found')
+ }));
+ return{box:renderAdditionalLyrics(results,checks),lyrics:results.map(x=>x.lyrics).filter(Boolean),results,checks};
+}
+
 
 const INVIDIOUS=['https://inv.nadeko.net','https://invidious.nerdvpn.de','https://yt.chocolatemoo53.com','https://invidious.tiekoetter.com'];
 const PIPED=['https://pipedapi.kavin.rocks','https://pipedapi.leptons.xyz','https://pipedapi.nosebs.ru','https://pipedapi-libre.kavin.rocks','https://pipedapi.adminforge.de','https://piped-api.privacy.com.de'];
