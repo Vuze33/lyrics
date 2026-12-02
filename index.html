@@ -1839,14 +1839,13 @@ async function bugsLyricsSearch(track,artist){
  delete lyricDiagnostics['Bugs'];
  const queries=[...new Set([String(track+' '+artist).trim(),String(track).trim()])];
  const candidates=new Map();
- let apiReadable=false,lastError=null;
+ let lastError=null;
  for(let queryIndex=0;queryIndex<queries.length;queryIndex++){
   const query=queries[queryIndex];
   try{
    const url='https://m.bugs.co.kr/api/getSearchList?'+new URLSearchParams({type:'track',query,page:'1',size:'50'});
    const data=await fetchJsonWithCors(url,15000);
    const list=bugsSearchListFromResponse(data);
-   apiReadable=true;
    list.forEach(item=>{
     const title=String(item?.track_title||item?.title||item?.track?.title||'').replace(/\s+/g,' ').trim();
     const albumId=String(item?.album?.album_id||item?.album_id||item?.albumId||'').trim();
@@ -1861,7 +1860,11 @@ async function bugsLyricsSearch(track,artist){
     const key=trackId&&/^\d+$/.test(trackId)?'t:'+trackId:'a:'+albumId+'|'+norm(title);
     const previous=candidates.get(key);
     const candidate={id:/^\d+$/.test(trackId)?trackId:'',albumId,title,artist:songArtist,artistNames,score,exactTitle,artistMatch,combinedQuery:queryIndex===0};
-    if(!previous||Number(candidate.artistMatch)>Number(previous.artistMatch)||candidate.score>previous.score)candidates.set(key,candidate);
+    if(!previous)candidates.set(key,candidate);
+    else{
+     const chosen=Number(candidate.artistMatch)>Number(previous.artistMatch)||candidate.score>previous.score?candidate:previous;
+     candidates.set(key,{...chosen,combinedQuery:previous.combinedQuery||candidate.combinedQuery,artistNames:[...new Set([...(previous.artistNames||[]),...(candidate.artistNames||[])])]});
+    }
    });
   }catch(error){lastError=error}
  }
@@ -1913,7 +1916,6 @@ async function bugsLyricsSearch(track,artist){
   }
   resolved.push(...legacyCandidates.sort((a,b)=>Number(b.artistMatch)-Number(a.artistMatch)||Number(b.exactTitle)-Number(a.exactTitle)||b.score-a.score).slice(0,6));
  }
- if(!apiReadable&& !resolved.length && !lyricDiagnostics['Bugs'])lyricDiag('Bugs','Bugs search API could not be read',lastError||'The Bugs mobile search endpoint returned no readable JSON.');
  let lyricError=lastError;
  for(const candidate of resolved.slice(0,10)){
   let lyrics='',synced=false;
