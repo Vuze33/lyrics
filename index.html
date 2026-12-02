@@ -1165,10 +1165,10 @@ function musicaComCandidateList(raw,baseUrl,track,artist){
  for(const link of musicaComExtractLinks(raw,baseUrl)){
   if(link.kind!=='song')continue;
   const label=link.text;
-  const parts=label.split(/\\s+-\\s+(?:Letra|Lyrics?)\\s+-\\s+/i);
-  const title=(parts[0]||'').replace(/^\\s*(?:LETRA|LYRICS?)\\s*[:'“”"]*\\s*/i,'').replace(/^Letras? de\\s+/i,'').trim();
+  const parts=label.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
+  const title=(parts[0]||'').replace(/^\s*(?:LETRA|LYRICS?)\s*[:'“”"]*\s*/i,'').replace(/^Letras? de\s+/i,'').trim();
   if(!title)continue;
-  const resultArtist=parts.length>1?parts.slice(1).join(' - ').replace(/\\s+-\\s+Musica\\.com.*$/i,'').trim():artist;
+  const resultArtist=parts.length>1?parts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():artist;
   const titleScore=matchScore(title,'',track,artist);
   if(titleScore<80)continue;
   const score=matchScore(title,resultArtist,track,artist);
