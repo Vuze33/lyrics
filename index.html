@@ -1836,6 +1836,7 @@ function bugsTrackInfoFromRow(row){
  return{title,artist,id:bugsTrackIdFromRow(row)};
 }
 async function bugsLyricsSearch(track,artist){
+ delete lyricDiagnostics['Bugs'];
  const queries=[...new Set([String(track+' '+artist).trim(),String(track).trim()])];
  const candidates=new Map();
  let apiReadable=false,lastError=null;
@@ -1888,11 +1889,11 @@ async function bugsLyricsSearch(track,artist){
     .sort((a,b)=>Number(b.apiArtistMatch)-Number(a.apiArtistMatch)||Number(b.userArtistMatch)-Number(a.userArtistMatch)||Number(b.exactTitle)-Number(a.exactTitle)||b.titleScore-a.titleScore)[0];
    if(!match)continue;
    if(!match.apiArtistMatch&&!match.userArtistMatch&&!candidate.combinedQuery)continue;
-   resolved.push({...candidate,id:match.id,title:match.title,artist:match.artist||candidate.artist,albumHtml});
+   resolved.push({...candidate,id:match.id,title:match.title,artist:match.artist||candidate.artist});
   }catch(error){lastError=error}
  }
  let legacyCandidates=[];
- if(!resolved.length&&!apiReadable){
+ if(!resolved.length){
   for(const query of queries){
    try{
     const url='https://music.bugs.co.kr/search/track?'+new URLSearchParams({q:query});
@@ -1913,7 +1914,6 @@ async function bugsLyricsSearch(track,artist){
   resolved.push(...legacyCandidates.sort((a,b)=>Number(b.artistMatch)-Number(a.artistMatch)||Number(b.exactTitle)-Number(a.exactTitle)||b.score-a.score).slice(0,6));
  }
  if(!apiReadable&& !resolved.length && !lyricDiagnostics['Bugs'])lyricDiag('Bugs','Bugs search API could not be read',lastError||'The Bugs mobile search endpoint returned no readable JSON.');
- if(apiReadable&&!ranked.length&&!lyricDiagnostics['Bugs'])lyricDiag('Bugs','No matching song','The Bugs mobile search API returned no matching tracks.');
  let lyricError=lastError;
  for(const candidate of resolved.slice(0,10)){
   let lyrics='',synced=false;
@@ -1931,7 +1931,7 @@ async function bugsLyricsSearch(track,artist){
   }
   if(lyrics.length<60){
    try{
-    const page=candidate.albumHtml?await fetchLyricsSourcePage('https://music.bugs.co.kr/track/'+candidate.id):await fetchLyricsSourcePage('https://music.bugs.co.kr/track/'+candidate.id);
+    const page=await fetchLyricsSourcePage('https://music.bugs.co.kr/track/'+candidate.id);
     lyrics=extractBugsLyricsFromPage(page);
    }catch(error){lyricError=error}
   }
