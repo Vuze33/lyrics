@@ -585,7 +585,7 @@ function isCompilationArtworkTarget(item={}){
 }
 async function caaScan(rels,groups=[]){
  const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map();
- const MAX_GROUP_REQUESTS=4,MAX_RELEASE_REQUESTS=12;
+ const MAX_GROUP_REQUESTS=4,MAX_RELEASE_REQUESTS=24;
  (rels||[]).filter(r=>!isBravoHitsTitle(r.album,r.title,r.name)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
   if(r?.id&&!uniqueReleases.has(r.id)&&uniqueReleases.size<MAX_RELEASE_REQUESTS)uniqueReleases.set(r.id,r);
  });
@@ -625,7 +625,7 @@ async function caaScan(rels,groups=[]){
      const result=await fetchJSON(requestUrl,{headers:{Accept:'application/json'},credentials:'omit'},18000);
      if(result&&Array.isArray(result.images)){data=result;lastError=null;break}
      lastError=new Error('Cover Art Archive returned an unexpected response.');
-    }catch(error){lastError=error}
+    }catch(error){lastError=error;if(String(error?.message||error).includes('HTTP 404'))break}
    }
    if(data)break;
    if(String(lastError?.message||lastError).includes('HTTP 404'))break;
