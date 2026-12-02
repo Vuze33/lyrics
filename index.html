@@ -538,6 +538,8 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
    if(detail?.fetchErrors?.length)errors.push(...detail.fetchErrors);
   }catch(error){errors.push(error)}
  }
+ const exactTrackReleases=[...releaseMap.values()].filter(r=>norm(r.title||'')===norm(track)&&!/\b(?:remix|rework|edit|version|instrumental|live)\b/i.test(String(r.title||'')+' '+String(r['release-group']?.title||'')));
+ exactTrackReleases.forEach(release=>collectRecordingCollaborators(release['artist-credit']));
  [...releaseMap.values()].forEach(r=>{
   const g=r['release-group']||{};
   if(g.id)addGroup({gid:g.id,album:g.title||r.title,primaryType:g['primary-type']||'',year:String(r.date||'').slice(0,4)});
@@ -2427,14 +2429,14 @@ function instagramReferenceDate(releases,track,album){
   row:r,
   date:String(r.firstReleaseDate||r.date||'').slice(0,10),
   title:String(r.title||''),album:String(r.album||'')
- })).filter(x=>/^\\d{4}-\\d{2}-\\d{2}$/.test(x.date));
+ })).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.date));
  if(!rows.length)return'';
  const trackKey=norm(track),albumKey=norm(album);
- const isAlternate=x=>/\\b(?:remix|rework|edit|version|instrumental|karaoke|live|bootleg|demo)\\b/i.test(x.title+' '+x.album);
+ const isAlternate=x=>/\b(?:remix|rework|edit|version|instrumental|karaoke|live|bootleg|demo)\b/i.test(x.title+' '+x.album);
  const earliest=list=>[...list].sort((a,b)=>a.date.localeCompare(b.date))[0]?.date||'';
  const exactOriginal=rows.filter(x=>norm(x.title)===trackKey&&!isAlternate(x));
  if(exactOriginal.length)return earliest(exactOriginal);
- const exactAlbum=albumKey?rows.filter(x=>(norm(x.album)===albumKey||norm(x.title)===albumKey)&&!isAlternate(x)):[];
+ const exactAlbum=albumKey?rows.filter(x=>(norm(x.album)===albumKey||norm(x.title)===albumKey)&&!isAlternate(x)): [];
  if(exactAlbum.length)return earliest(exactAlbum);
  const nonAlternate=rows.filter(x=>!isAlternate(x));
  return earliest(nonAlternate.length?nonAlternate:rows);
