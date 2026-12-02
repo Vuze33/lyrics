@@ -90,6 +90,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){status('Browser storage is full; export saved marks and clear some space.')}}};
 const ok=u=>/^https?:\/\//i.test(u||'')?u:'';
 const norm=s=>(s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const searchFold=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
 const esc=s=>String(s??'');
 let marks=store.get('vbf_marks',{}),activeSearch={track:'',artist:'',albums:[],albumNames:[]},mbLast=0;
 const status=t=>$('#status').textContent=t;
@@ -2496,44 +2497,52 @@ function instagramCandidateFromSearch(raw,query,track,artist,allowSearchArtistCo
  return[...candidates.values()];
 }
 async function instagramSearchPage(query,engine){
+ if(engine==='jina'){
+  // Use Jina's dedicated SERP endpoint instead of scraping a search-engine results page.
+  const target='https://s.jina.ai/'+encodeURIComponent(query);
+  return fetchText(target,{headers:{Accept:'text/plain','X-Timeout':'14'}},15000);
+ }
  const base=engine==='bing'?'https://www.bing.com/search?q=':'https://www.google.com/search?q=';
  const target=base+encodeURIComponent(query);
  return fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'14'}},15000);
 }
 async function searchInstagramPosts(track,artist,releaseDate=''){
- const mainNames=artistSearchNames(artist).slice(0,3);
+ const queryTrack=searchFold(track),queryArtist=searchFold(artist);
+ const mainNames=artistSearchNames(queryArtist).slice(0,3);
  const dateFilter=instagramDateFilter(releaseDate);
  const found=new Map();
- const dateQueries=mainNames.map(name=>{
-  const pair='site:instagram.com "'+track.replace(/"/g,'')+'" "'+name.replace(/"/g,'')+'"';
+ let successfulResponses=0,firstProviderError='';
+ const searchQueries=async(queries,allowQueryContext=false)=>{
+  for(const query of [...new Set(queries)].slice(0,6)){
+   const responses=await Promise.allSettled(['jina','bing','google'].map(engine=>instagramSearchPage(query,engine)));
+   responses.forEach((result,index)=>{
+    if(result.status!=='fulfilled'){
+     firstProviderError ||= result.reason?.message||(['jina','bing','google'][index]+' request failed');
+     return;
+    }
+    successfulResponses++;
+    const searchArtist=mainNames.find(name=>query.includes('"'+name.replace(/"/g,'')+'"'))||queryArtist;
+    instagramCandidateFromSearch(result.value,query,queryTrack,searchArtist,allowQueryContext,allowQueryContext).forEach(post=>{
+     const previous=found.get(post.url);
+     if(!previous||post.score>previous.score)found.set(post.url,post);
+    });
+   });
+   if(found.size>=5)break;
+  }
+ };
+ const exactQueries=mainNames.map(name=>{
+  const pair='site:instagram.com "'+queryTrack.replace(/"/g,'')+'" "'+name.replace(/"/g,'')+'"';
   return dateFilter?pair+' '+dateFilter:pair;
  });
- for(const query of [...new Set(dateQueries)].slice(0,6)){
-  const responses=await Promise.allSettled(['google','bing'].map(engine=>instagramSearchPage(query,engine)));
-  responses.forEach(result=>{
-   if(result.status!=='fulfilled')return;
-   const searchArtist=mainNames.find(name=>query.includes('"'+name.replace(/"/g,'')+'"'))||artist;
-   instagramCandidateFromSearch(result.value,query,track,searchArtist).forEach(post=>{
-    const previous=found.get(post.url);
-    if(!previous||post.score>previous.score)found.set(post.url,post);
-   });
-  });
-  if(found.size>=5)break;
- }
+
+ // Release-day search always runs first. Only if it finds nothing do we broaden the date window.
+ await searchQueries(exactQueries,false);
  if(found.size)return[...found.values()].sort((a,b)=>b.score-a.score).slice(0,5);
 
- const fallbackQuery='site:instagram.com "'+track.replace(/"/g,'')+'" "'+artist.replace(/"/g,'')+'"';
- const fallbackResponses=await Promise.allSettled(['google','bing'].map(engine=>instagramSearchPage(fallbackQuery,engine)));
- for(const result of fallbackResponses){
-  if(result.status!=='fulfilled')continue;
-  const candidates=instagramCandidateFromSearch(result.value,fallbackQuery,track,artist,true,true);
-  for(const post of candidates){
-   if(!found.has(post.url))found.set(post.url,post);
-   if(found.size>=3)break;
-  }
-  if(found.size>=3)break;
- }
- return[...found.values()].slice(0,3);
+ const fallbackQueries=mainNames.map(name=>'site:instagram.com "'+queryTrack.replace(/"/g,'')+'" "'+name.replace(/"/g,'')+'"');
+ await searchQueries(fallbackQueries,true);
+ if(!successfulResponses)throw new Error('Instagram search providers did not respond. '+(firstProviderError||'Please try again later.'));
+ return[...found.values()].sort((a,b)=>b.score-a.score).slice(0,3);
 }
 function processInstagramEmbeds(){
  const process=()=>{try{window.instgrm?.Embeds?.process?.()}catch(_){}};
@@ -2543,12 +2552,12 @@ function processInstagramEmbeds(){
  script=E('script');script.src='https://www.instagram.com/embed.js';script.async=true;script.dataset.lyricsInstagramEmbed='true';script.onload=process;
  document.body.appendChild(script);
 }
-function renderInstagramPosts(posts,track,artist,releaseDate=''){
+function renderInstagramPosts(posts,track,artist,releaseDate='',searchError=''){
  const box=E('div');box.appendChild(H2('Instagram · public posts'));
  const dateLine=releaseDate?'First search: exact release date '+releaseDate+'. If no result matches, a broader search runs without a date filter.':'No reliable release date was found; searching without a date filter.';
  box.appendChild(E('div','muted',dateLine+' Results are limited to publicly indexed posts.'));
  if(!posts.length){
-  box.appendChild(E('div','note','No publicly indexed Instagram post matched this track and artist. Posts that are not indexed by search engines may not appear.'));
+  box.appendChild(E('div','note',searchError?'Instagram search could not be completed: '+searchError:'No publicly indexed Instagram post matched this track and artist. Posts that are not indexed by search engines may not appear.'));
   return box;
  }
  posts.forEach(post=>{
@@ -2569,20 +2578,21 @@ function renderInstagramPosts(posts,track,artist,releaseDate=''){
 
 async function run(){
  const track=$('#track').value.trim(),artist=$('#artist').value.trim();
+ const queryTrack=searchFold(track),queryArtist=searchFold(artist);
  if(!track||!artist){status('Enter both a track name and an artist name.');return}
  const out=$('#out');out.replaceChildren();$('#go').disabled=true;activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};
  try{
   status('Resolving artist name and aliases…');
-  activeSearch.artistIdentity=await resolveArtistIdentity(artist).catch(()=>({id:'',canonical:artist,names:[artist],aliases:[]}));
+  activeSearch.artistIdentity=await resolveArtistIdentity(queryArtist).catch(()=>({id:'',canonical:artist,names:[artist],aliases:[]}));
   activeSearch.artistNames=activeSearch.artistIdentity?.names?.length?activeSearch.artistIdentity.names:[artist];
   status('Searching LRCLIB…');
-  const lrclibResult=await lrclibSearch(track,artist).catch(error=>({error}));
+  const lrclibResult=await lrclibSearch(queryTrack,queryArtist).catch(error=>({error}));
   const lyricRows=Array.isArray(lrclibResult)?lrclibResult:[];
   const selectedLyric=bestLrclib(lyricRows);
   const lyrics=renderLyrics(lyricRows,track,artist);if(lyrics.box)out.appendChild(lyrics.box);
 
   const additionalLyricsSlot=E('section');additionalLyricsSlot.id='additionalLyricsSlot';out.appendChild(additionalLyricsSlot);
-  const additionalLyricsPromise=searchAdditionalLyrics(track,artist).catch(()=>({box:null,lyrics:[],results:[],geniusRows:[]}));
+  const additionalLyricsPromise=searchAdditionalLyrics(queryTrack,queryArtist).catch(()=>({box:null,lyrics:[],results:[],geniusRows:[]}));
 
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const youtubeSlot=E('section');youtubeSlot.id='youtubeResultsSlot';out.appendChild(youtubeSlot);
@@ -2591,13 +2601,13 @@ async function run(){
   status('Checking additional lyric sources and SecondHandSongs…');
   const [additionalLyrics,shsBox]=await Promise.all([
    additionalLyricsPromise,
-   secondHandSearch(track,artist).catch(()=>null)
+   secondHandSearch(queryTrack,queryArtist).catch(()=>null)
   ]);
   if(additionalLyrics.box)additionalLyricsSlot.appendChild(additionalLyrics.box);else additionalLyricsSlot.remove();
   if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
 
   status('Searching YouTube descriptions and comments…');
-  const ytResult=await renderYoutubeLyrics(track,artist).catch(error=>({error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}));
+  const ytResult=await renderYoutubeLyrics(queryTrack,queryArtist).catch(error=>({error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}));
   youtubeSlot.appendChild(ytResult.box);
   const lyricsFound=lyrics.found||!!ytResult.found||!!additionalLyrics.lyrics?.length;
   const lyricMaterial=[selectedLyric?.plainLyrics,selectedLyric?.syncedLyrics,...(ytResult.lyricsTexts||[]),...(additionalLyrics.lyrics||[])].filter(Boolean).join('\n');
@@ -2610,7 +2620,7 @@ async function run(){
   const extraResults=E('div');extraResults.id='secondaryResults';extra.append(progress,extraResults);out.appendChild(extra);
   const appendExtra=node=>{if(node)extraResults.appendChild(node)};
   secondaryProgress('Preparing booklet scan matches in MusicBrainz…');
-  const mbResult=await findReleases(track,artist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>({error}));
+  const mbResult=await findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>({error}));
   const mbData=mbResult?.error?{...mbResult,all:[],vinyl:[]}:mbResult;
   const editions=mbData.all||[];
   const groups=new Map();
@@ -2681,22 +2691,22 @@ async function run(){
 
   if(activeSearch.albums.length){
    secondaryProgress('Booklet scan finished. Searching English and Korean YouTube unboxings…');
-   try{appendExtra(await findUnboxings(activeSearch.albums,artist))}catch(e){}
+   try{appendExtra(await findUnboxings(activeSearch.albums,queryArtist))}catch(e){}
   }
   if(indonesian){
    secondaryProgress('Indonesian detected — searching Irama Nusantara…');
-   try{appendExtra(iramaBox(await findIramaNusantara(track,artist),track,artist))}
+   try{appendExtra(iramaBox(await findIramaNusantara(queryTrack,queryArtist),track,artist))}
    catch(e){appendExtra(iramaBox([],track,artist))}
   }
   secondaryProgress('Checking regional collector archives for exact matches…');
-  try{const collectorMatches=await findCollectorSourceMatches(track,artist);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){}
+  try{const collectorMatches=await findCollectorSourceMatches(queryTrack,queryArtist);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){}
 
-  const instagramDate=instagramReferenceDate(editions,track,selectedLyric?.albumName||'');
+  const instagramDate=instagramReferenceDate(editions,queryTrack,selectedLyric?.albumName||'');
   secondaryProgress('Searching publicly indexed Instagram posts as the final source…');
   try{
-   const instagramPosts=await searchInstagramPosts(track,artist,instagramDate);
+   const instagramPosts=await searchInstagramPosts(queryTrack,queryArtist,instagramDate);
    appendExtra(renderInstagramPosts(instagramPosts,track,artist,instagramDate));
-  }catch(error){appendExtra(renderInstagramPosts([],track,artist,instagramDate))}
+  }catch(error){appendExtra(renderInstagramPosts([],track,artist,instagramDate,error.message))}
 
   progress.textContent='Additional searches complete.';
   status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet scan(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
