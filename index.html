@@ -994,9 +994,9 @@ async function musicaComSearch(track,artist){
    const artists=musicaComArtistPageCandidates(page.body,page.url,artist);
    artists.forEach(x=>artistCandidates.set(x.url,x));
   }
-  if(songCandidates.size)break;
+  if(songCandidates.size||artistCandidates.size)break;
  }
- if(!songCandidates.size){
+ if(!songCandidates.size&&!artistCandidates.size){
   lyricDiag('Musica.com','Trying indexed song and artist search');
   const pages=await musicaComIndexedSearchPages(track,artist);
   for(const page of pages){
