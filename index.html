@@ -1326,22 +1326,19 @@ function extractGeniusLyrics(raw,track='',fromSelectedContainer=false){
  if(typeof DOMParser!=='undefined'){
   try{
    const doc=new DOMParser().parseFromString(String(raw),'text/html');
-   const selectors=[
-    '[data-lyrics-container="true"]',
-    'div[class*="Lyrics__Container"]:not([class*="Sidebar"])',
-    'div.lyrics'
-   ];
-   const seen=new Set();
-   for(const selector of selectors){
-    const nodes=[...doc.querySelectorAll(selector)];
+   let nodes=[...doc.querySelectorAll('[data-lyrics-container="true"]')];
+   if(!nodes.length)nodes=[...doc.querySelectorAll('div[class*="Lyrics__Container"]:not([class*="Sidebar"])')];
+   if(!nodes.length)nodes=[...doc.querySelectorAll('div.lyrics')];
+   if(nodes.length){
+    // Keep top-level lyric blocks only, then join every block in document order.
+    nodes=nodes.filter(node=>!nodes.some(parent=>parent!==node&&parent.contains(node)));
     for(const node of nodes){
-     if(seen.has(node))continue;
-     seen.add(node);
      const clone=node.cloneNode(true);
      clone.querySelectorAll('[data-exclude-from-selection],[class*="LyricsHeader__"],[class*="ContributorsCreditSong__"],[class*="Sidebar"],button,script,style,noscript,iframe,svg').forEach(x=>x.remove());
      clone.querySelectorAll('br').forEach(br=>br.replaceWith(doc.createTextNode('\n')));
      const text=cleanGeniusLyricsText(clone.textContent||'',track);
-     if(text.length>=60&&text.split('\n').filter(Boolean).length>=4)candidates.push(text);
+     // Individual Genius blocks can be only one or two lines; do not filter them separately.
+     if(text)candidates.push(text);
     }
    }
    if(!candidates.length&&fromSelectedContainer){
@@ -1349,7 +1346,7 @@ function extractGeniusLyrics(raw,track='',fromSelectedContainer=false){
     clone?.querySelectorAll('[class*="LyricsHeader__"],[class*="ContributorsCreditSong__"],button,script,style,noscript,iframe,svg').forEach(x=>x.remove());
     clone?.querySelectorAll('br').forEach(br=>br.replaceWith(doc.createTextNode('\n')));
     const text=cleanGeniusLyricsText(clone?.textContent||'',track);
-    if(text.length>=60&&text.split('\n').filter(Boolean).length>=4)candidates.push(text);
+    if(text)candidates.push(text);
    }
   }catch(_){}
  }
@@ -1366,10 +1363,11 @@ function extractGeniusLyrics(raw,track='',fromSelectedContainer=false){
     if(line)out.push(line);
    }
    const text=cleanGeniusLyricsText(out.join('\n'),track);
-   if(text.length>=60&&text.split('\n').filter(Boolean).length>=4)candidates.push(text);
+   if(text)candidates.push(text);
   }
  }
- return candidates.sort((a,b)=>b.length-a.length)[0]||'';
+ const combined=cleanGeniusLyricsText(candidates.join('\n'),track);
+ return combined.length>=60&&combined.split('\n').filter(Boolean).length>=4?combined:'';
 }
 async function geniusPageVariants(url){
  const parsed=new URL(url);
