@@ -787,7 +787,21 @@ function providerTextClean(value){
  return String(value||'').replace(/\r\n?/g,'\n').replace(/[\u200e\u200f\u200b\ufeff]/g,'')
   .split('\n').map(x=>x.replace(/\u00a0/g,' ').trim()).filter(Boolean).join('\n').trim();
 }
+function hasHindiText(value){return /[\u0900-\u097F]/u.test(String(value||''))}
+function hindiRomanizedScore(value){
+ const words=String(value||'').toLowerCase().match(/[a-z]+/g)||[];
+ if(words.length<16)return 0;
+ const tokens=new Set(words);
+ const strong=['nahi','nahin','kyun','kyu','tum','tera','teri','mere','meri','hum','hain','hoon','hai','hoga','kya','mujhe','tujhe','aankhon','pyaar','pyar','ishq','zindagi','jaan','khuda','rab','sajna','sanam','yaara','raha','rahi','chahiye','kaise','tere','tumhe','tumko','humko','lagta','lagti','dil','mera','tumhara','aaja','aao','kaun','kahan','kiske','kabhi','khwab','sapna','sapne','chale','jaane','gaya','gayi','hai'];
+ const medium=['main','mein','tu','toh','aur','par','se','ko','ka','ki','ke','bhi','jo','woh','yeh','teri','tera','mera','mere','raat','din','ishq','pyaar','dil','zara','pal','saath','baatein','aankh','aankhen'];
+ let score=0;
+ strong.forEach(word=>{if(tokens.has(word))score+=['hai','tum','hum','tera','teri','mere','meri','mujhe','tujhe','nahi','nahin','kyun','kyu','pyaar','pyar','ishq','zindagi','khuda','jaan','dil'].includes(word)?2:1});
+ medium.forEach(word=>{if(tokens.has(word))score+=0.35});
+ return score;
+}
 function detectLyricsLanguage(value){
+ if(hasKoreanText(value))return'Korean';
+ if(hasHindiText(value)||hindiRomanizedScore(value)>=6)return'Hindi';
  const words=norm(value).split(/\s+/).filter(Boolean);
  if(words.length<20)return'';
  const counts={es:0,pt:0};
@@ -1422,23 +1436,275 @@ async function geniusLyricsSearch(track,artist){
  if(!results.length)lyricDiag('Genius','Genius matched the song, but lyrics could not be extracted',lastError||'No Genius lyrics page could be read.');
  return results;
 }
+async function fetchTextWithCors(url,opts={},timeout=14000){
+ let lastError=null;
+ for(const target of [url,'https://proxy.cors.dev/'+url]){
+  try{return await fetchText(target,opts,timeout)}
+  catch(error){lastError=error}
+ }
+ throw lastError||new Error('Source page could not be fetched.');
+}
+async function fetchJsonWithCors(url,timeout=14000){
+ let lastError=null;
+ for(const target of [url,'https://proxy.cors.dev/'+url]){
+  try{
+   const raw=await fetchText(target,{headers:{Accept:'application/json,text/plain,*/*'}},timeout);
+   const source=String(raw||'').trim();
+   const candidates=[source];
+   const open=source.indexOf('('),close=source.lastIndexOf(')');
+   if(open>=0&&close>open)candidates.push(source.slice(open+1,close).trim());
+   for(const candidate of candidates){
+    try{return JSON.parse(candidate.replace(/^\uFEFF/,''))}catch(_){}
+   }
+   throw new Error('The source returned an invalid JSON/JSONP response.');
+  }catch(error){lastError=error}
+ }
+ throw lastError||new Error('JSON source could not be fetched.');
+}
+function lyricTokenRatio(text,value){
+ const hay=norm(text);
+ const names=artistSearchNames(value);
+ return Math.max(0,...names.map(name=>{
+  const tokens=norm(name).split(/\s+/).filter(token=>token.length>1);
+  return tokens.length?tokens.filter(token=>hay.includes(token)).length/tokens.length:0;
+ }));
+}
+function extractHindiTracksLyrics(html,track=''){
+ if(!html||typeof DOMParser==='undefined')return'';
+ try{
+  const doc=new DOMParser().parseFromString(String(html),'text/html');
+  const roots=[...doc.querySelectorAll('.entry-content,.post-content,.article-content,article')];
+  const root=roots.sort((a,b)=>(b.textContent||'').length-(a.textContent||'').length)[0]||doc.body;
+  const headings=[...root.querySelectorAll('h1,h2,h3,h4,h5,h6')];
+  const startIndex=headings.findIndex(node=>/lyrics\s+in\s+hindi|hindi\s+lyrics|हिंदी|हिन्दी/i.test(node.textContent||''));
+  if(startIndex>=0){
+   const start=headings[startIndex];
+   const end=headings.slice(startIndex+1).find(node=>/lyrics\s+in\s+english|english\s+lyrics/i.test(node.textContent||''))||null;
+   const parts=[];let active=false,stopped=false;
+   const walk=node=>{
+    if(node===start){active=true;return}
+    if(node===end){stopped=true;return}
+    if(!active||stopped||!node)return;
+    if(node.nodeType===3){parts.push(node.nodeValue||'');return}
+    if(node.nodeType!==1&&node.nodeType!==9)return;
+    const tag=String(node.nodeName||'').toUpperCase();
+    if(/^(SCRIPT|STYLE|NOSCRIPT|NAV|FOOTER|ASIDE|FORM)$/.test(tag))return;
+    if(tag==='BR'){parts.push('\n');return}
+    for(const child of [...(node.childNodes||[])])walk(child);
+    if(/^(P|DIV|LI|UL|OL|BLOCKQUOTE|PRE)$/.test(tag))parts.push('\n');
+   };
+   walk(root);
+   const section=providerTextClean(parts.join(''));
+   if(section.length>=60&&section.split('\n').filter(Boolean).length>=4)return normalizeCopyText(section);
+  }
+  const fallback=textFromLyricsNode(root);
+  const lines=String(fallback||'').split(/\r?\n/);
+  const start=lines.findIndex(line=>/lyrics\s+in\s+hindi|hindi\s+lyrics|हिंदी|हिन्दी/i.test(line));
+  if(start>=0){
+   let end=lines.findIndex((line,index)=>index>start&&/lyrics\s+in\s+english|english\s+lyrics/i.test(line));
+   if(end<0)end=lines.length;
+   const section=providerTextClean(lines.slice(start+1,end).join('\n'));
+   if(section.length>=60&&section.split('\n').filter(Boolean).length>=4)return normalizeCopyText(section);
+  }
+  return'';
+ }catch(_){return''}
+}
+async function hinditracksLyricsSearch(track,artist){
+ const query=String(track+' '+artist).trim();
+ if(!query)return null;
+ const candidates=new Map();
+ const add=(title,url,context='')=>{
+  try{
+   const parsed=new URL(String(url||''));
+   if(!['hinditracks.in','www.hinditracks.in'].includes(parsed.hostname))return;
+   if(/^\/(?:category|tag|author|page|about|privacy-policy|terms-of-use)(?:\/|$)/i.test(parsed.pathname)||parsed.pathname==='/'||parsed.search)return;
+   const cleanTitle=String(title||'').replace(/\s+/g,' ').trim();
+   const key=parsed.origin+parsed.pathname;
+   const score=matchScore(cleanTitle,context,track,artist);
+   if(!candidates.has(key)||candidates.get(key).score<score)candidates.set(key,{url:key,title:cleanTitle,context,score});
+  }catch(_){}
+ };
+ const apiUrl='https://www.hinditracks.in/wp-json/wp/v2/search?'+new URLSearchParams({search:query,per_page:'12',type:'post'});
+ try{
+  const apiResults=await fetchJsonWithCors(apiUrl,12000);
+  if(Array.isArray(apiResults))apiResults.forEach(item=>add(item.title?.rendered||item.title,item.url,item.title?.rendered||''));
+ }catch(error){lyricDiag('HindiTracks','WordPress search API failed',error)}
+ for(const searchQuery of [...new Set([query,track].filter(Boolean))]){
+  const searchUrl='https://www.hinditracks.in/?s='+encodeURIComponent(searchQuery);
+  try{
+   const html=await fetchLyricsSourcePage(searchUrl);
+   const doc=new DOMParser().parseFromString(html,'text/html');
+   const links=[...doc.querySelectorAll('article a[href],.entry-title a[href],.post-title a[href],h2 a[href],h3 a[href]')];
+   links.forEach(link=>{
+    const article=link.closest('article')||link.parentElement;
+    add(link.textContent||link.getAttribute('title')||'',link.href,article?.textContent||'');
+   });
+  }catch(error){lyricDiag('HindiTracks','WordPress search page failed',error)}
+ }
+ const ranked=[...candidates.values()].sort((a,b)=>b.score-a.score).slice(0,6);
+ for(const candidate of ranked){
+  try{
+   const html=await fetchLyricsSourcePage(candidate.url);
+   const doc=new DOMParser().parseFromString(html,'text/html');
+   const pageTitle=String(doc.querySelector('h1')?.textContent||doc.querySelector('title')?.textContent||candidate.title).replace(/\s+/g,' ').trim();
+   const pageContext=(doc.querySelector('meta[name="description"]')?.getAttribute('content')||'')+' '+(doc.querySelector('article')?.textContent||'').slice(0,1600);
+   if(matchScore(pageTitle,pageContext,track,artist)<110&&candidate.score<130)continue;
+   const lyrics=extractHindiTracksLyrics(html,track);
+   if(lyrics&&lyrics.length>=60){
+    return{provider:'HindiTracks',title:pageTitle||track,artist,url:candidate.url,lyrics,synced:false,language:'Hindi'};
+   }
+  }catch(error){lyricDiag('HindiTracks','Matched page could not be read',error)}
+ }
+ if(!candidates.size&&!lyricDiagnostics['HindiTracks'])lyricDiag('HindiTracks','No matching HindiTracks page','No matching post was found');
+ return null;
+}
+async function genieLyricsSearch(track,artist){
+ const queries=[...new Set([String(track+' '+artist).trim(),String(artist+' '+track).trim()])];
+ const candidates=new Map();
+ for(const query of queries){
+  try{
+   const url='https://www.genie.co.kr/search/searchMain?'+new URLSearchParams({query});
+   const html=await fetchLyricsSourcePage(url);
+   const doc=new DOMParser().parseFromString(html,'text/html');
+   const rows=[...doc.querySelectorAll('table.list-wrap tr.list,div.search_song tr.list,tr.list[songid]')];
+   rows.forEach(row=>{
+    const id=String(row.getAttribute('songid')||'').trim();
+    if(!/^\d+$/.test(id))return;
+    const titleNode=row.querySelector('td.info a.title,a.title.ellipsis,a.title');
+    const artistNode=row.querySelector('td.info a.artist,a.artist.ellipsis,a.artist');
+    const title=String(titleNode?.getAttribute('title')||titleNode?.textContent||'').replace(/\bTITLE\b/g,'').trim();
+    const songArtist=String(artistNode?.getAttribute('title')||artistNode?.textContent||'').replace(/\s+/g,' ').trim();
+    if(!title)return;
+    const artistScore=lyricTokenRatio(songArtist,artist);
+    const score=matchScore(title,songArtist,track,artist);
+    if(artistScore<0.5&&artistNameMatchScore(songArtist,artist)<70)return;
+    if(score<145)return;
+    const previous=candidates.get(id);
+    if(!previous||previous.score<score)candidates.set(id,{id,title,artist:songArtist,score});
+   });
+  }catch(error){lyricDiag('Genie','Song search failed',error)}
+ }
+ const ranked=[...candidates.values()].sort((a,b)=>b.score-a.score).slice(0,4);
+ for(const candidate of ranked){
+  try{
+   const endpoint='https://dn.genie.co.kr/app/purchase/get_msl.asp?'+new URLSearchParams({path:'a',songid:candidate.id});
+   const raw=await fetchTextWithCors(endpoint,{headers:{Accept:'application/json,text/javascript,text/plain,*/*'}},15000);
+   let data;
+   const source=String(raw||'').trim();
+   try{data=JSON.parse(source)}catch(_){
+    const open=source.indexOf('('),close=source.lastIndexOf(')');
+    if(open<0||close<=open)throw new Error('Genie lyric response is not valid JSONP');
+    data=JSON.parse(source.slice(open+1,close));
+   }
+   let lyricMap=data?.lyrics&&typeof data.lyrics==='object'?data.lyrics:
+    (data?.data&&typeof data.data==='object'?data.data:data);
+   if(lyricMap&&typeof lyricMap==='object'&&!Array.isArray(lyricMap)&&lyricMap.lyrics&&typeof lyricMap.lyrics==='object')lyricMap=lyricMap.lyrics;
+   let lines=Object.entries(lyricMap||{}).filter(([key,value])=>/^\d+$/.test(key)&&typeof value==='string'&&value.trim());
+   if(!lines.length)lines=Object.entries(lyricMap||{}).filter(([,value])=>typeof value==='string'&&value.trim()&&String(value).length<800);
+   lines.sort((a,b)=>Number(a[0])-Number(b[0]));
+   const lyrics=normalizeCopyText(lines.map(([,line])=>line).join('\n'));
+   if(lyrics.length<60)continue;
+   return{provider:'Genie',title:candidate.title,artist:candidate.artist,album:'',url:'https://www.genie.co.kr/detail/songInfo?xgnm='+candidate.id,lyrics,synced:false,language:'Korean'};
+  }catch(error){lyricDiag('Genie','Matched song lyrics could not be read',error)}
+ }
+ if(!ranked.length&&!lyricDiagnostics['Genie'])lyricDiag('Genie','No matching song','No matching Genie track was found');
+ return null;
+}
+function parseBugsTimedLyrics(value){
+ const source=String(value||'').replace(/&amp;/g,'&');
+ const out=[];
+ for(const item of source.split('＃')){
+  const divider=item.indexOf('|');
+  if(divider<1)continue;
+  const seconds=Number(item.slice(0,divider));
+  const line=item.slice(divider+1).trim();
+  if(!Number.isFinite(seconds)||!line)continue;
+  const minutes=Math.floor(seconds/60),rest=seconds-minutes*60;
+  out.push('['+String(minutes).padStart(2,'0')+':'+rest.toFixed(2).padStart(5,'0')+'] '+line);
+ }
+ return normalizeCopyText(out.join('\n'));
+}
+async function bugsLyricsSearch(track,artist){
+ const queries=[...new Set([String(track+' '+artist).trim(),String(artist+' '+track).trim()])];
+ const candidates=new Map();
+ for(const query of queries){
+  try{
+   const url='https://music.bugs.co.kr/search/track?'+new URLSearchParams({q:query});
+   const html=await fetchLyricsSourcePage(url);
+   const doc=new DOMParser().parseFromString(html,'text/html');
+   const rows=[...doc.querySelectorAll('tr[trackId][rowType="track"],tr[trackid][rowtype="track"]')];
+   rows.forEach(row=>{
+    const id=String(row.getAttribute('trackId')||row.getAttribute('trackid')||'').trim();
+    if(!/^\d+$/.test(id))return;
+    const titleNode=row.querySelector('.title a[title],a.title[title],.title a');
+    const artistNode=row.querySelector('.artist a[title],a.artist[title],.artist a');
+    const title=String(titleNode?.getAttribute('title')||titleNode?.textContent||'').replace(/\bTITLE\b/g,'').trim();
+    const songArtist=String(artistNode?.getAttribute('title')||artistNode?.textContent||'').replace(/\s+/g,' ').trim();
+    if(!title)return;
+    const artistScore=lyricTokenRatio(songArtist,artist);
+    const score=matchScore(title,songArtist,track,artist);
+    if(artistScore<0.5&&artistNameMatchScore(songArtist,artist)<70)return;
+    if(score<145)return;
+    const previous=candidates.get(id);
+    if(!previous||previous.score<score)candidates.set(id,{id,title,artist:songArtist,score});
+   });
+  }catch(error){lyricDiag('Bugs','Song search failed',error)}
+ }
+ const ranked=[...candidates.values()].sort((a,b)=>b.score-a.score).slice(0,4);
+ for(const candidate of ranked){
+  try{
+   const plainUrl='https://music.bugs.co.kr/player/lyrics/N/'+candidate.id;
+   let data=await fetchJsonWithCors(plainUrl,14000);
+   let lyrics=normalizeCopyText(typeof data?.lyrics==='string'?data.lyrics:typeof data==='string'?data:'');
+   let synced=false;
+   if(lyrics.length<60){
+    const timed=await fetchJsonWithCors('https://music.bugs.co.kr/player/lyrics/T/'+candidate.id,14000).catch(()=>null);
+    const timedText=typeof timed?.lyrics==='string'?timed.lyrics:'';
+    lyrics=parseBugsTimedLyrics(timedText);
+    synced=!!lyrics;
+   }
+   if(lyrics.length<60)continue;
+   return{provider:'Bugs',title:candidate.title,artist:candidate.artist,album:'',url:'https://music.bugs.co.kr/track/'+candidate.id,lyrics,synced,language:'Korean'};
+  }catch(error){lyricDiag('Bugs','Matched song lyrics could not be read',error)}
+ }
+ if(!ranked.length&&!lyricDiagnostics['Bugs'])lyricDiag('Bugs','No matching song','No matching Bugs track was found');
+ return null;
+}
+async function searchLanguageSpecificLyrics(track,artist,language){
+ const providers=language==='hi'?[['HindiTracks',()=>hinditracksLyricsSearch(track,artist)]]:
+  language==='ko'?[['Genie',()=>genieLyricsSearch(track,artist)],['Bugs',()=>bugsLyricsSearch(track,artist)]]:[];
+ if(!providers.length)return[];
+ const tasks=await Promise.allSettled(providers.map(([,search])=>search()));
+ return tasks.flatMap((task,index)=>task.status==='fulfilled'?(Array.isArray(task.value)?task.value:task.value?[task.value]:[]):[]);
+}
+
 function additionalLyricProviderRank(provider){
- const key=String(provider||'').toLowerCase().replace(/\s+/g,' ').trim();
+ const key=String(provider||'').toLowerCase().replace(/s+/g,' ').trim();
  if(key.includes('genius'))return 0;
- if(key.includes('letras.mus.br')||key.includes('letrasbr'))return 3;
- if(key.includes('musica.com')||key==='musica')return 2;
- if(key.includes('letras.com')||key==='letras')return 1;
+ if(key.includes('hinditracks'))return 1;
+ if(key.includes('genie'))return 1;
+ if(key.includes('bugs'))return 2;
+ if(key.includes('letras.com')||key==='letras')return 3;
+ if(key.includes('musica.com')||key==='musica')return 4;
+ if(key.includes('letras.mus.br')||key.includes('letrasbr'))return 5;
  return 99;
 }
 function additionalLyricProviderLabel(provider){
- const rank=additionalLyricProviderRank(provider);
- return ['Genius','Letras','Musica','LetrasBR'][rank]||String(provider||'Lyrics');
+ const key=String(provider||'').toLowerCase();
+ if(key.includes('genius'))return'Genius';
+ if(key.includes('hinditracks'))return'HindiTracks';
+ if(key.includes('genie'))return'Genie';
+ if(key.includes('bugs'))return'Bugs';
+ if(key.includes('letras.mus.br')||key.includes('letrasbr'))return'LetrasBR';
+ if(key.includes('musica.com')||key==='musica')return'Musica';
+ if(key.includes('letras.com')||key==='letras')return'Letras';
+ return String(provider||'Lyrics');
 }
-function renderAdditionalLyrics(results,checks=[]){
+function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sources'){
  const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim()).map((item,index)=>({item,index})).sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index).map(x=>x.item);
  if(!usable.length)return null;
  const box=E('section');
- box.appendChild(H2('Additional lyric sources'));
+ box.appendChild(H2(heading));
  const SHOW_LYRIC_SOURCE_STATUS=false;
  if(checks.length&&SHOW_LYRIC_SOURCE_STATUS){
   const statusLine=E('div','muted');
@@ -1903,6 +2169,7 @@ function indonesianQueryScore(track){
 }
 function detectTrackLanguage(track,artist,lyricsText){
  if(isKoreanQuery(track,artist)||hasKoreanText(lyricsText))return'ko';
+ if(hasHindiText(track)||hasHindiText(lyricsText)||hindiRomanizedScore(lyricsText)>=6)return'hi';
  if(indonesianLanguageScore(lyricsText)>=4||indonesianQueryScore(track)>=1.5)return'id';
  return'unknown';
 }
@@ -2399,17 +2666,29 @@ async function run(){
    additionalLyricsPromise,
    secondHandSearch(queryTrack,queryArtist).catch(()=>null)
   ]);
-  if(additionalLyrics.box)additionalLyricsSlot.appendChild(additionalLyrics.box);else additionalLyricsSlot.remove();
+  if(additionalLyrics.box)additionalLyricsSlot.appendChild(additionalLyrics.box);
   if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
 
   status('Searching YouTube descriptions and comments…');
   const ytResult=await renderYoutubeLyrics(queryTrack,queryArtist).catch(error=>({error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}));
   youtubeSlot.appendChild(ytResult.box);
-  const lyricsFound=lyrics.found||!!ytResult.found||!!additionalLyrics.lyrics?.length;
+  let lyricsFound=lyrics.found||!!ytResult.found||!!additionalLyrics.lyrics?.length;
   const lyricMaterial=[selectedLyric?.plainLyrics,selectedLyric?.syncedLyrics,...(ytResult.lyricsTexts||[]),...(additionalLyrics.lyrics||[])].filter(Boolean).join('\n');
   const detectedLanguage=detectTrackLanguage(track,artist,lyricMaterial);
   const indonesian=detectedLanguage==='id';
   const korean=detectedLanguage==='ko';
+  const hindi=detectedLanguage==='hi';
+  let languageSpecificBox=null;
+  if(hindi||korean){
+   status(hindi?'Searching HindiTracks lyrics…':'Searching Genie and Bugs lyrics…');
+   const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,detectedLanguage);
+   languageSpecificBox=renderAdditionalLyrics(regionalResults,[],hindi?'Hindi lyric source':'Korean lyric sources');
+   if(languageSpecificBox){
+    additionalLyricsSlot.appendChild(languageSpecificBox);
+    lyricsFound=lyricsFound||regionalResults.some(item=>!!item.lyrics);
+   }
+  }
+  if(!additionalLyrics.box&&!languageSpecificBox)additionalLyricsSlot.remove();
 
   const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and editions'));
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing booklet scan lookup…';
