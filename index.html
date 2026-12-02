@@ -916,6 +916,7 @@ function hindiRomanizedScore(value){
 function detectLyricsLanguage(value){
  if(hasKoreanText(value))return'Korean';
  if(hasHindiText(value)||hindiRomanizedScore(value)>=6)return'Hindi';
+ if(frenchLanguageScore(value)>=6)return'French';
  const words=norm(value).split(/\s+/).filter(Boolean);
  if(words.length<20)return'';
  const counts={es:0,pt:0};
@@ -2059,9 +2060,10 @@ function additionalLyricProviderRank(provider){
  if(key.includes('hinditracks'))return 1;
  if(key.includes('genie'))return 1;
  if(key.includes('bugs'))return 2;
- if(key.includes('letras.com')||key==='letras')return 3;
- if(key.includes('musica.com')||key==='musica')return 4;
- if(key.includes('letras.mus.br')||key.includes('letrasbr'))return 5;
+ if(key.includes('paroles.net'))return 3;
+ if(key.includes('letras.com')||key==='letras')return 4;
+ if(key.includes('musica.com')||key==='musica')return 5;
+ if(key.includes('letras.mus.br')||key.includes('letrasbr'))return 6;
  return 99;
 }
 function additionalLyricProviderLabel(provider){
@@ -2070,6 +2072,7 @@ function additionalLyricProviderLabel(provider){
  if(key.includes('hinditracks'))return'HindiTracks';
  if(key.includes('genie'))return'Genie';
  if(key.includes('bugs'))return'Bugs';
+ if(key.includes('paroles.net'))return'Paroles.net';
  if(key.includes('letras.mus.br')||key.includes('letrasbr'))return'LetrasBR';
  if(key.includes('musica.com')||key==='musica')return'Musica';
  if(key.includes('letras.com')||key==='letras')return'Letras';
@@ -2549,6 +2552,22 @@ function indonesianQueryScore(track){
  let score=0;veryStrong.forEach(w=>{if(words.has(w))score+=2});common.forEach(w=>{if(words.has(w))score+=0.5});
  return score;
 }
+function frenchLanguageScore(value){
+ const source=String(value||''),words=norm(source).split(/\s+/).filter(Boolean);
+ if(words.length<12)return 0;
+ const strong=['je','tu','nous','vous','ils','elles','est','sont','pas','dans','pour','avec','mais','comme','qui','que','quoi','mon','ma','mes','ton','ta','tes','son','ses','cette','ces','sur','alors','encore','toujours','jamais','rien','tres','meme','etre','avoir','fait','fais','tout','tous','elle','on','aussi','notre','votre','leur','leurs','moi','toi','parce','quand','comment','pourquoi'];
+ const medium=['des','les','une','un','du','au','aux','en','me','te','se','lui','ici','bien','plus','vie','amour','jour','nuit','coeur','monde'];
+ const freq={};words.forEach(word=>freq[word]=(freq[word]||0)+1);
+ let score=0;
+ strong.forEach(word=>{if(freq[word])score+=Math.min(freq[word],3)*2});
+ medium.forEach(word=>{if(freq[word])score+=Math.min(freq[word],3)*0.6});
+ const contractions=(source.match(/\b(?:j|l|d|qu|n|c|s|t|m|lorsqu|puisqu)['’][\p{L}]+/giu)||[]).length;
+ score+=Math.min(5,contractions);
+ const accents=(source.match(/[àâäçéèêëîïôöùûüÿœæ]/gi)||[]).length;
+ if(accents>=2)score+=2;
+ return score;
+}
+
 function englishLanguageScore(value){
  const words=String(value||'').toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g)||[];
  if(words.length<12)return 0;
@@ -2561,6 +2580,7 @@ function detectTrackLanguage(track,artist,lyricsText){
  if(hasKoreanText(lyrics))return'ko';
  if(hasHindiText(lyrics)||hindiRomanizedScore(lyrics)>=6)return'hi';
  if(indonesianLanguageScore(lyrics)>=4)return'id';
+ if(frenchLanguageScore(lyrics)>=6)return'fr';
  if(englishLanguageScore(lyrics)>=5)return'en';
  if(isKoreanQuery(track,artist))return'ko';
  if(hasHindiText(track+' '+artist))return'hi';
@@ -3095,11 +3115,15 @@ async function run(){
   const indonesian=detectedLanguage==='id';
   const korean=detectedLanguage==='ko';
   const hindi=detectedLanguage==='hi';
-  if(hindi||korean){
+  const french=detectedLanguage==='fr';
+  if(hindi||korean||french){
    status(hindi
     ?'Adding HindiTracks to the regular Genius/Letras lyric results…'
-    :'Adding Genie and Bugs to the regular Genius/Letras lyric results…');
-   const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,detectedLanguage);
+    :korean
+     ?'Adding Genie and Bugs using the MusicBrainz Korean artist name…'
+     :'Adding Paroles.net for French lyrics…');
+   const koreanArtistName=korean?musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist):queryArtist;
+   const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,detectedLanguage,koreanArtistName);
    assertSearchActive(session);
    const combinedLyricsBox=renderAdditionalLyrics([...(additionalLyrics.results||[]),...regionalResults],additionalLyrics.checks||[]);
    additionalLyricsSlot.replaceChildren();
