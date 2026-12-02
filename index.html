@@ -98,9 +98,9 @@ function savedForSearch(artist,albumNames){
  const wanted=new Set((albumNames||[]).map(x=>norm(typeof x==='string'?x:(x?.album||x?.title||''))).filter(Boolean));
  if(!artistKey||!wanted.size)return[];
  return Object.values(marks).filter(m=>{
-  const savedArtist=norm(m.savedArtist||m.queryArtist||m.artist||m.artistName||'');
+  const savedArtist=m.savedArtist||m.queryArtist||m.artist||m.artistName||'';
   const savedAlbum=norm(m.savedAlbum||m.album||m.albumName||'');
-  return savedArtist===artistKey && !!savedAlbum && wanted.has(savedAlbum);
+  return artistNameMatchScore(savedArtist,artist)>=82 && !!savedAlbum && wanted.has(savedAlbum);
  });
 }
 function savedExport(){const a=document.createElement('a');const u=URL.createObjectURL(new Blob([JSON.stringify(Object.values(marks),null,2)],{type:'application/json'}));a.href=u;a.download='marked_lyrics_booklets.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
@@ -470,8 +470,10 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
   let recordings=[];
   const recordingQueries=[
    ...(artistId?['recording:'+q(track)+' AND arid:'+artistId]:[]),
-   'recording:'+q(track)+' AND artistname:'+q(catalogArtist),
-   'recording:'+q(track)+' AND artist:'+q(catalogArtist)
+   ...artistSearchNames(artist).slice(0,3).flatMap(name=>[
+    'recording:'+q(track)+' AND artistname:'+q(name),
+    'recording:'+q(track)+' AND artist:'+q(name)
+   ])
   ];
   for(const query of recordingQueries){
    try{
