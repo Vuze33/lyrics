@@ -1679,7 +1679,7 @@ async function searchLanguageSpecificLyrics(track,artist,language){
 }
 
 function additionalLyricProviderRank(provider){
- const key=String(provider||'').toLowerCase().replace(/s+/g,' ').trim();
+ const key=String(provider||'').toLowerCase().replace(/\s+/g,' ').trim();
  if(key.includes('genius'))return 0;
  if(key.includes('hinditracks'))return 1;
  if(key.includes('genie'))return 1;
