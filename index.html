@@ -2511,11 +2511,16 @@ async function searchInstagramPosts(track,artist,releaseDate=''){
  const mainNames=artistSearchNames(queryArtist).slice(0,3);
  const dateFilter=instagramDateFilter(releaseDate);
  const found=new Map();
+ let successfulResponses=0,firstProviderError='';
  const searchQueries=async(queries,allowQueryContext=false)=>{
   for(const query of [...new Set(queries)].slice(0,6)){
    const responses=await Promise.allSettled(['jina','bing','google'].map(engine=>instagramSearchPage(query,engine)));
-   responses.forEach(result=>{
-    if(result.status!=='fulfilled')return;
+   responses.forEach((result,index)=>{
+    if(result.status!=='fulfilled'){
+     firstProviderError ||= result.reason?.message||(['jina','bing','google'][index]+' request failed');
+     return;
+    }
+    successfulResponses++;
     const searchArtist=mainNames.find(name=>query.includes('"'+name.replace(/"/g,'')+'"'))||queryArtist;
     instagramCandidateFromSearch(result.value,query,queryTrack,searchArtist,allowQueryContext,allowQueryContext).forEach(post=>{
      const previous=found.get(post.url);
@@ -2536,6 +2541,7 @@ async function searchInstagramPosts(track,artist,releaseDate=''){
 
  const fallbackQueries=mainNames.map(name=>'site:instagram.com "'+queryTrack.replace(/"/g,'')+'" "'+name.replace(/"/g,'')+'"');
  await searchQueries(fallbackQueries,true);
+ if(!successfulResponses)throw new Error('Instagram search providers did not respond. '+(firstProviderError||'Please try again later.'));
  return[...found.values()].sort((a,b)=>b.score-a.score).slice(0,3);
 }
 function processInstagramEmbeds(){
@@ -2546,12 +2552,12 @@ function processInstagramEmbeds(){
  script=E('script');script.src='https://www.instagram.com/embed.js';script.async=true;script.dataset.lyricsInstagramEmbed='true';script.onload=process;
  document.body.appendChild(script);
 }
-function renderInstagramPosts(posts,track,artist,releaseDate=''){
+function renderInstagramPosts(posts,track,artist,releaseDate='',searchError=''){
  const box=E('div');box.appendChild(H2('Instagram · public posts'));
  const dateLine=releaseDate?'First search: exact release date '+releaseDate+'. If no result matches, a broader search runs without a date filter.':'No reliable release date was found; searching without a date filter.';
  box.appendChild(E('div','muted',dateLine+' Results are limited to publicly indexed posts.'));
  if(!posts.length){
-  box.appendChild(E('div','note','No publicly indexed Instagram post matched this track and artist. Posts that are not indexed by search engines may not appear.'));
+  box.appendChild(E('div','note',searchError?'Instagram search could not be completed: '+searchError:'No publicly indexed Instagram post matched this track and artist. Posts that are not indexed by search engines may not appear.'));
   return box;
  }
  posts.forEach(post=>{
@@ -2700,7 +2706,7 @@ async function run(){
   try{
    const instagramPosts=await searchInstagramPosts(queryTrack,queryArtist,instagramDate);
    appendExtra(renderInstagramPosts(instagramPosts,track,artist,instagramDate));
-  }catch(error){appendExtra(renderInstagramPosts([],track,artist,instagramDate))}
+  }catch(error){appendExtra(renderInstagramPosts([],track,artist,instagramDate,error.message))}
 
   progress.textContent='Additional searches complete.';
   status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet scan(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
