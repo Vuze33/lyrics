@@ -2555,19 +2555,25 @@ function indonesianQueryScore(track){
 function frenchLanguageScore(value){
  const source=String(value||''),words=norm(source).split(/\s+/).filter(Boolean);
  if(words.length<12)return 0;
- const strong=['je','tu','nous','vous','ils','elles','est','sont','pas','dans','pour','avec','mais','comme','qui','que','quoi','mon','ma','mes','ton','ta','tes','son','ses','cette','ces','sur','alors','encore','toujours','jamais','rien','tres','meme','etre','avoir','fait','fais','tout','tous','elle','on','aussi','notre','votre','leur','leurs','moi','toi','parce','quand','comment','pourquoi'];
- const medium=['des','les','une','un','du','au','aux','en','me','te','se','lui','ici','bien','plus','vie','amour','jour','nuit','coeur','monde'];
+ // Shared terms such as "on", "me" and "plus" are deliberately low-weight.
+ const strong=['je','tu','nous','vous','ils','elles','est','sont','pas','dans','pour','avec','mais','comme','qui','que','quoi','mon','ma','mes','ton','ta','tes','son','sa','ses','cette','ces','alors','encore','toujours','jamais','rien','tres','meme','etre','avoir','fait','fais','elle','aussi','notre','votre','leur','leurs','moi','toi','parce','quand','comment','pourquoi','chez','sans','depuis','apres','avant','ou','dont','quelle','quelles','celui','celle','ceux','celles','voila'];
+ const medium=['de','des','le','la','les','une','un','du','au','aux','en','me','te','se','lui','ici','bien','plus','vie','amour','jour','nuit','coeur','monde','et','tout','tous','toute','toutes'];
  const freq={};words.forEach(word=>freq[word]=(freq[word]||0)+1);
  let score=0;
- strong.forEach(word=>{if(freq[word])score+=Math.min(freq[word],3)*2});
- medium.forEach(word=>{if(freq[word])score+=Math.min(freq[word],3)*0.6});
+ strong.forEach(word=>{if(freq[word])score+=Math.min(freq[word],3)*1.8});
+ medium.forEach(word=>{if(freq[word])score+=Math.min(freq[word],3)*0.3});
  const contractions=(source.match(/\b(?:j|l|d|qu|n|c|s|t|m|lorsqu|puisqu)['’][\p{L}]+/giu)||[]).length;
- score+=Math.min(5,contractions);
+ score+=Math.min(5,contractions)*1.1;
  const accents=(source.match(/[àâäçéèêëîïôöùûüÿœæ]/gi)||[]).length;
- if(accents>=2)score+=2;
+ if(accents>=3)score+=2;
+ else if(accents>=1)score+=0.6;
  return score;
 }
-
+function frenchLanguageMarkerCount(value){
+ const words=norm(value).split(/\s+/).filter(Boolean);
+ const markers=new Set(['je','tu','nous','vous','ils','elles','est','sont','pas','dans','pour','avec','mais','comme','qui','que','quoi','mon','ma','mes','ton','ta','tes','son','sa','ses','cette','ces','alors','encore','toujours','jamais','rien','tres','meme','etre','avoir','fait','fais','elle','aussi','notre','votre','leur','leurs','moi','toi','parce','quand','comment','pourquoi','chez','sans','depuis','apres','avant','ou','dont','quelle','quelles','celui','celle','ceux','celles','voila']);
+ return new Set(words.filter(word=>markers.has(word))).size;
+}
 function englishLanguageScore(value){
  const words=String(value||'').toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g)||[];
  if(words.length<12)return 0;
@@ -2580,13 +2586,17 @@ function detectTrackLanguage(track,artist,lyricsText){
  if(hasKoreanText(lyrics))return'ko';
  if(hasHindiText(lyrics)||hindiRomanizedScore(lyrics)>=6)return'hi';
  if(indonesianLanguageScore(lyrics)>=4)return'id';
- if(frenchLanguageScore(lyrics)>=6)return'fr';
- if(englishLanguageScore(lyrics)>=5)return'en';
+ const frenchScore=frenchLanguageScore(lyrics),englishScore=englishLanguageScore(lyrics);
+ const frenchMarkers=frenchLanguageMarkerCount(lyrics);
+ if(frenchScore>=7&&frenchMarkers>=3&&frenchScore>=englishScore+2)return'fr';
+ if(englishScore>=5)return'en';
+ if(frenchScore>=8&&frenchMarkers>=4)return'fr';
  if(isKoreanQuery(track,artist))return'ko';
  if(hasHindiText(track+' '+artist))return'hi';
  if(indonesianQueryScore(track)>=1.5)return'id';
  return'unknown';
 }
+
 
 const IRAMA_KNOWN_MATCHES=[
  {track:'salahkan aku',artist:'nadila',title:'Salahkan Aku — Nadila',url:'https://www.iramanusantara.org/en/release/4059',context:'Catalog MSC-8083 · Cassette'}
@@ -3097,6 +3107,7 @@ async function run(){
   assertSearchActive(session);
   if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
 
+  // This track + artist lyric search is intentionally unconditional for every language.
   status('Searching YouTube descriptions and comments…');
   const ytResult=await renderYoutubeLyrics(queryTrack,queryArtist).catch(error=>{if(session.stopped)throw error;return{error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}});
   assertSearchActive(session);
@@ -3200,9 +3211,8 @@ async function run(){
    const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid);bookletSlot.appendChild(art);
   }
 
-  const shouldSearchEnglishKoreanUnboxings=['en','ko','unknown'].includes(detectedLanguage);
-  if(activeSearch.albums.length&&shouldSearchEnglishKoreanUnboxings){
-   secondaryProgress('Booklet scan finished. Searching YouTube with album + artist; keeping English and Korean unboxings…');
+  if(activeSearch.albums.length&&(detectedLanguage==='en'||detectedLanguage==='ko')){
+   secondaryProgress('Booklet scan finished. Searching YouTube with album + artist for English/Korean unboxings…');
    try{const unboxings=await findUnboxings(activeSearch.albums,queryArtist);assertSearchActive(session);appendExtra(unboxings)}catch(e){if(session.stopped)throw e}
   }else if(activeSearch.albums.length){
    secondaryProgress('Skipping English/Korean YouTube unboxings — detected track language: '+detectedLanguage+'.');
