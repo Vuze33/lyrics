@@ -1573,7 +1573,7 @@ function lyricTextFromLooseText(raw,track=''){
  let out=[];
  for(let i=start;i<lines.length;i++){
   const line=lines[i];
-  if(!line){if(out.length&&out[out.length-1])out.push('');continue}
+  if(!line)continue;
   if(footer.test(line)||promo.test(line))break;
   if(header.test(line)||credits.test(line))continue;
   if(/^https?:\/\//i.test(line)||/www\./i.test(line))continue;
@@ -1581,7 +1581,7 @@ function lyricTextFromLooseText(raw,track=''){
   out.push(line);
  }
  while(out.length&&!out[0])out.shift();while(out.length&&!out[out.length-1])out.pop();
- const compact=out.join('\n').replace(/\n{3,}/g,'\n\n').trim();
+ const compact=out.filter(Boolean).join('\n').trim();
  return nonEmpty(out)>=4&&compact.length>=60?compact:'';
 }
 function youtubeSourceRank(v,artist,track){
