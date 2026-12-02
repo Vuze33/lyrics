@@ -2626,11 +2626,12 @@ function unboxingTokens(value){
  const stop=new Set(['the','and','for','with','from','de','del','la','las','el','los','da','das','do','dos','di','du','le','les','a','an','of','y']);
  return norm(value).split(/\s+/).filter(x=>x.length>1&&!stop.has(x));
 }
-function unboxingRelevance(video,album,artist,language='en'){
+function unboxingRelevance(video,album,artist){
  const title=norm(video.title||''),author=norm(video.author||''),description=norm((video.description||'').slice(0,5000));
  const englishUnboxing=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i;
  const koreanUnboxing=/(?:언박싱|개봉기|앨범깡|앨범\s*개봉)/i;
- if(language==='ko'?!koreanUnboxing.test(title):!englishUnboxing.test(title))return 0;
+ const foundLanguage=englishUnboxing.test(title)?'en':koreanUnboxing.test(title)?'ko':'';
+ if(!foundLanguage)return 0;
  const albumWords=unboxingTokens(album),artistVariants=artistSearchNames(artist).map(unboxingTokens).filter(words=>words.length);
  if(!albumWords.length||!artistVariants.length)return 0;
  const titleDesc=title+' '+description;
@@ -2648,23 +2649,22 @@ async function findUnboxings(albumRows,artist){
  const artistNames=artistSearchNames(artist).slice(0,2);
  const albums=[...new Set((albumRows||[]).map(a=>cleanAlbumTitle(a.album||a.title||'')).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,5);
  if(!albums.length||!artistNames.length)return null;
- const found=[],failed=[];
- const searchModes=[{language:'en',term:'album unboxing'},{language:'ko',term:'앨범 언박싱'}];
+ const found=[];
  for(const album of albums){
   for(const artistName of artistNames){
-   for(const mode of searchModes){
-    const query=[album,artistName,mode.term].join(' ');
-    secondaryProgress('Checking '+(mode.language==='en'?'English':'Korean')+' YouTube unboxings: '+query+'…');
-    try{
-     const vids=await ytCandidates(query,24);
-     for(const video of vids){
-      if(!video.id||Number(video.maxHeight||0)<720||found.some(x=>x.id===video.id))continue;
-      const relevance=unboxingRelevance(video,album,artist,mode.language);
-      if(relevance<=0)continue;
-      found.push({...video,albumQuery:album,searchQuery:query,searchLanguage:mode.language,relevance});
-     }
-    }catch(_){failed.push(album)}
-   }
+   const query=[album,artistName].join(' ');
+   secondaryProgress('Searching YouTube album unboxings: '+query+'…');
+   try{
+    const vids=await ytCandidates(query,24);
+    for(const video of vids){
+     if(!video.id||Number(video.maxHeight||0)<720||found.some(x=>x.id===video.id))continue;
+     const relevance=unboxingRelevance(video,album,artist);
+     if(relevance<=0)continue;
+     const title=String(video.title||'');
+     const searchLanguage=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i.test(title)?'en':'ko';
+     found.push({...video,albumQuery:album,searchQuery:query,searchLanguage,relevance});
+    }
+   }catch(_){}
   }
  }
  if(!found.length)return null;
@@ -2983,13 +2983,21 @@ async function run(){
   assertSearchActive(session);
   if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
 
-  status('Searching YouTube descriptions and comments…');
-  const ytResult=await renderYoutubeLyrics(queryTrack,queryArtist).catch(error=>{if(session.stopped)throw error;return{error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}});
-  assertSearchActive(session);
-  youtubeSlot.appendChild(ytResult.box);
+  const preYoutubeLyrics=[selectedLyric?.plainLyrics,selectedLyric?.syncedLyrics,...(additionalLyrics.lyrics||[])].filter(Boolean).join('\n');
+  const preYoutubeLanguage=detectTrackLanguage(track,artist,preYoutubeLyrics);
+  let ytResult={box:null,found:false,lyricsTexts:[]};
+  if(preYoutubeLanguage==='en'||preYoutubeLanguage==='ko'){
+   secondaryProgress('English/Korean detected — skipping track-based YouTube search; only album + artist unboxing searches will run.');
+   youtubeSlot.remove();
+  }else{
+   status('Searching YouTube descriptions and comments…');
+   ytResult=await renderYoutubeLyrics(queryTrack,queryArtist).catch(error=>{if(session.stopped)throw error;return{error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}});
+   assertSearchActive(session);
+   youtubeSlot.appendChild(ytResult.box);
+  }
   let lyricsFound=lyrics.found||!!ytResult.found||!!additionalLyrics.lyrics?.length;
   const lyricMaterial=[selectedLyric?.plainLyrics,selectedLyric?.syncedLyrics,...(ytResult.lyricsTexts||[]),...(additionalLyrics.lyrics||[])].filter(Boolean).join('\n');
-  const detectedLanguage=detectTrackLanguage(track,artist,lyricMaterial);
+  const detectedLanguage=(preYoutubeLanguage==='en'||preYoutubeLanguage==='ko')?preYoutubeLanguage:detectTrackLanguage(track,artist,lyricMaterial);
   const indonesian=detectedLanguage==='id';
   const korean=detectedLanguage==='ko';
   const hindi=detectedLanguage==='hi';
@@ -3083,7 +3091,7 @@ async function run(){
   }
 
   if(activeSearch.albums.length&&(detectedLanguage==='en'||detectedLanguage==='ko')){
-   secondaryProgress('Booklet scan finished. Searching English and Korean YouTube unboxings…');
+   secondaryProgress('Booklet scan finished. Searching YouTube with album + artist only; filtering English and Korean unboxings…');
    try{const unboxings=await findUnboxings(activeSearch.albums,queryArtist);assertSearchActive(session);appendExtra(unboxings)}catch(e){if(session.stopped)throw e}
   }else if(activeSearch.albums.length){
    secondaryProgress('Skipping YouTube unboxings — this search is not an English- or Korean-language track.');
