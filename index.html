@@ -874,7 +874,8 @@ async function letrasMusDirectSlugSearch(track,artist){
  return{provider:'Letras.mus.br',title,artist:pageArtist,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
 }
 async function letrasMusIndexedSearch(track,artist){
- const query='site:letras.mus.br "'+track+'" "'+artist+'"';
+ const artistExpr='('+artistSearchNames(artist).slice(0,4).map(name=>'\"'+name.replace(/\"/g,'')+'\"').join(' OR ')+')';
+ const query=`\"${track}\" ${artistExpr} (${domainExpr})`;
  const engines=['https://www.google.com/search?q=','https://www.bing.com/search?q='];
  let lastError=null;
  for(const engine of engines){
@@ -1821,15 +1822,15 @@ function iramaFilteredSearchUrl(track){
  return u.toString();
 }
 async function findIramaNusantara(track,artist){
- const qt=norm(track),qa=norm(artist);
- const known=IRAMA_KNOWN_MATCHES.find(x=>norm(x.track)===qt&&norm(x.artist)===qa);
+ const qt=norm(track),qa=norm(artist),artistNames=artistSearchNames(artist).slice(0,4);
+ const known=IRAMA_KNOWN_MATCHES.find(x=>norm(x.track)===qt&&artistNames.some(name=>norm(x.artist)===norm(name)));
  if(known)return[await enrichIramaResult({...known,score:100,verifiedMatch:true})];
- const queryList=[
-  `site:iramanusantara.org/en/release "${track}" "${artist}"`,
-  `site:iramanusantara.org/release "${track}" "${artist}"`,
-  `site:iramanusantara.org "${track}" "${artist}"`,
-  `"${track}" "${artist}" "Irama Nusantara"`
- ];
+ const queryList=artistNames.flatMap(searchArtist=>[
+  `site:iramanusantara.org/en/release "${track}" "${searchArtist}"`,
+  `site:iramanusantara.org/release "${track}" "${searchArtist}"`,
+  `site:iramanusantara.org "${track}" "${searchArtist}"`,
+  `"${track}" "${searchArtist}" "Irama Nusantara"`
+ ]);
  const results=[];
  const add=(title,url,context='')=>{
   try{
@@ -1861,12 +1862,17 @@ async function findIramaNusantara(track,artist){
    if(urlMatch){const at=norm(raw).indexOf(qt);add(track+' — '+artist,urlMatch[0],raw.slice(Math.max(0,at-100),at+320))}
   }
  }
- const titleTokens=qt.split(' ').filter(t=>t.length>1),artistTokens=qa.split(' ').filter(t=>t.length>1);
+ const titleTokens=qt.split(' ').filter(t=>t.length>1);
+ const artistTokenSets=artistNames.map(name=>norm(name).split(' ').filter(t=>t.length>1));
  const ranked=results.map(r=>{
-  const whole=norm(r.title+' '+r.context),trackHits=titleTokens.filter(t=>whole.includes(t)).length,artistHits=artistTokens.filter(t=>whole.includes(t)).length;
-  let score=0;score+=whole.includes(qt)?6:trackHits*1.5;score+=whole.includes(qa)?5:artistHits*2;
-  return{...r,score,trackHits,artistHits};
- }).filter(r=>r.trackHits===titleTokens.length&&r.artistHits>=Math.max(1,Math.ceil(artistTokens.length/2))).sort((a,b)=>b.score-a.score).slice(0,8);
+  const whole=norm(r.title+' '+r.context),trackHits=titleTokens.filter(t=>whole.includes(t)).length;
+  const artistMatch=artistTokenSets.map(tokens=>{
+   const hits=tokens.filter(t=>whole.includes(t)).length;
+   return{hits,ratio:tokens.length?hits/tokens.length:0};
+  }).sort((a,b)=>b.ratio-a.ratio)[0]||{hits:0,ratio:0};
+  let score=0;score+=whole.includes(qt)?6:trackHits*1.5;score+=artistMatch.ratio*5;
+  return{...r,score,trackHits,artistHits:artistMatch.hits,artistRatio:artistMatch.ratio};
+ }).filter(r=>r.trackHits===titleTokens.length&&r.artistRatio>=0.5).sort((a,b)=>b.score-a.score).slice(0,8);
  return Promise.all(ranked.map(enrichIramaResult));
 }
 function iramaBox(results,track,artist){
