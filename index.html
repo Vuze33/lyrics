@@ -97,6 +97,7 @@ function secondaryProgress(t){const el=$('#secondaryStatus');if(el)el.textConten
 async function fetchText(url,opts={},timeout=12000){const ctl=typeof AbortController!=='undefined'?new AbortController():null;const timer=ctl?setTimeout(()=>ctl.abort(),timeout):null;try{const r=await fetch(url,{...opts,...(ctl?{signal:ctl.signal}:{})});if(!r.ok)throw new Error(`HTTP ${r.status}`);return await r.text()}finally{if(timer)clearTimeout(timer)}}
 async function fetchJSON(url,opts={},timeout=12000){const raw=await fetchText(url,opts,timeout);try{return JSON.parse(raw)}catch(e){throw new Error('The source returned a non-JSON response.')}}
 const withFormat=url=>{const u=new URL(url,'https://secondhandsongs.com');u.searchParams.set('format','json');return u.toString()};
+function isBravoHitsTitle(...values){return /\bbravo\s*hits?\b/i.test(values.filter(Boolean).join(' '))}
 function savedForSearch(artist,albumNames){
  const artistKey=norm(artist);
  const wanted=new Set((albumNames||[]).map(x=>norm(typeof x==='string'?x:(x?.album||x?.title||''))).filter(Boolean));
@@ -104,7 +105,7 @@ function savedForSearch(artist,albumNames){
  return Object.values(marks).filter(m=>{
   const savedArtist=m.savedArtist||m.queryArtist||m.artist||m.artistName||'';
   const savedAlbum=norm(m.savedAlbum||m.album||m.albumName||'');
-  return artistNameMatchScore(savedArtist,artist)>=82 && !!savedAlbum && wanted.has(savedAlbum);
+  return artistNameMatchScore(savedArtist,artist)>=82 && !!savedAlbum && wanted.has(savedAlbum) && !isBravoHitsTitle(savedAlbum,m.savedTitle,m.title,m.albumName);
  });
 }
 function savedExport(){const a=document.createElement('a');const u=URL.createObjectURL(new Blob([JSON.stringify(Object.values(marks),null,2)],{type:'application/json'}));a.href=u;a.download='marked_lyrics_booklets.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
@@ -115,7 +116,7 @@ function renderMatchingSaved(){
  const grid=E('div','grid');items.sort((a,b)=>(b.at||'').localeCompare(a.at||'')).forEach(item=>grid.appendChild(bookletCard(item,true)));box.appendChild(grid);
  const tools=E('div','subrow');const exp=E('button','','Export saved');exp.onclick=savedExport;const imp=E('button','','Import saved');const file=E('input');file.type='file';file.accept='.json';file.hidden=true;imp.onclick=()=>file.click();file.onchange=async e=>{try{const f=e.target.files?.[0];if(!f)return;const list=JSON.parse(await f.text());if(!Array.isArray(list))throw new Error('bad');list.forEach(i=>{if(i&&ok(i.key))marks[i.key]=i});store.set('vbf_marks',marks);refreshMatchingSaved()}catch(err){alert('Not a valid saved-booklet export.')}finally{e.target.value=''}};tools.append(exp,imp,file);box.appendChild(tools);return box;
 }
-function refreshMatchingSaved(){const out=$('#out'),old=$('#matchingSaved');if(!out)return;const box=renderMatchingSaved();if(old)old.remove();if(box)out.prepend(box)}
+function refreshMatchingSaved(){const out=$('#out'),target=$('#bookletResultsSlot')||out,old=$('#matchingSaved');if(!out||!target)return;const box=renderMatchingSaved();if(old)old.remove();if(box)target.prepend(box)}
 function starBtn(item){const b=E('button','star');const sync=()=>{const on=!!marks[item.key];b.classList.toggle('on',on);b.textContent=on?'★ Contains lyrics':'☆ Contains lyrics';b.closest('.card')?.classList.toggle('on',on)};b.onclick=()=>{if(marks[item.key])delete marks[item.key];else{const savedAlbum=item.album||item.albumName||activeSearch.albumNames?.find(a=>norm(typeof a==='string'?a:(a?.album||a?.title||''))===norm(item.title))||'';marks[item.key]={...item,savedArtist:activeSearch.artist,savedAlbum,queryTrack:activeSearch.track,queryArtist:activeSearch.artist,queryKey:norm(activeSearch.track)+'::'+norm(activeSearch.artist),at:new Date().toISOString()}}store.set('vbf_marks',marks);refreshMatchingSaved();document.querySelectorAll('.star').forEach(x=>x._sync&&x._sync())};b._sync=sync;queueMicrotask(sync);return b}
 function bookletCard(item,withStar=true){const c=E('div','card'+(marks[item.key]?' on':''));if(ok(item.thumb)){const a=A(ok(item.url)||item.thumb,'');const im=E('img');im.src=item.thumb;im.loading='lazy';im.alt=item.title||'Booklet scan';a.appendChild(im);c.appendChild(a)}c.appendChild(E('h3','',item.title||'Saved booklet'));c.appendChild(E('div','muted',item.sub||''));const acts=E('div','acts');if(ok(item.url))acts.appendChild(A(item.url,'Open image'));if(ok(item.page))acts.appendChild(A(item.page,'Source page'));if(withStar)acts.appendChild(starBtn(item));c.appendChild(acts);return c}
 
@@ -583,15 +584,16 @@ function isCompilationArtworkTarget(item={}){
 async function caaScan(rels,groups=[]){
  const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map();
  const MAX_GROUP_REQUESTS=4,MAX_RELEASE_REQUESTS=8;
- (rels||[]).filter(r=>!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
+ (rels||[]).filter(r=>!isBravoHitsTitle(r.album,r.title,r.name)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
   if(r?.id&&!uniqueReleases.has(r.id)&&uniqueReleases.size<MAX_RELEASE_REQUESTS)uniqueReleases.set(r.id,r);
  });
- (groups||[]).filter(g=>!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g?.primaryType||'Album')).forEach(g=>{
+ (groups||[]).filter(g=>!isBravoHitsTitle(g.album,g.title,g.name)&&!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g?.primaryType||'Album')).forEach(g=>{
   const gid=g?.gid||g?.id;
   if(gid&&!uniqueGroups.has(gid)&&uniqueGroups.size<MAX_GROUP_REQUESTS)uniqueGroups.set(gid,{...g,gid,album:g.album||g.title||''});
  });
  let done=0,failed=0;
  function addImages(data,item,kind){
+  if(isBravoHitsTitle(item.album,item.title,item.name))return 0;
   let added=0;
   (data?.images||[]).forEach(im=>{
    const types=Array.isArray(im.types)?im.types.map(value=>String(value).trim()):[];
@@ -2071,9 +2073,11 @@ function unboxingTokens(value){
  const stop=new Set(['the','and','for','with','from','de','del','la','las','el','los','da','das','do','dos','di','du','le','les','a','an','of','y']);
  return norm(value).split(/\s+/).filter(x=>x.length>1&&!stop.has(x));
 }
-function unboxingRelevance(video,album,artist){
+function unboxingRelevance(video,album,artist,language='en'){
  const title=norm(video.title||''),author=norm(video.author||''),description=norm((video.description||'').slice(0,5000));
- if(!/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i.test(title))return 0;
+ const englishUnboxing=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i;
+ const koreanUnboxing=/(?:언박싱|개봉기|앨범깡|앨범\s*개봉)/i;
+ if(language==='ko'?!koreanUnboxing.test(title):!englishUnboxing.test(title))return 0;
  const albumWords=unboxingTokens(album),artistVariants=artistSearchNames(artist).map(unboxingTokens).filter(words=>words.length);
  if(!albumWords.length||!artistVariants.length)return 0;
  const titleDesc=title+' '+description;
@@ -2088,23 +2092,26 @@ function unboxingRelevance(video,album,artist){
  return albumRatio*4+artistRatio*4+titleAlbumRatio*2+(video.verified?1:0)+Math.min(1,Number(video.views||0)/1000000);
 }
 async function findUnboxings(albumRows,artist){
- const artistNames=artistSearchNames(artist).slice(0,3);
+ const artistNames=artistSearchNames(artist).slice(0,2);
  const albums=[...new Set((albumRows||[]).map(a=>cleanAlbumTitle(a.album||a.title||'')).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,5);
  if(!albums.length||!artistNames.length)return null;
  const found=[],failed=[];
+ const searchModes=[{language:'en',term:'album unboxing'},{language:'ko',term:'앨범 언박싱'}];
  for(const album of albums){
   for(const artistName of artistNames){
-   const query=[album,artistName,'unboxing'].join(' ');
-   secondaryProgress('Checking relevant YouTube unboxings: '+query+'…');
-   try{
-    const vids=await ytCandidates(query,24);
-    for(const video of vids){
-     if(!video.id||Number(video.maxHeight||0)<720||found.some(x=>x.id===video.id))continue;
-     const relevance=unboxingRelevance(video,album,artist);
-     if(relevance<=0)continue;
-     found.push({...video,albumQuery:album,searchQuery:query,relevance});
-    }
-   }catch(_){failed.push(album)}
+   for(const mode of searchModes){
+    const query=[album,artistName,mode.term].join(' ');
+    secondaryProgress('Checking '+(mode.language==='en'?'English':'Korean')+' YouTube unboxings: '+query+'…');
+    try{
+     const vids=await ytCandidates(query,24);
+     for(const video of vids){
+      if(!video.id||Number(video.maxHeight||0)<720||found.some(x=>x.id===video.id))continue;
+      const relevance=unboxingRelevance(video,album,artist,mode.language);
+      if(relevance<=0)continue;
+      found.push({...video,albumQuery:album,searchQuery:query,searchLanguage:mode.language,relevance});
+     }
+    }catch(_){failed.push(album)}
+   }
   }
  }
  if(!found.length)return null;
@@ -2398,6 +2405,7 @@ async function run(){
 
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const youtubeSlot=E('section');youtubeSlot.id='youtubeResultsSlot';out.appendChild(youtubeSlot);
+  const bookletSlot=E('section');bookletSlot.id='bookletResultsSlot';out.appendChild(bookletSlot);
 
   status('Checking additional lyric sources and SecondHandSongs…');
   const [additionalLyrics,shsBox]=await Promise.all([
@@ -2417,16 +2425,10 @@ async function run(){
   const korean=detectedLanguage==='ko';
 
   const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and editions'));
-  const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing additional catalog searches…';
+  const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing booklet scan lookup…';
   const extraResults=E('div');extraResults.id='secondaryResults';extra.append(progress,extraResults);out.appendChild(extra);
   const appendExtra=node=>{if(node)extraResults.appendChild(node)};
-  if(indonesian){
-   secondaryProgress('Indonesian detected — searching Irama Nusantara…');
-   try{const irama=await findIramaNusantara(track,artist);appendExtra(iramaBox(irama,track,artist))}
-   catch(e){appendExtra(iramaBox([],track,artist))}
-  }
-
-  secondaryProgress('Searching album editions in MusicBrainz…');
+  secondaryProgress('Preparing booklet scan matches in MusicBrainz…');
   const mbResult=await findReleases(track,artist,'',activeSearch.artistIdentity).catch(error=>({error}));
   const mbData=mbResult?.error?{...mbResult,all:[],vinyl:[]}:mbResult;
   const editions=mbData.all||[];
@@ -2439,7 +2441,7 @@ async function run(){
   (mbData.all||[]).forEach(r=>addMatchAlbum(r.album||r.title));
   albumRows.forEach(r=>addMatchAlbum(r.album));
   activeSearch.albumNames=albumNames;
-  const savedBox=renderMatchingSaved();if(savedBox)out.prepend(savedBox);
+  const savedBox=renderMatchingSaved();if(savedBox)bookletSlot.appendChild(savedBox);
   if(mbData.error)appendExtra(E('div','note','MusicBrainz album search was unavailable: '+mbData.error.message));
 
   const byGroup=new Map();
@@ -2464,14 +2466,6 @@ async function run(){
   if(!candidates.length&&selectedLyric?.albumName&&isUsableAlbumTitle(selectedLyric.albumName,track,false))addAlbum(selectedLyric.albumName,'LRCLIB album fallback');
   activeSearch.albums=candidates.slice(0,5);
   appendExtra(renderAlbums(activeSearch.albums,[]));
-  if(activeSearch.albums.length){
-   secondaryProgress(`Album confirmed: ${activeSearch.albums[0].album}. Searching album name + artist + unboxing…`);
-   appendExtra(await findUnboxings(activeSearch.albums,artist));
-  }
-
-  secondaryProgress('Checking regional collector archives for exact matches…');
-  try{const collectorMatches=await findCollectorSourceMatches(track,artist);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){}
-
   secondaryProgress('Checking Cover Art Archive for booklet scans only…');
   const releaseMap=new Map();
   [...(mbData.coverArtReleases||[]),...(mbData.all||[])].forEach(r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)});
@@ -2484,14 +2478,28 @@ async function run(){
    const score=x=>(/^(album)$/i.test(x.primaryType||'')?30:20)+(x.directReleaseMatch?8:0);
    return score(b)-score(a);
   }).slice(0,4);
-  const caaResult=await caaScan(rels,artGroups);
-  const imgs=caaResult.items;
+  let caaResult={items:[],failed:0,checked:0};
+  try{caaResult=await caaScan(rels,artGroups)}catch(error){secondaryProgress('Booklet scan lookup could not be completed: '+error.message)}
+  const imgs=caaResult.items||[];
   const sorted=[...imgs].sort((a,b)=>(!!marks[b.key]-!!marks[a.key])||(Number(b.booklet)-Number(a.booklet)));
   const art=E('div');art.appendChild(H2(`Booklet scans · Cover Art Archive (${sorted.length})`));
   if(!sorted.length){
    art.appendChild(E('div','note','No results found.'));
   }
-  else{const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid)}appendExtra(art);
+  else{const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid)}bookletSlot.appendChild(art);
+
+  if(activeSearch.albums.length){
+   secondaryProgress('Booklet scan finished. Searching English and Korean YouTube unboxings…');
+   try{appendExtra(await findUnboxings(activeSearch.albums,artist))}catch(e){}
+  }
+  if(indonesian){
+   secondaryProgress('Indonesian detected — searching Irama Nusantara…');
+   try{appendExtra(iramaBox(await findIramaNusantara(track,artist),track,artist))}
+   catch(e){appendExtra(iramaBox([],track,artist))}
+  }
+  secondaryProgress('Checking regional collector archives for exact matches…');
+  try{const collectorMatches=await findCollectorSourceMatches(track,artist);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){}
+
   progress.textContent='Additional searches complete.';
   status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet scan(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
  }catch(e){status('Search error: '+e.message);out.appendChild(E('div','note error',e.stack||e.message))}
