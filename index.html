@@ -2507,25 +2507,25 @@ function instagramIndexedPageCandidates(raw,track,artist){
  const allowedHosts=['24vids.com','pictame.com'];
  const candidates=new Map();
  const links=[];
- const markdown=/\\[([^\\]]{2,240})\\]\\((https?:\\/\\/[^)\\s]+)\\)/g;
+ const markdown=/\[([^\]]{2,240})\]\((https?:\/\/[^)\s]+)\)/g;
  let match;
  while((match=markdown.exec(source)))links.push({title:match[1],url:match[2],index:match.index||0});
- const rawUrl=/https?:\\/\\/[^\\s<>()\\]]+/g;
+ const rawUrl=/https?:\/\/[^\s<>()\]]+/g;
  while((match=rawUrl.exec(source)))links.push({title:'',url:match[0].replace(/[.,;]+$/,''),index:match.index||0});
- const trackTokens=norm(track).split(/\\s+/).filter(x=>x.length>1);
- const artistTokens=norm(artist).split(/\\s+/).filter(x=>x.length>1);
+ const trackTokens=norm(track).split(/\s+/).filter(x=>x.length>1);
+ const artistTokens=norm(artist).split(/\s+/).filter(x=>x.length>1);
  const ratio=(text,tokens)=>tokens.length?tokens.filter(token=>norm(text).includes(token)).length/tokens.length:0;
  for(const item of links){
   try{
    const url=new URL(item.url);
-   const host=url.hostname.toLowerCase().replace(/^www\\./,'');
+   const host=url.hostname.toLowerCase().replace(/^www\./,'');
    if(!allowedHosts.some(domain=>host===domain||host.endsWith('.'+domain)))continue;
-   if(host==='24vids.com'&&!/^\\/video\\//i.test(url.pathname))continue;
+   if(host==='24vids.com'&&!/^\/video\//i.test(url.pathname))continue;
    const context=source.slice(Math.max(0,item.index-500),Math.min(source.length,item.index+1600));
    const hay=(item.title||'')+' '+context;
    if(ratio(hay,trackTokens)<0.65||ratio(hay,artistTokens)<0.5)continue;
    const cleanUrl=url.origin+url.pathname;
-   const title=String(item.title||'Instagram-related indexed page').replace(/\\s+/g,' ').trim();
+   const title=String(item.title||'Instagram-related indexed page').replace(/\s+/g,' ').trim();
    if(!candidates.has(cleanUrl))candidates.set(cleanUrl,{url:cleanUrl,title,source:host});
   }catch(_){}
  }
