@@ -2504,10 +2504,7 @@ async function run(){
    const rank=albumMatchRank(g);
    return (rank>=0?1200-rank*100:0)+(preferredGroupIds.has(g.gid||g.id)?500:0)+(g.directReleaseMatch?80:0)+(/^(album)$/i.test(g.primaryType||'')?30:20);
   };
-  const artGroups=[...(mbData.coverArtGroups||[])].filter(g=>!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g.primaryType||'')).sort((a,b)=>{
-   const score=x=>(/^(album)$/i.test(x.primaryType||'')?30:20)+(x.directReleaseMatch?8:0);
-   return score(b)-score(a);
-  }).slice(0,4);
+  const artGroups=[...(mbData.coverArtGroups||[])].filter(g=>!isBravoHitsTitle(g.album,g.title,g.name)&&!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g.primaryType||'')).sort((a,b)=>groupPriority(b)-groupPriority(a)).slice(0,4);
   let caaResult={items:[],failed:0,checked:0};
   try{caaResult=await caaScan(rels,artGroups)}catch(error){secondaryProgress('Booklet scan lookup could not be completed: '+error.message)}
   const imgs=caaResult.items||[];
