@@ -929,7 +929,7 @@ function musicaComCandidateList(raw,baseUrl,track,artist){
   const label=link.text;
   const parts=label.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
   const title=(parts[0]||'').replace(/^\s*(?:LETRA|LYRICS?)\s*[:'“”"]*\s*/i,'').trim()||track;
-  const resultArtist=parts.length>1?parts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():'';
+  const resultArtist=parts.length>1?parts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():artist;
   const titleScore=matchScore(title,'',track,artist);
   const score=matchScore(title,resultArtist,track,artist);
   if(score<115&&titleScore<95)continue;
