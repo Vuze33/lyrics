@@ -274,7 +274,7 @@ async function resolveArtistIdentity(input){
  const original=String(input||'').trim(),key=norm(original);
  if(!key)return{id:'',canonical:'',names:[]};
  if(artistIdentityCache.has(key))return artistIdentityCache.get(key);
- const fallback={id:'',canonical:original,disambiguation:'',names:[original],aliases:[]};
+ const fallback={id:'',canonical:original,disambiguation:'',names:[original],aliases:[],aliasDetails:[]};
  try{
   const tokens=artistCoreTokens(original);
   const queries=[original];
@@ -336,6 +336,7 @@ async function resolveArtistIdentity(input){
    disambiguation,
    names:names.length?names:[original],
    aliases:aliasRows.map(alias=>String(alias?.name||alias||'').trim()).filter(Boolean),
+    aliasDetails:aliasRows.map(alias=>typeof alias==='string'?{name:alias}:alias).filter(alias=>alias&&alias.name),
    type:detail.type||best.row.type||'',
    area:detail.area?.name||best.row.area?.name||''
   };
@@ -344,6 +345,29 @@ async function resolveArtistIdentity(input){
  }catch(_){
   return fallback;
  }
+}
+
+
+function musicBrainzKoreanArtistName(identity,fallback=''){
+ const hasHangul=value=>/[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/u.test(String(value||''));
+ const choices=[];
+ const add=(name,meta={})=>{
+  const value=String(name||'').trim();
+  if(value&&hasHangul(value)&&!choices.some(item=>norm(item.name)===norm(value)))choices.push({name:value,...meta});
+ };
+ add(identity?.canonical,{main:true});
+ (identity?.aliasDetails||[]).forEach(alias=>add(alias.name,{
+  locale:String(alias.locale||'').toLowerCase(),
+  primary:alias.primary===true,
+  type:String(alias.type||'').toLowerCase()
+ }));
+ (identity?.aliases||[]).forEach(name=>add(name));
+ (identity?.names||[]).forEach(name=>add(name));
+ choices.sort((a,b)=>{
+  const score=item=>(item.main?30:0)+(item.locale==='ko'||item.locale.startsWith('ko-')?100:0)+(item.primary?20:0)+(item.type.includes('artist name')?12:0)-(item.type.includes('search hint')?25:0);
+  return score(b)-score(a)||a.name.length-b.name.length;
+ });
+ return choices[0]?.name||String(fallback||'').trim();
 }
 
 function mbidFromAny(value){
@@ -1837,7 +1861,7 @@ function bugsTrackInfoFromRow(row){
 }
 async function bugsLyricsSearch(track,artist){
  delete lyricDiagnostics['Bugs'];
- const queries=[...new Set([String(track+' '+artist).trim(),String(track).trim()])];
+ const queries=hasKoreanText(artist)?[String(track+' '+artist).trim()]:[...new Set([String(track+' '+artist).trim(),String(track).trim()])];
  const candidates=new Map();
  let lastError=null;
  for(let queryIndex=0;queryIndex<queries.length;queryIndex++){
@@ -1948,17 +1972,87 @@ async function bugsLyricsSearch(track,artist){
  }
  return null;
 }
-async function searchLanguageSpecificLyrics(track,artist,language){
+
+function parolesNetSlug(value){
+ return norm(value).replace(/\s+/g,'-').replace(/-+/g,'-').replace(/^-+|-+$/g,'');
+}
+function extractParolesNetLyrics(html){
+ const doc=new DOMParser().parseFromString(String(html||''),'text/html');
+ const node=doc.querySelector('.song-text');
+ if(!node)return'';
+ const lyrics=normalizeCopyText(textFromLyricsNode(node));
+ return lyrics.length>=60&&lyrics.split('\n').filter(Boolean).length>=4?lyrics:'';
+}
+function parolesNetPageMetadata(doc){
+ const heading=String(doc.querySelector('h1')?.textContent||doc.querySelector('meta[property="og:title"]')?.getAttribute('content')||doc.title||'').replace(/\s+/g,' ').trim();
+ const match=heading.match(/paroles\s+de\s+la\s+chanson\s+(.+?)\s+par\s+(.+?)(?:\s*[-|].*)?$/i)||
+  heading.match(/^paroles\s+(.+?)\s+par\s+(.+?)(?:\s*[-|].*)?$/i);
+ if(match)return{title:match[1].trim(),artist:match[2].trim()};
+ return{title:'',artist:''};
+}
+async function parolesNetSearch(track,artist){
+ delete lyricDiagnostics['Paroles.net'];
+ const urls=[],seen=new Set();
+ const addUrl=value=>{
+  try{
+   const url=new URL(String(value||'').replace(/&amp;/g,'&'));
+   if(!/(^|\.)paroles\.net$/i.test(url.hostname))return;
+   const parts=url.pathname.split('/').filter(Boolean);
+   if(parts.length!==2||!/^paroles-/i.test(parts[1]))return;
+   url.hash='';url.search='';
+   const key=url.href.replace(/\/$/,'');
+   if(!seen.has(key)){seen.add(key);urls.push(key)}
+  }catch(_){}
+ };
+ const artistSlug=parolesNetSlug(artist),trackSlug=parolesNetSlug(track);
+ if(artistSlug&&trackSlug)addUrl('https://www.paroles.net/'+artistSlug+'/paroles-'+trackSlug);
+ const query='site:paroles.net "'+track+'" "'+artist+'"';
+ for(const engine of ['https://www.google.com/search?q=','https://www.bing.com/search?q=']){
+  try{
+   const searchUrl=engine+encodeURIComponent(query);
+   const html=await fetchText('https://proxy.cors.dev/'+searchUrl,{headers:{Accept:'text/html,application/xhtml+xml'}},14000);
+   const doc=new DOMParser().parseFromString(html,'text/html');
+   doc.querySelectorAll('a[href]').forEach(anchor=>{
+    let href=String(anchor.getAttribute('href')||'');
+    try{
+     const link=new URL(href,searchUrl);
+     if(/(^|\.)google\./i.test(link.hostname)||/(^|\.)bing\.com$/i.test(link.hostname)){
+      href=link.searchParams.get('q')||link.searchParams.get('url')||'';
+     }
+    }catch(_){}
+    addUrl(href);
+   });
+   for(const match of html.matchAll(/https?:\/\/(?:www\.)?paroles\.net\/[a-z0-9-]+\/paroles-[a-z0-9-]+/gi))addUrl(match[0]);
+  }catch(_){}
+ }
+ let lastError=null;
+ for(const url of urls.slice(0,8)){
+  try{
+   const html=await fetchLyricsSourcePage(url);
+   const doc=new DOMParser().parseFromString(html,'text/html');
+   const meta=parolesNetPageMetadata(doc);
+   if(!meta.title||matchScore(meta.title,meta.artist||artist,track,artist)<125)continue;
+   const lyrics=extractParolesNetLyrics(html);
+   if(!lyrics)continue;
+   return{provider:'Paroles.net',title:meta.title,artist:meta.artist||artist,album:String(doc.querySelector('.album a,.album')?.textContent||'').trim(),url,lyrics,synced:false,language:'French'};
+  }catch(error){lastError=error}
+ }
+ lyricDiag('Paroles.net',urls.length?'Matched page could not be read':'No matching Paroles.net page found',lastError||'No matching page with a .song-text lyrics block was found.');
+ return null;
+}
+
+async function searchLanguageSpecificLyrics(track,artist,language,koreanArtist=artist){
  const providers=language==='hi'
   ?[['HindiTracks',()=>hinditracksLyricsSearch(track,artist)]]
   :language==='ko'
-   ?[['Genie',()=>genieLyricsSearch(track,artist)],['Bugs',()=>bugsLyricsSearch(track,artist)]]
-   :[];
+   ?[['Genie',()=>genieLyricsSearch(track,artist)],['Bugs',()=>bugsLyricsSearch(track,koreanArtist)]]
+   :language==='fr'
+    ?[['Paroles.net',()=>parolesNetSearch(track,artist)]]
+    :[];
  if(!providers.length)return[];
  const tasks=await Promise.allSettled(providers.map(([,search])=>search()));
  return tasks.flatMap((task,index)=>task.status==='fulfilled'?(Array.isArray(task.value)?task.value:task.value?[task.value]:[]):[]);
 }
-
 function additionalLyricProviderRank(provider){
  const key=String(provider||'').toLowerCase().replace(/\s+/g,' ').trim();
  if(key.includes('genius'))return 0;
