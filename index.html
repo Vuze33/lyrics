@@ -331,7 +331,7 @@ async function getReleaseGroupReleases(groupId){
  return{...(detail||{}),releases:[...releaseMap.values()],fetchErrors:errors};
 }
 async function findReleases(track,artist,albumTitle='',artistIdentity=null){
- const errors=[],releaseMap=new Map(),groupMap=new Map(),directAlbumGroups=[],directSeen=new Set(),relatedAlbums=[];
+ const errors=[],releaseMap=new Map(),groupMap=new Map(),directAlbumGroups=[],directSeen=new Set(),relatedAlbums=[],recordingCollaborators=new Map();
  let recordingCount=0,artistId=String(artistIdentity?.id||''),artistBrowsePages=0,browseResultCount=0,browseSample=[],browseResponseKeys=[],groupSearchResults=0,releaseSearchResults=0,artistPageMatches=0,artistLookupGroupCount=0,artistLookupSample=[];
  const addRelease=r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)};
  const addGroup=(g,direct=false)=>{
@@ -355,6 +355,15 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
   if(names.length)return names.some(name=>artistNameMatchScore(name,artist)>=82);
   const phrase=String(entity?.['artist-credit-phrase']||'');
   return !!phrase&&artistNameMatchScore(phrase,artist)>=82;
+ };
+ const collectRecordingCollaborators=credits=>{
+  if(!Array.isArray(credits))return;
+  const names=credits.map(part=>String(part?.artist?.name||part?.name||'').trim()).filter(Boolean);
+  if(!names.some(name=>artistNameMatchScore(name,artist)>=82))return;
+  names.forEach(name=>{
+   if(artistNameMatchScore(name,artist)>=82)return;
+   const key=norm(name);if(key&&!recordingCollaborators.has(key))recordingCollaborators.set(key,name);
+  });
  };
  let artistMatch=artistId?{id:artistId,name:artistIdentity?.canonical||artist}:null;
  if(!artistId){
@@ -500,12 +509,14 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
   ];
   for(const query of recordingQueries){
    try{
-    const data=await mb('recording/?query='+encodeURIComponent(query)+'&limit=30');
+    const data=await mb('recording/?query='+encodeURIComponent(query)+'&limit=30&inc=artist-credits');
     const rows=data?.recordings||[];
     if(rows.length){recordings=rows;break}
    }catch(error){errors.push(error)}
   }
   recordingCount=recordings.length;
+  const exactRecordings=recordings.filter(recording=>norm(recording.title||'')===norm(track));
+  (exactRecordings.length?exactRecordings:recordings).forEach(recording=>collectRecordingCollaborators(recording['artist-credit']));
   for(const recording of recordings.slice(0,8)){
    secondaryProgress('Searching album editions in MusicBrainz…');
    let offset=0;
@@ -564,7 +575,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
  [...directAlbumGroups,...relatedAlbums].forEach(g=>{if(g?.gid&&!unboxingMap.has(g.gid))unboxingMap.set(g.gid,g)});
  const all=[...releaseMap.values()].map(r=>{
   const g=r['release-group']||{},secondaryTypes=g['secondary-types']||[],formats=[...new Set((r.media||[]).map(m=>m.format).filter(Boolean))];
-  return{id:r.id,album:g.title||r.album||r.title,title:r.title,gid:g.id||r.gid||'',primaryType:g['primary-type']||r.primaryType||'',secondaryTypes,year:(r.date||r.year||'').slice(0,4),date:r.date||'',country:r.country||'',label:[...new Set((r['label-info']||[]).map(l=>l.label?.name).filter(Boolean))].join(' / ')||r.label||'',fmts:formats,vinyl:formats.length>0&&formats.every(f=>/vinyl/i.test(f)),comp:/compilation/i.test(secondaryTypes.join())||/various/i.test((r['artist-credit']||[]).map(a=>a.name).join())};
+  return{id:r.id,album:g.title||r.album||r.title,title:r.title,gid:g.id||r.gid||'',primaryType:g['primary-type']||r.primaryType||'',secondaryTypes,year:(r.date||r.year||'').slice(0,4),date:r.date||'',firstReleaseDate:g['first-release-date']||'',country:r.country||'',label:[...new Set((r['label-info']||[]).map(l=>l.label?.name).filter(Boolean))].join(' / ')||r.label||'',fmts:formats,vinyl:formats.length>0&&formats.every(f=>/vinyl/i.test(f)),comp:/compilation/i.test(secondaryTypes.join())||/various/i.test((r['artist-credit']||[]).map(a=>a.name).join())};
  });
  const coverArtReleases=new Map();
  all.forEach(r=>{if(r.id&&!coverArtReleases.has(r.id))coverArtReleases.set(r.id,r)});
@@ -572,7 +583,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
  return{
   recordings:recordingCount,total:all.length,all,vinyl:all.filter(x=>x.vinyl),
   unboxingAlbums:[...unboxingMap.values()],coverArtGroups:[...coverArtGroups.values()],
-  coverArtReleases:[...coverArtReleases.values()],
+  coverArtReleases:[...coverArtReleases.values()],collaborators:[...recordingCollaborators.values()],
   diagnostics:{targetTitle,artistId,artistName:artistMatch?.name||'',artistLookupGroupCount,artistLookupSample,artistBrowsePages,browseResultCount,browseSample,browseResponseKeys,recordingCount,groupSearchResults,releaseSearchResults,artistPageMatches,matchedGroups:[...groupMap.values()].map(g=>({id:g.gid,title:g.album,type:g.primaryType})).slice(0,12),groupCount:coverArtGroups.size,releaseCount:coverArtReleases.size,searchErrors:errors.slice(0,8).map(e=>e.message||String(e))},
   error:!hasData&&errors.length?new Error('MusicBrainz did not return usable album or release data: '+errors.slice(0,2).map(e=>e.message||String(e)).join('; ')):null
  };
@@ -722,7 +733,7 @@ function bestLrclib(rows){return Array.isArray(rows)&&rows.length?rows[0]:null}
 function renderLyrics(rows,track,artist){
  const box=E('div');box.appendChild(H2('Lyrics · LRCLIB'));
  const r=bestLrclib(rows);
- if(!r){box.appendChild(E('div','note','LRCLIB did not return a usable lyric match. Checking other lyric sources…'));return{box,found:false,selected:null}}
+ if(!r)return{box:null,found:false,selected:null};
  const d=E('div','details');
  const title=`${r.trackName||r.name||'Unknown track'} — ${r.artistName||'Unknown artist'}`;d.appendChild(E('strong','',title));
  const meta=E('div','muted',[isUsableAlbumTitle(r.albumName,'',false)?cleanAlbumTitle(r.albumName):'',r.duration?`${Math.round(r.duration)} sec`:'',r.instrumental?'Instrumental':''].filter(Boolean).join(' · '));d.appendChild(meta);
@@ -1458,7 +1469,7 @@ function additionalLyricProviderLabel(provider){
 }
 function renderAdditionalLyrics(results,checks=[]){
  const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim()).map((item,index)=>({item,index})).sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index).map(x=>x.item);
- if(!usable.length&&!checks.length)return null;
+ if(!usable.length)return null;
  const box=E('section');
  box.appendChild(H2('Additional lyric sources'));
  const SHOW_LYRIC_SOURCE_STATUS=false;
@@ -2412,14 +2423,21 @@ function instagramCanonicalPostUrl(value){
  return'';
 }
 function instagramReferenceDate(releases,track,album){
- const rows=Array.isArray(releases)?releases:[];
- const valid=rows.filter(r=>/^\d{4}-\d{2}-\d{2}/.test(String(r.date||'')));
+ const rows=(Array.isArray(releases)?releases:[]).map(r=>({
+  row:r,
+  date:String(r.firstReleaseDate||r.date||'').slice(0,10),
+  title:String(r.title||''),album:String(r.album||'')
+ })).filter(x=>/^\\d{4}-\\d{2}-\\d{2}$/.test(x.date));
+ if(!rows.length)return'';
  const trackKey=norm(track),albumKey=norm(album);
- const exactTrack=valid.filter(r=>norm(r.title||'')===trackKey);
- const exactAlbum=albumKey?valid.filter(r=>norm(r.album||'')===albumKey||norm(r.title||'')===albumKey):[];
- const ordered=[...exactTrack,...exactAlbum,...valid];
- const unique=[...new Map(ordered.map(r=>[String(r.date).slice(0,10),String(r.date).slice(0,10)])).values()];
- return unique[0]||'';
+ const isAlternate=x=>/\\b(?:remix|rework|edit|version|instrumental|karaoke|live|bootleg|demo)\\b/i.test(x.title+' '+x.album);
+ const earliest=list=>[...list].sort((a,b)=>a.date.localeCompare(b.date))[0]?.date||'';
+ const exactOriginal=rows.filter(x=>norm(x.title)===trackKey&&!isAlternate(x));
+ if(exactOriginal.length)return earliest(exactOriginal);
+ const exactAlbum=albumKey?rows.filter(x=>(norm(x.album)===albumKey||norm(x.title)===albumKey)&&!isAlternate(x)):[];
+ if(exactAlbum.length)return earliest(exactAlbum);
+ const nonAlternate=rows.filter(x=>!isAlternate(x));
+ return earliest(nonAlternate.length?nonAlternate:rows);
 }
 function instagramDateFilter(date){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||'')))return'';
@@ -2450,7 +2468,7 @@ function instagramWordRatio(text,value){
  const hay=norm(text);
  return tokens.filter(token=>hay.includes(token)).length/tokens.length;
 }
-function instagramCandidateFromSearch(raw,query,track,artist){
+function instagramCandidateFromSearch(raw,query,track,artist,allowSearchArtistContext=false){
  const source=String(raw||'').replace(/\\u0026/gi,'&').replace(/\\u003d/gi,'=').replace(/\\\//g,'/');
  const decoded=[source];
  let current=source;
@@ -2468,7 +2486,7 @@ function instagramCandidateFromSearch(raw,query,track,artist){
    const artistRatio=instagramWordRatio(snippet,artist);
    const exactTrack=norm(snippet).includes(norm(track));
    const hasTrack=exactTrack||trackRatio>=0.65;
-   const hasArtist=norm(snippet).includes(norm(artist))||artistRatio>=0.5;
+   const hasArtist=norm(snippet).includes(norm(artist))||artistRatio>=0.5||allowSearchArtistContext;
    if(!hasTrack||!hasArtist)continue;
    const score=trackRatio*6+artistRatio*4+(exactTrack?2:0);
    if(!candidates.has(url)||candidates.get(url).score<score)candidates.set(url,{url,shortcode,snippet,score,query});
@@ -2481,27 +2499,37 @@ async function instagramSearchPage(query,engine){
  const target=base+encodeURIComponent(query);
  return fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'14'}},15000);
 }
-async function searchInstagramPosts(track,artist,releaseDate=''){
- const names=artistSearchNames(artist).slice(0,3);
+async function searchInstagramPosts(track,artist,releaseDate='',collaborators=[]){
+ const mainNames=artistSearchNames(artist).slice(0,3);
  const dateFilter=instagramDateFilter(releaseDate);
- const queries=[];
- names.forEach((name,index)=>{
-  const pair='site:instagram.com "'+track.replace(/"/g,'')+'" "'+name.replace(/"/g,'')+'"';
-  if(index===0&&dateFilter)queries.push(pair+' '+dateFilter);
-  queries.push(pair);
- });
- const uniqueQueries=[...new Set(queries)].slice(0,4);
  const found=new Map();
- for(const query of uniqueQueries){
-  const responses=await Promise.allSettled(['google','bing'].map(engine=>instagramSearchPage(query,engine)));
-  responses.forEach(result=>{
-   if(result.status!=='fulfilled')return;
-   instagramCandidateFromSearch(result.value,query,track,artist).forEach(post=>{
-    const existing=found.get(post.url);
-    if(!existing||post.score>existing.score)found.set(post.url,post);
-   });
+ async function runPass(names,allowSearchArtistContext=false){
+  const queries=[];
+  names.forEach((name,index)=>{
+   const pair='site:instagram.com "'+track.replace(/"/g,'')+'" "'+name.replace(/"/g,'')+'"';
+   if(index===0&&dateFilter)queries.push(pair+' '+dateFilter);
+   queries.push(pair);
   });
-  if(found.size>=5)break;
+  for(const query of [...new Set(queries)].slice(0,6)){
+   const responses=await Promise.allSettled(['google','bing'].map(engine=>instagramSearchPage(query,engine)));
+   responses.forEach(result=>{
+    if(result.status!=='fulfilled')return;
+    const searchArtist=names.find(name=>query.includes('"'+name.replace(/"/g,'')+'"'))||artist;
+    instagramCandidateFromSearch(result.value,query,track,searchArtist,allowSearchArtistContext).forEach(post=>{
+     const previous=found.get(post.url);
+     if(!previous||post.score>previous.score)found.set(post.url,post);
+    });
+   });
+   if(found.size>=5)break;
+  }
+ }
+ await runPass(mainNames,false);
+ if(!found.size){
+  const featured=[...new Map((Array.isArray(collaborators)?collaborators:[])
+   .map(name=>String(name||'').trim())
+   .filter(name=>name&&artistNameMatchScore(name,artist)<82)
+   .map(name=>[norm(name),name])).values()].slice(0,4);
+  if(featured.length)await runPass(featured,true);
  }
  return[...found.values()].sort((a,b)=>b.score-a.score).slice(0,5);
 }
@@ -2519,17 +2547,11 @@ function renderInstagramPosts(posts,track,artist,releaseDate=''){
  box.appendChild(E('div','muted',dateLine+' Results are limited to publicly indexed posts.'));
  if(!posts.length){
   box.appendChild(E('div','note','No publicly indexed Instagram post matched this track and artist. Posts that are not indexed by search engines may not appear.'));
-  const links=E('div','acts');
-  links.appendChild(A('https://www.google.com/search?q='+encodeURIComponent('site:instagram.com "'+track+'" "'+artist+'"'),'Search public Instagram posts'));
-  links.appendChild(A('https://www.instagram.com/','Open Instagram'));
-  box.appendChild(links);
   return box;
  }
  posts.forEach(post=>{
   const card=E('div','video-card'),body=E('div','video-main');
   body.appendChild(E('h3','',post.title||track+' — '+artist));
-  if(post.snippet)body.appendChild(E('div','muted','Indexed preview: '+post.snippet));
-  body.appendChild(E('div','muted','Matched search: '+post.query));
   const embed=E('blockquote','instagram-media');
   embed.setAttribute('data-instgrm-permalink',post.url);
   embed.setAttribute('data-instgrm-version','14');
@@ -2555,8 +2577,7 @@ async function run(){
   const lrclibResult=await lrclibSearch(track,artist).catch(error=>({error}));
   const lyricRows=Array.isArray(lrclibResult)?lrclibResult:[];
   const selectedLyric=bestLrclib(lyricRows);
-  const lyrics=renderLyrics(lyricRows,track,artist);out.appendChild(lyrics.box);
-  if(lrclibResult?.error)out.appendChild(E('div','note','LRCLIB could not be reached: '+lrclibResult.error.message));
+  const lyrics=renderLyrics(lyricRows,track,artist);if(lyrics.box)out.appendChild(lyrics.box);
 
   const additionalLyricsSlot=E('section');additionalLyricsSlot.id='additionalLyricsSlot';out.appendChild(additionalLyricsSlot);
   const additionalLyricsPromise=searchAdditionalLyrics(track,artist).catch(()=>({box:null,lyrics:[],results:[],geniusRows:[]}));
@@ -2651,11 +2672,10 @@ async function run(){
   try{caaResult=await caaScan(rels,artGroups)}catch(error){secondaryProgress('Booklet scan lookup could not be completed: '+error.message)}
   const imgs=caaResult.items||[];
   const sorted=[...imgs].sort((a,b)=>(!!marks[b.key]-!!marks[a.key])||(Number(b.booklet)-Number(a.booklet)));
-  const art=E('div');art.appendChild(H2(`Booklet scans · Cover Art Archive (${sorted.length})`));
-  if(!sorted.length){
-   art.appendChild(E('div','note','No results found.'));
+  if(sorted.length){
+   const art=E('div');art.appendChild(H2(`Booklet scans · Cover Art Archive (${sorted.length})`));
+   const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid);bookletSlot.appendChild(art);
   }
-  else{const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid)}bookletSlot.appendChild(art);
 
   if(activeSearch.albums.length){
    secondaryProgress('Booklet scan finished. Searching English and Korean YouTube unboxings…');
@@ -2672,7 +2692,7 @@ async function run(){
   const instagramDate=instagramReferenceDate(editions,track,selectedLyric?.albumName||'');
   secondaryProgress('Searching publicly indexed Instagram posts as the final source…');
   try{
-   const instagramPosts=await searchInstagramPosts(track,artist,instagramDate);
+   const instagramPosts=await searchInstagramPosts(track,artist,instagramDate,mbData.collaborators||[]);
    appendExtra(renderInstagramPosts(instagramPosts,track,artist,instagramDate));
   }catch(error){appendExtra(renderInstagramPosts([],track,artist,instagramDate))}
 
