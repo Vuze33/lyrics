@@ -965,6 +965,54 @@ function extractLyricsFromHtml(html){
   candidates.sort((a,b)=>b.length-a.length);return candidates[0]||'';
  }catch(_){return''}
 }
+
+function extractLetrasComLyrics(html){
+ if(!html||typeof DOMParser==='undefined')return'';
+ try{
+  const doc=new DOMParser().parseFromString(String(html),'text/html');
+  const selectors=[
+   'div.lyric-original',
+   'div.cnt-letra',
+   'div[class*="lyric-original"]',
+   '[data-testid="lyrics"]',
+   'article .lyrics',
+   'article',
+   'main article'
+  ];
+  const candidates=[],seen=new Set();
+  for(const selector of selectors){
+   doc.querySelectorAll(selector).forEach(node=>{
+    if(seen.has(node))return;
+    seen.add(node);
+    const clone=node.cloneNode(true);
+    clone.querySelectorAll('script,style,noscript,button,form,nav,aside,header,footer,iframe,svg,[class*="share"],[class*="toolbar"],[class*="actions"],[class*="related"],[class*="comments"],[class*="player"],[class*="advert"],[class*="banner"],[id*="share"],[id*="comments"]').forEach(x=>x.remove());
+    clone.querySelectorAll('br').forEach(x=>x.replaceWith(document.createTextNode('\n')));
+    clone.querySelectorAll('p,div,li,section').forEach(x=>x.appendChild(document.createTextNode('\n')));
+    const text=providerTextClean(clone.textContent||'');
+    const lineCount=text.split('\n').filter(Boolean).length;
+    if(text.length>=60&&lineCount>=4)candidates.push({text,score:Math.min(lineCount,80)*4+Math.min(text.length,5000)/100});
+   });
+   if(candidates.length&&selector!=='article'&&selector!=='main article')break;
+  }
+  if(candidates.length)return candidates.sort((a,b)=>b.score-a.score)[0].text;
+  const readLyrics=value=>{
+   if(!value)return'';
+   if(Array.isArray(value)){for(const item of value){const found=readLyrics(item);if(found)return found}return''}
+   if(typeof value==='object'){
+    if(typeof value.lyrics==='string'){
+     const text=providerTextClean(value.lyrics);
+     if(text.length>=60&&text.split('\n').filter(Boolean).length>=4)return text;
+    }
+    for(const item of Object.values(value)){const found=readLyrics(item);if(found)return found}
+   }
+   return'';
+  };
+  for(const script of doc.querySelectorAll('script[type="application/ld+json"]')){
+   try{const found=readLyrics(JSON.parse(script.textContent||''));if(found)return found}catch(_){}
+  }
+  return'';
+ }catch(_){return''}
+}
 function extractLyricsFromReaderText(raw,track=''){
  const source=descriptionToText(raw);if(!source)return'';
  const lines=source.split(/\r?\n/).map(x=>x.replace(/^\s*(?:[-*]\s*)?/,'').trim());
@@ -1047,14 +1095,14 @@ async function letrasComIndexedSearch(track,artist){
   try{
    const page=await fetchLyricsSourcePage(url.href);
    const doc=new DOMParser().parseFromString(page,'text/html');
-   const heading=providerTextClean(doc.querySelector('h1')?.textContent||doc.querySelector('title')?.textContent||track);
-   const parts=heading.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
+   const heading=providerTextClean(doc.querySelector('div.cnt-head_title h1')?.textContent||doc.querySelector('h1')?.textContent||doc.querySelector('meta[property="og:title"]')?.content||doc.querySelector('title')?.textContent||track);
+   const parts=heading.split(/\s+[-–—|]\s+(?:Letra|Lyrics?)\s+[-–—|]\s+/i);
    const pageTitle=parts[0]?.trim()||track;
    const pageArtist=parts.length>1?parts.slice(1).join(' - ').trim():artist;
    const titleScore=matchScore(pageTitle,'',track,artist);
    const artistScore=artistNameMatchScore(pageArtist,artist);
    if(titleScore<55||artistScore<70)continue;
-   const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
+   const lyrics=extractLetrasComLyrics(page)||extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
    if(lyrics)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url:url.href,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
   }catch(error){lastError=error}
  }
@@ -1238,23 +1286,25 @@ async function letrasMusSearch(track,artist){
 function lyricsSlug(value){return norm(value).replace(/\s+/g,'-').replace(/^-+|-+$/g,'')}
 async function letrasComSearch(track,artist){
  delete lyricDiagnostics['Letras.com'];
+ let directFailure='';
  for(const searchArtist of artistSearchNames(artist).slice(0,4)){
   const url='https://www.letras.com/'+lyricsSlug(searchArtist)+'/'+lyricsSlug(track)+'/';
   lyricDiag('Letras.com','Fetching lyric page for '+searchArtist);
   try{
    const page=await fetchLyricsSourcePage(url);
    const doc=new DOMParser().parseFromString(page,'text/html');
-   const heading=providerTextClean(doc.querySelector('h1')?.textContent||doc.querySelector('title')?.textContent||track);
-   const parts=heading.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
+   const heading=providerTextClean(doc.querySelector('div.cnt-head_title h1')?.textContent||doc.querySelector('h1')?.textContent||doc.querySelector('meta[property="og:title"]')?.content||doc.querySelector('title')?.textContent||track);
+   const parts=heading.split(/\s+[-–—|]\s+(?:Letra|Lyrics?)\s+[-–—|]\s+/i);
    const pageTitle=parts[0]?.trim()||track;
    const pageArtist=parts.length>1?parts.slice(1).join(' - ').trim():searchArtist;
-   const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
+   const lyrics=extractLetrasComLyrics(page)||extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
    const titleScore=matchScore(pageTitle,'',track,artist);
    const artistScore=artistNameMatchScore(pageArtist,artist);
    if(lyrics&&titleScore>=55&&artistScore>=70)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
-  }catch(error){lyricDiag('Letras.com','Direct artist/title page failed for '+searchArtist,error)}
+   directFailure='Direct URL was readable, but no usable lyric block matched. Page heading: '+(heading||'(empty)').slice(0,90);
+  }catch(error){directFailure=error?.message||String(error)}
  }
- lyricDiag('Letras.com','Trying indexed song-page search');
+ lyricDiag('Letras.com','Trying indexed song-page search',directFailure||'Direct artist/title URLs returned no usable lyrics');
  const indexed=await letrasComIndexedSearch(track,artist).catch(error=>{lyricDiag('Letras.com','Indexed search failed',error);return null});
  if(indexed)return indexed;
  lyricDiagnostics['Letras.com'] ||= {stage:'Direct and indexed search completed',error:'No matching lyric text found'};
