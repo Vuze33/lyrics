@@ -1803,74 +1803,146 @@ function extractBugsLyricsFromPage(html){
  }
  return '';
 }
+function bugsSearchListFromResponse(data){
+ if(Array.isArray(data?.list))return data.list;
+ if(Array.isArray(data?.data?.list))return data.data.list;
+ if(Array.isArray(data?.result?.list))return data.result.list;
+ if(Array.isArray(data))return data;
+ return[];
+}
+function bugsTrackIdFromRow(row){
+ const anchors=[...row.querySelectorAll('a[href]')];
+ for(const anchor of anchors){
+  const href=String(anchor.getAttribute('href')||'');
+  const match=href.match(/\/track\/(\d+)(?:[/?#]|$)/i);
+  if(match)return match[1];
+ }
+ const attr=row.getAttribute('trackid')||row.getAttribute('trackId')||row.getAttribute('data-track-id')||'';
+ if(/^\d+$/.test(String(attr)))return String(attr);
+ const input=row.querySelector('input[type="checkbox"][value],input[name="check"][value]');
+ const value=String(input?.value||'').trim();
+ return/^\d+$/.test(value)?value:'';
+}
+function bugsTrackRowsFromAlbum(doc){
+ const selected=[...doc.querySelectorAll('table.list.trackList tbody tr,table.trackList tbody tr,tr[albumid],tr[albumId]')];
+ return selected.length?selected:[...doc.querySelectorAll('tr')].filter(row=>row.querySelector('a[href*="/track/"]'));
+}
+function bugsTrackInfoFromRow(row){
+ const titleNode=row.querySelector('p.title a[title],p.title a,.title a[title],.title a');
+ const artistNodes=[...row.querySelectorAll('p.artist a[title],p.artist a,.artist a[title],.artist a')]
+  .filter(node=>!node.classList.contains('more'));
+ const title=String(titleNode?.getAttribute('title')||titleNode?.textContent||'').replace(/\s+/g,' ').trim();
+ const artist=[...new Set(artistNodes.map(node=>String(node.getAttribute('title')||node.textContent||'').replace(/\s+/g,' ').trim()).filter(Boolean))].join(', ');
+ return{title,artist,id:bugsTrackIdFromRow(row)};
+}
 async function bugsLyricsSearch(track,artist){
- const queries=[...new Set([String(track+' '+artist).trim(),String(artist+' '+track).trim(),String(track).trim()])];
+ const queries=[...new Set([String(track+' '+artist).trim(),String(track).trim()])];
  const candidates=new Map();
- for(const query of queries){
+ let apiReadable=false,lastError=null;
+ for(let queryIndex=0;queryIndex<queries.length;queryIndex++){
+  const query=queries[queryIndex];
   try{
-   const url='https://music.bugs.co.kr/search/track?'+new URLSearchParams({q:query});
-   const html=await fetchLyricsSourcePage(url);
-   const doc=new DOMParser().parseFromString(html,'text/html');
-   const rows=[...doc.querySelectorAll('tr[trackId][rowType="track"],tr[trackid][rowtype="track"]')];
-   rows.forEach(row=>{
-    const id=String(row.getAttribute('trackId')||row.getAttribute('trackid')||'').trim();
-    if(!/^\d+$/.test(id))return;
-    const titleNode=row.querySelector('.title a[title],a.title[title],.title a');
-    const artistNode=row.querySelector('.artist a[title],a.artist[title],.artist a');
-    const title=String(titleNode?.getAttribute('title')||titleNode?.textContent||'').replace(/\bTITLE\b/g,'').trim();
-    const songArtist=String(artistNode?.getAttribute('title')||artistNode?.textContent||'').replace(/\s+/g,' ').trim();
-    if(!title)return;
+   const url='https://m.bugs.co.kr/api/getSearchList?'+new URLSearchParams({type:'track',query,page:'1',size:'50'});
+   const data=await fetchJsonWithCors(url,15000);
+   const list=bugsSearchListFromResponse(data);
+   apiReadable=true;
+   list.forEach(item=>{
+    const title=String(item?.track_title||item?.title||item?.track?.title||'').replace(/\s+/g,' ').trim();
+    const albumId=String(item?.album?.album_id||item?.album_id||item?.albumId||'').trim();
+    const trackId=String(item?.track_id||item?.trackId||item?.trackid||item?.id||'').trim();
+    const artistNames=Array.isArray(item?.artists)?item.artists.map(row=>String(row?.artist_nm||row?.name||'').trim()).filter(Boolean):[];
+    const songArtist=artistNames.join(', ')||String(item?.artist_nm||item?.artist||'').trim();
+    if(!title||(!albumId&&!/^\d+$/.test(trackId)))return;
     const exactTitle=norm(title)===norm(track);
-    const artistScore=lyricTokenRatio(songArtist,artist);
-    const artistMatch=artistScore>=0.5||artistNameMatchScore(songArtist,artist)>=70;
-    const score=matchScore(title,songArtist,track,artist);
-    if(!artistMatch&&!exactTitle)return;
-    if(!exactTitle&&score<145)return;
-    const previous=candidates.get(id);
-    const candidate={id,title,artist:songArtist,score,exactTitle,artistMatch};
-    if(!previous||Number(candidate.artistMatch)>Number(previous.artistMatch)||candidate.artistMatch===previous.artistMatch&&candidate.score>previous.score)candidates.set(id,candidate);
+    const artistMatch=artistNames.some(name=>artistNameMatchScore(name,artist)>=70)||artistNameMatchScore(songArtist,artist)>=70;
+    const score=matchScore(title,songArtist,track,artist)+(queryIndex===0?8:0);
+    if(!exactTitle&&score<125)return;
+    const key=trackId&&/^\d+$/.test(trackId)?'t:'+trackId:'a:'+albumId+'|'+norm(title);
+    const previous=candidates.get(key);
+    const candidate={id:/^\d+$/.test(trackId)?trackId:'',albumId,title,artist:songArtist,artistNames,score,exactTitle,artistMatch,combinedQuery:queryIndex===0};
+    if(!previous||Number(candidate.artistMatch)>Number(previous.artistMatch)||candidate.score>previous.score)candidates.set(key,candidate);
    });
-  }catch(error){lyricDiag('Bugs','Song search failed',error)}
+  }catch(error){lastError=error}
  }
  const ranked=[...candidates.values()].sort((a,b)=>
   Number(b.artistMatch)-Number(a.artistMatch)||
   Number(b.exactTitle)-Number(a.exactTitle)||
+  Number(b.combinedQuery)-Number(a.combinedQuery)||
   b.score-a.score
- ).slice(0,6);
- let lastError=null;
+ ).slice(0,12);
+ const resolved=[];
  for(const candidate of ranked){
+  if(candidate.id){resolved.push(candidate);continue}
+  try{
+   const albumHtml=await fetchLyricsSourcePage('https://music.bugs.co.kr/album/'+candidate.albumId);
+   const albumDoc=new DOMParser().parseFromString(albumHtml,'text/html');
+   const rows=bugsTrackRowsFromAlbum(albumDoc);
+   const trackMatches=rows.map(row=>bugsTrackInfoFromRow(row)).filter(row=>row.id&&row.title);
+   const match=trackMatches.map(row=>{
+    const exactTitle=norm(row.title)===norm(candidate.title)||norm(row.title)===norm(track);
+    const titleScore=matchScore(row.title,row.artist,track,artist);
+    const apiArtistMatch=candidate.artistNames.some(name=>artistNameMatchScore(row.artist,name)>=82);
+    const userArtistMatch=artistNameMatchScore(row.artist,artist)>=70;
+    return{...row,exactTitle,titleScore,apiArtistMatch,userArtistMatch};
+   }).filter(row=>row.exactTitle||row.titleScore>=130)
+    .sort((a,b)=>Number(b.apiArtistMatch)-Number(a.apiArtistMatch)||Number(b.userArtistMatch)-Number(a.userArtistMatch)||Number(b.exactTitle)-Number(a.exactTitle)||b.titleScore-a.titleScore)[0];
+   if(!match)continue;
+   if(!match.apiArtistMatch&&!match.userArtistMatch&&!candidate.combinedQuery)continue;
+   resolved.push({...candidate,id:match.id,title:match.title,artist:match.artist||candidate.artist,albumHtml});
+  }catch(error){lastError=error}
+ }
+ let legacyCandidates=[];
+ if(!resolved.length&&!apiReadable){
+  for(const query of queries){
+   try{
+    const url='https://music.bugs.co.kr/search/track?'+new URLSearchParams({q:query});
+    const html=await fetchLyricsSourcePage(url);
+    const doc=new DOMParser().parseFromString(html,'text/html');
+    const rows=[...doc.querySelectorAll('tr')].filter(row=>row.querySelector('a[href*="/track/"]'));
+    rows.forEach(row=>{
+     const info=bugsTrackInfoFromRow(row);
+     if(!info.id||!info.title)return;
+     const exactTitle=norm(info.title)===norm(track);
+     const artistMatch=artistNameMatchScore(info.artist,artist)>=70;
+     const score=matchScore(info.title,info.artist,track,artist);
+     if(!exactTitle&&!artistMatch&&score<145)return;
+     legacyCandidates.push({...info,score,exactTitle,artistMatch});
+    });
+   }catch(error){lastError=error}
+  }
+  resolved.push(...legacyCandidates.sort((a,b)=>Number(b.artistMatch)-Number(a.artistMatch)||Number(b.exactTitle)-Number(a.exactTitle)||b.score-a.score).slice(0,6));
+ }
+ if(!apiReadable&& !resolved.length && !lyricDiagnostics['Bugs'])lyricDiag('Bugs','Bugs search API could not be read',lastError||'The Bugs mobile search endpoint returned no readable JSON.');
+ if(apiReadable&&!ranked.length&&!lyricDiagnostics['Bugs'])lyricDiag('Bugs','No matching song','The Bugs mobile search API returned no matching tracks.');
+ let lyricError=lastError;
+ for(const candidate of resolved.slice(0,10)){
   let lyrics='',synced=false;
   try{
    const data=await fetchJsonWithCors('https://music.bugs.co.kr/player/lyrics/N/'+candidate.id,14000);
    lyrics=normalizeCopyText(typeof data?.lyrics==='string'?data.lyrics:typeof data==='string'?data:'');
-  }catch(error){lastError=error}
+  }catch(error){lyricError=error}
   if(lyrics.length<60){
    try{
     const timed=await fetchJsonWithCors('https://music.bugs.co.kr/player/lyrics/T/'+candidate.id,14000);
     const timedText=typeof timed?.lyrics==='string'?timed.lyrics:typeof timed==='string'?timed:'';
     const timedLyrics=parseBugsTimedLyrics(timedText);
     if(timedLyrics.length>=60){lyrics=timedLyrics;synced=true}
-   }catch(error){lastError=error}
+   }catch(error){lyricError=error}
   }
   if(lyrics.length<60){
    try{
-    const pageUrl='https://music.bugs.co.kr/track/'+candidate.id;
-    const page=await fetchLyricsSourcePage(pageUrl);
-    const pageDoc=new DOMParser().parseFromString(page,'text/html');
-    const pageTitle=String(pageDoc.querySelector('article#container header.pgTitle h1')?.textContent||pageDoc.querySelector('h1')?.textContent||'').replace(/\s+/g,' ').trim();
-    if(pageTitle&&norm(pageTitle)!==norm(candidate.title)&&norm(pageTitle)!==norm(track))continue;
-    const lyricsText=extractBugsLyricsFromPage(page);
-    if(lyricsText.length>=60)lyrics=lyricsText;
-   }catch(error){lastError=error}
+    const page=candidate.albumHtml?await fetchLyricsSourcePage('https://music.bugs.co.kr/track/'+candidate.id):await fetchLyricsSourcePage('https://music.bugs.co.kr/track/'+candidate.id);
+    lyrics=extractBugsLyricsFromPage(page);
+   }catch(error){lyricError=error}
   }
   if(lyrics.length>=60){
    delete lyricDiagnostics['Bugs'];
-   return{provider:'Bugs',title:candidate.title,artist:candidate.artist,album:'',url:'https://music.bugs.co.kr/track/'+candidate.id,lyrics,synced,language:'Korean'};
+   return{provider:'Bugs',title:candidate.title,artist:candidate.artist||artist,album:'',url:'https://music.bugs.co.kr/track/'+candidate.id,lyrics,synced,language:'Korean'};
   }
  }
  if(!lyricDiagnostics['Bugs']){
-  if(!ranked.length)lyricDiag('Bugs','No matching song','No matching Bugs track was found');
-  else lyricDiag('Bugs','Matched song lyrics could not be read',lastError||'The Bugs track page did not contain a readable .lyricsContainer xmp block.');
+  if(!resolved.length)lyricDiag('Bugs','No Bugs track ID could be resolved',lastError||'The mobile search results did not lead to a matching album track.');
+  else lyricDiag('Bugs','Matched track lyrics could not be read',lyricError||'The Bugs lyrics API and track-page fallback returned no usable lyrics.');
  }
  return null;
 }
