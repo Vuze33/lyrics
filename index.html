@@ -1469,7 +1469,6 @@ function renderAdditionalLyrics(results,checks=[]){
  }
  usable.forEach(item=>{
   const details=E('details','details');
-  if(item.provider==='Genius')details.open=true;
   const providerLabel=additionalLyricProviderLabel(item.provider);
   details.appendChild(E('summary','',`${providerLabel} · ${item.title} — ${item.artist}${item.synced?' · Synced lyrics':''}`));
   const meta=E('div','muted',[item.album,item.language?`Language: ${item.language}`:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
