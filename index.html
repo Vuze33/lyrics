@@ -713,41 +713,86 @@ function lyricDiag(provider,stage,error){
  const message=error?.message||String(error||'No matching lyrics found.');
  lyricDiagnostics[provider]={stage,error:message.slice(0,180)};
 }
+function letrasMusSlug(value){
+ return norm(value).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+}
+function parseLetrasMusSolrResponse(raw){
+ const source=String(raw||''),start=source.indexOf('{'),end=source.lastIndexOf('}');
+ if(start<0||end<=start)throw new Error('Solr proxy did not return a JSON object');
+ return JSON.parse(source.slice(start,end+1));
+}
+async function letrasMusDirectSlugSearch(track,artist){
+ const url='https://www.letras.mus.br/'+letrasMusSlug(artist)+'/'+letrasMusSlug(track)+'/';
+ lyricDiag('Letras.mus.br','Trying direct artist/title page');
+ const page=await fetchLyricsSourcePage(url);
+ const doc=new DOMParser().parseFromString(page,'text/html');
+ const heading=providerTextClean(doc.querySelector('h1')?.textContent||doc.querySelector('title')?.textContent||'');
+ const parts=heading.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
+ const title=parts[0]?.trim()||track;
+ const pageArtist=parts.length>1?parts.slice(1).join(' - ').replace(/\s+-\s+Letras\.mus\.br.*$/i,'').trim():artist;
+ const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,title)||extractLyricsFromReaderText(page,track);
+ if(!lyrics||lyrics.length<60)throw new Error('Direct artist/title page contained no lyric text');
+ if(matchScore(title,pageArtist,track,artist)<120)throw new Error('Direct page title/artist did not match the requested song');
+ return{provider:'Letras.mus.br',title,artist:pageArtist,url,lyrics,synced:false,language:'pt'};
+}
 async function letrasMusSearch(track,artist){
- const q=String(`${track} ${artist}`).replace(/[+\-!(){}\[\]^"~*?:\\/]/g,' ').replace(/\s+/g,' ').trim();
+ const q=String(track+' '+artist).replace(/[+\-!(){}\[\]^"~*?:\\/]/g,' ').replace(/\s+/g,' ').trim();
  if(!q)return null;
+ const solrUrl='https://solr.sscdn.co/letras/m1/?'+new URLSearchParams({q,wt:'json'});
+ let data=null,lastError=null;
  lyricDiag('Letras.mus.br','Solr search started');
- const data=await jsonpRequest('https://solr.sscdn.co/letras/m1/?'+new URLSearchParams({q,wt:'json'}),11000,'json.wrf');
- lyricDiag('Letras.mus.br','Solr response received');
- const docs=(data?.response?.docs||[]).filter(x=>String(x.t)==='2'&&x.dns&&x.url);
- const ranked=docs.map(x=>({...x,_score:matchScore(x.txt,x.art,track,artist)})).sort((a,b)=>b._score-a._score).slice(0,3);
- for(const doc of ranked){
-  if(doc._score<125)continue;
-  lyricDiag('Letras.mus.br','Fetching lyric page');
-  const url=letrasMusSlugResult(doc);if(!url)continue;
-  try{
-   const page=await fetchLyricsSourcePage(url);
-   const omqMatch=page.match(/_omq\.push\(\s*\[\s*['"]ui\/lyric['"]\s*,\s*({[\s\S]*?})\s*,/i);
-   if(omqMatch?.[1]){
-    try{
-     const omq=JSON.parse(omqMatch[1]);
-     if(omq?.ID&&omq?.YoutubeID){
-      const apiUrl=`https://www.letras.mus.br/api/v2/subtitle/${encodeURIComponent(omq.ID)}/${encodeURIComponent(omq.YoutubeID)}/`;
-      try{
-       const api=await fetchJSON(apiUrl,{headers:{Accept:'application/json',Referer:url,'X-Requested-With':'XMLHttpRequest'}},10000);
-       const synced=parseLetrasSubtitle(api?.Original?.Subtitle);
-       if(synced)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics:synced,synced:true,language:'pt'};
-      }catch(_){}
-     }
-    }catch(_){}
+ try{data=await jsonpRequest(solrUrl,9000,'json.wrf')}
+ catch(jsonpError){
+  lastError=jsonpError;
+  lyricDiag('Letras.mus.br','JSONP failed; retrying JSON endpoint',jsonpError);
+  try{data=await fetchJSON(solrUrl,{},6500)}
+  catch(jsonError){
+   lastError=jsonError;
+   lyricDiag('Letras.mus.br','Direct JSON request failed; trying reader proxy',jsonError);
+   try{
+    const raw=await fetchText('https://r.jina.ai/'+solrUrl,{headers:{Accept:'application/json','X-Timeout':'12'}},13000);
+    data=parseLetrasMusSolrResponse(raw);
+   }catch(proxyError){
+    lastError=proxyError;
+    lyricDiag('Letras.mus.br','Solr JSONP, JSON, and proxy requests failed',proxyError);
    }
-   let lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,track);
-   if(lyrics)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics,synced:false,language:'pt'};
-  }catch(error){lyricDiag('Letras.mus.br','Lyric page or parser failed',error)}
+  }
  }
- if(!lyricDiagnostics['Letras.mus.br'])lyricDiag('Letras.mus.br','No matching search result','No matching song in Solr results');
+ if(data){
+  lyricDiag('Letras.mus.br','Solr response received');
+  const docs=(data?.response?.docs||[]).filter(x=>String(x.t)==='2'&&x.dns&&x.url);
+  const ranked=docs.map(x=>({...x,_score:matchScore(x.txt,x.art,track,artist)})).sort((a,b)=>b._score-a._score).slice(0,5);
+  for(const doc of ranked){
+   if(doc._score<120)continue;
+   lyricDiag('Letras.mus.br','Fetching lyric page');
+   const url=letrasMusSlugResult(doc);if(!url)continue;
+   try{
+    const page=await fetchLyricsSourcePage(url);
+    const omqMatch=page.match(/_omq\.push\(\s*\[\s*['"]ui\/lyric['"]\s*,\s*({[\s\S]*?})\s*,/i);
+    if(omqMatch?.[1]){
+     try{
+      const omq=JSON.parse(omqMatch[1]);
+      if(omq?.ID&&omq?.YoutubeID){
+       const apiUrl='https://www.letras.mus.br/api/v2/subtitle/'+encodeURIComponent(omq.ID)+'/'+encodeURIComponent(omq.YoutubeID)+'/';
+       try{
+        const api=await fetchJSON(apiUrl,{headers:{Accept:'application/json',Referer:url,'X-Requested-With':'XMLHttpRequest'}},10000);
+        const synced=parseLetrasSubtitle(api?.Original?.Subtitle);
+        if(synced)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics:synced,synced:true,language:'pt'};
+       }catch(_){}
+      }
+     }catch(_){}
+    }
+    const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,doc.txt)||extractLyricsFromReaderText(page,track);
+    if(lyrics)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics,synced:false,language:'pt'};
+   }catch(error){lyricDiag('Letras.mus.br','Lyric page or parser failed',error)}
+  }
+  if(!ranked.length)lyricDiag('Letras.mus.br','Solr returned no song candidates','No matching song documents were returned');
+ }
+ try{return await letrasMusDirectSlugSearch(track,artist)}
+ catch(error){lyricDiag('Letras.mus.br','Direct artist/title fallback failed',error||lastError)}
  return null;
 }
+
 function lyricsSlug(value){return norm(value).replace(/\s+/g,'-').replace(/^-+|-+$/g,'')}
 async function letrasComSearch(track,artist){
  const url=`https://www.letras.com/${lyricsSlug(artist)}/${lyricsSlug(track)}/`;
@@ -798,58 +843,110 @@ async function fetchMusicaComPage(url){
  }
  throw new Error('Musica.com page was not readable.');
 }
-async function musicaComSearch(track,artist){
- const query=String(`${track} ${artist}`).trim();
- if(!query)return null;
- const searchUrl='https://www.musica.com/letras.asp?q='+encodeURIComponent(query);
- lyricDiag('Musica.com','Searching Musica.com');
- try{
-  const searchHtml=await fetchMusicaComSearchPage(searchUrl);
-  if(!searchHtml||searchHtml.length<100)return null;
-  const doc=new DOMParser().parseFromString(searchHtml,'text/html');
-  const candidates=[];
-  doc.querySelectorAll('a[href*="letras.asp?letra="]').forEach(link=>{
-   const href=link.getAttribute('href')||'';
-   if(!/letras\.asp\?letra=\d+/i.test(href))return;
-   const anchorText=providerTextClean(link.textContent||'');
-   const contextNode=link.closest('tr,li,article,.result,.resultado')||link.parentElement?.parentElement||link.parentElement||link;
-   const context=providerTextClean(contextNode.textContent||anchorText);
+function musicaComCandidateList(raw,baseUrl,track,artist){
+ const found=[],seen=new Set();
+ const add=(href,label,context)=>{
+  try{
+   const cleanedHref=String(href||'').replace(/&amp;/gi,'&').replace(/\\u0026/gi,'&').replace(/\\\//g,'/');
+   const url=new URL(cleanedHref,baseUrl);
+   if(!/(^|\.)musica\.com$/i.test(url.hostname))return;
+   const songId=url.searchParams.get('letra')||(url.href.match(/[?&]letra=(\d+)/i)||[])[1];
+   if(!songId)return;
+   url.searchParams.set('letra',songId);
+   const anchorText=providerTextClean(descriptionToText(label||''));
+   const contextText=providerTextClean(descriptionToText(context||anchorText));
    const splitResult=value=>value.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
-   const anchorParts=splitResult(anchorText);
-   const contextParts=splitResult(context);
+   const anchorParts=splitResult(anchorText),contextParts=splitResult(contextText);
    let title=(anchorParts.length>1?anchorParts[0]:anchorText).replace(/^\s*(?:LETRA|LYRICS?)\s*[:'“”"]*\s*/i,'').replace(/['’”"]\s*$/,'').trim();
    let resultArtist=anchorParts.length>1?anchorParts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():'';
    if(!resultArtist&&contextParts.length>1){
     const contextTitle=contextParts[0].trim();
-    if(norm(contextTitle).includes(norm(title))||norm(title).includes(norm(contextTitle)))title=contextTitle;
+    if(!title||norm(contextTitle).includes(norm(title))||norm(title).includes(norm(contextTitle)))title=contextTitle;
     resultArtist=contextParts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim();
    }
-   const score=matchScore(title,resultArtist,track,artist);
-   const titleOnlyScore=matchScore(title,'',track,artist);
-   if(score>=125||titleOnlyScore>=95)candidates.push({url:new URL(href,searchUrl).toString(),title,artist:resultArtist,context,score:Math.max(score,titleOnlyScore)});
+   if(!title)title=track;
+   const score=matchScore(title,resultArtist,track,artist),titleOnlyScore=matchScore(title,'',track,artist);
+   if(score<120&&(!resultArtist||titleOnlyScore<95))return;
+   const key=url.toString();
+   if(seen.has(key))return;
+   seen.add(key);
+   found.push({url:key,title,artist:resultArtist,context:contextText,score:Math.max(score,titleOnlyScore)});
+  }catch(_){}
+ };
+ const source=String(raw||'').replace(/&amp;/gi,'&');
+ try{
+  const doc=new DOMParser().parseFromString(source,'text/html');
+  doc.querySelectorAll('a[href]').forEach(link=>{
+   const href=link.getAttribute('href')||'';
+   if(/letra=\d+/i.test(href)&&/letras\.asp/i.test(href)){
+    const contextNode=link.closest('tr,li,article,.result,.resultado,.resultado-busqueda')||link.parentElement?.parentElement||link.parentElement||link;
+    add(href,link.textContent||'',contextNode.textContent||'');
+   }
   });
-  const ranked=[...new Map(candidates.sort((a,b)=>b.score-a.score).map(x=>[x.url,x])).values()].slice(0,8);
-  if(!ranked.length)lyricDiag('Musica.com','Search page loaded, but no matching result links','No candidate links matched the requested title/artist');
-  for(const item of ranked){
-   lyricDiag('Musica.com','Fetching candidate lyric page');
-   try{
-    const page=await fetchMusicaComPage(item.url);
-    const pageDoc=new DOMParser().parseFromString(page,'text/html');
-    const pageHeading=providerTextClean(pageDoc.querySelector('h1')?.textContent||pageDoc.querySelector('title')?.textContent||'');
-    const pageParts=pageHeading.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
-    const pageArtist=pageParts.length>1?pageParts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():'';
-    const verifiedArtist=pageArtist||item.artist;
-    const verifiedScore=matchScore(item.title,verifiedArtist,track,artist);
-    if(verifiedArtist&&verifiedScore<125)continue;
-    if(!verifiedArtist&&matchScore(item.title,'',track,artist)<95)continue;
-    const lyrics=extractMusicaComLyrics(page)||extractLyricsFromReaderText(page,item.title);
-    if(lyrics&&lyrics.length>=60)return{provider:'Musica.com',title:item.title,artist:verifiedArtist||artist,url:item.url,lyrics,synced:false,language:'es'};
-   }catch(error){lyricDiag('Musica.com','Candidate page or lyric parser failed',error)}
-  }
- }catch(error){lyricDiag('Musica.com','Search failed',error)}
- lyricDiagnostics['Musica.com'] ||= {stage:'No lyric text extracted',error:'No candidate returned usable lyrics'};
+ }catch(_){}
+ const anchorRe=/<a\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi;
+ let match;
+ while((match=anchorRe.exec(source)))add(match[1]||match[2]||match[3],match[4]||'');
+ const markdownRe=/\[([^\]]{1,300})\]\((https?:\/\/(?:www\.)?musica\.com\/letras\.asp\?[^\s)]+)\)/gi;
+ while((match=markdownRe.exec(source)))add(match[2],match[1],'');
+ const urlRe=/https?:\/\/(?:www\.)?musica\.com\/letras\.asp\?[^\s"'<>)]*\bletra=\d+[^\s"'<>)]*/gi;
+ while((match=urlRe.exec(source)))add(match[0],'','');
+ return found.sort((a,b)=>b.score-a.score).slice(0,10);
+}
+async function musicaComIndexedCandidates(track,artist){
+ const query='site:musica.com/letras.asp?letra= "'+track+'" "'+artist+'"';
+ const engines=['https://www.google.com/search?q=','https://www.bing.com/search?q='];
+ let lastError=null;
+ for(const engine of engines){
+  const target=engine+encodeURIComponent(query);
+  try{
+   const body=await fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},16000);
+   const candidates=musicaComCandidateList(body,target,track,artist);
+   if(candidates.length)return candidates;
+  }catch(error){lastError=error}
+ }
+ if(lastError)throw lastError;
+ return[];
+}
+async function musicaComSearch(track,artist){
+ const query=String(track+' '+artist).trim();
+ if(!query)return null;
+ const searchUrl='https://www.musica.com/letras.asp?q='+encodeURIComponent(query);
+ let ranked=[];
+ lyricDiag('Musica.com','Searching Musica.com');
+ try{
+  const searchHtml=await fetchMusicaComSearchPage(searchUrl);
+  if(searchHtml&&searchHtml.length>100)ranked=musicaComCandidateList(searchHtml,searchUrl,track,artist);
+ }catch(error){lyricDiag('Musica.com','Site search failed; trying indexed search',error)}
+ if(!ranked.length){
+  lyricDiag('Musica.com','Site search had no matching links; trying indexed search');
+  try{ranked=await musicaComIndexedCandidates(track,artist)}
+  catch(error){lyricDiag('Musica.com','Indexed search failed',error)}
+ }
+ if(!ranked.length){
+  lyricDiag('Musica.com','No matching result links','Neither site search nor indexed search returned a matching song URL');
+  return null;
+ }
+ for(const item of ranked.slice(0,8)){
+  lyricDiag('Musica.com','Fetching candidate lyric page');
+  try{
+   const page=await fetchMusicaComPage(item.url);
+   const pageDoc=new DOMParser().parseFromString(page,'text/html');
+   const pageHeading=providerTextClean(pageDoc.querySelector('h1')?.textContent||pageDoc.querySelector('title')?.textContent||'');
+   const pageParts=pageHeading.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
+   const pageTitle=pageParts[0]?.trim()||item.title;
+   const pageArtist=pageParts.length>1?pageParts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():'';
+   const verifiedArtist=pageArtist||item.artist,verifiedTitle=pageTitle||item.title;
+   const verifiedScore=matchScore(verifiedTitle,verifiedArtist||'',track,artist);
+   if(verifiedScore<120&&matchScore(item.title,item.artist,track,artist)<120)continue;
+   const lyrics=extractMusicaComLyrics(page)||extractLyricsFromReaderText(page,verifiedTitle)||extractLyricsFromReaderText(page,item.title);
+   if(lyrics&&lyrics.length>=60)return{provider:'Musica.com',title:verifiedTitle,artist:verifiedArtist||artist,url:item.url,lyrics,synced:false,language:'es'};
+  }catch(error){lyricDiag('Musica.com','Candidate page or lyric parser failed',error)}
+ }
+ lyricDiag('Musica.com','Candidate pages loaded, but no lyric text matched','No usable lyric container or lyric text was extracted from matching pages');
  return null;
 }
+
 async function lyricsOvhSearch(track,artist){
  let match=null;
  lyricDiag('lyrics.ovh','Requesting song suggestions');
