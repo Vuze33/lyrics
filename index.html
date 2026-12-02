@@ -719,9 +719,9 @@ function renderLyrics(rows,track,artist){
  const title=`${r.trackName||r.name||'Unknown track'} — ${r.artistName||'Unknown artist'}`;d.appendChild(E('strong','',title));
  const meta=E('div','muted',[isUsableAlbumTitle(r.albumName,'',false)?cleanAlbumTitle(r.albumName):'',r.duration?`${Math.round(r.duration)} sec`:'',r.instrumental?'Instrumental':''].filter(Boolean).join(' · '));d.appendChild(meta);
  const tags=E('div');if(r.syncedLyrics)tags.appendChild(pill('Synced lyrics','good'));if(r.plainLyrics)tags.appendChild(pill('Plain lyrics'));if(r.hasWordSync)tags.appendChild(pill('Word Synced','good'));d.appendChild(tags);
- const current=E('pre');current.textContent=r.syncedLyrics||r.plainLyrics||'';d.appendChild(current);
+ const current=E('pre');current.textContent=normalizeCopyText(r.syncedLyrics||r.plainLyrics||'');d.appendChild(current);
  const acts=E('div','acts');
- if(r.syncedLyrics&&r.plainLyrics){const b=E('button','','Show plain lyrics');b.onclick=()=>{current.textContent=r.plainLyrics;b.textContent='Showing plain lyrics';sync.textContent='Show synced lyrics'};const sync=E('button','','Show synced lyrics');sync.onclick=()=>{current.textContent=r.syncedLyrics;sync.textContent='Showing synced lyrics';b.textContent='Show plain lyrics'};acts.append(b,sync)}
+ if(r.syncedLyrics&&r.plainLyrics){const b=E('button','','Show plain lyrics');b.onclick=()=>{current.textContent=normalizeCopyText(r.plainLyrics);b.textContent='Showing plain lyrics';sync.textContent='Show synced lyrics'};const sync=E('button','','Show synced lyrics');sync.onclick=()=>{current.textContent=normalizeCopyText(r.syncedLyrics);sync.textContent='Showing synced lyrics';b.textContent='Show plain lyrics'};acts.append(b,sync)}
  const cp=E('button','','Copy lyrics');if(r.plainLyrics){cp.onclick=()=>copyText(normalizeCopyText(r.plainLyrics),cp)}else{cp.disabled=true;cp.title='This LRCLIB record has no plainLyrics field';cp.textContent='Plain lyrics unavailable'}acts.appendChild(cp);
  acts.appendChild(A('https://lrclib.net/tracks/'+encodeURIComponent(String(r.id)),'LRCLIB record'));d.appendChild(acts);box.appendChild(d);
  if(r.syncedLyrics){const all='https://lrclib.net/search/'+encodeURIComponent(`${track||r.trackName||''} ${artist||r.artistName||''}`.trim());const row=E('div','subrow');row.appendChild(A(all,'All LRCLIB releases'));box.appendChild(row)}
@@ -1299,7 +1299,6 @@ async function geniusMetadataSearch(track,artist){
 }
 
 function cleanGeniusLyricsText(raw,track=''){
- const section=/^(?:verse|verso|estrofa|stanza|pre[\s-]*chorus|pre[\s-]*coro|post[\s-]*chorus|post[\s-]*coro|chorus|coro|bridge|puente|outro|intro|refrain|estribillo|hook|instrumental|interlude|breakdown|guitar\s+solo|solo|spoken(?:\s+word)?|rap|build|drop|tag|ending|coda|reprise|ad[ -]?lib|repeated?\s+chorus|repeticion(?:es)?\s+del?\s+coro)\b/i;
  const title=/^(?:letra(?:s)?|lyrics?|paroles?|lirik|şarkı\s+sözleri|song\s+text)\s*(?:(?:de|del|for|of)\b|[:：—-])/i;
  const trackKey=norm(track);
  const lines=String(raw||'').replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').split('\n');
@@ -1310,14 +1309,12 @@ function cleanGeniusLyricsText(raw,track=''){
   const lineKey=norm(line).replace(/\s+lyrics?$/,'');
   if(trackKey&&lineKey===trackKey)continue;
   if(/^(?:lyrics?|letra|paroles?|song lyrics)\s*$/i.test(line))continue;
+  if(isLyricSectionHeading(line))continue;
   const bracket=line.match(/^\[\s*([^\]]{1,180})\s*\]$/);
-  if(bracket){
-   const label=bracket[1].trim();
-   if(section.test(label)||title.test(label))continue;
-  }
+  if(bracket&&title.test(bracket[1].trim()))continue;
   cleaned.push(line);
  }
- return cleaned.join('\n').trim();
+ return normalizeCopyText(cleaned.join('\n'));
 }
 function extractGeniusLyrics(raw,track='',fromSelectedContainer=false){
  if(!raw)return'';
@@ -1456,7 +1453,7 @@ function renderAdditionalLyrics(results,checks=[]){
   if(item.provider==='Genius')details.open=true;
   details.appendChild(E('summary','',`${item.provider} · ${item.title} — ${item.artist}${item.synced?' · Synced lyrics':''}`));
   const meta=E('div','muted',[item.album,item.language?`Language: ${item.language}`:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
-  const pre=E('pre','',item.lyrics);details.appendChild(pre);
+  const pre=E('pre','',normalizeCopyText(item.lyrics));details.appendChild(pre);
   const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(normalizeCopyText(item.lyrics),cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
  });
  return box;
@@ -1558,11 +1555,23 @@ function cleanYoutubeDescription(raw){
 }
 function normalizeCopyText(value){
  const musical=/[\u2669-\u266f\u{1D100}-\u{1D1FF}\u{1F3A4}-\u{1F3B8}\u{1F3BC}-\u{1F3BF}\uFE0F]/gu;
- return String(value||'').replace(musical,'').replace(/[\u200d\u200b\ufeff]/g,'').split(/\r?\n/).map(line=>line.replace(/[ \t]{2,}/g,' ').trim()).filter(Boolean).join('\n');
+ return String(value||'').replace(musical,'').replace(/[\u200d\u200b\ufeff]/g,'')
+  .split(/\r?\n/)
+  .map(line=>line.replace(/[ \t]{2,}/g,' ').trim())
+  .filter(Boolean)
+  .filter(line=>!isLyricSectionHeading(line))
+  .join('\n');
+}
+function isLyricSectionHeading(line){
+ const match=String(line||'').trim().match(/^[\[({【「『]\s*(.*?)\s*[\])}】」』]$/u);
+ if(!match)return false;
+ const label=norm(match[1]);
+ if(!label)return false;
+ const starts=/^(?:verse|pre chorus|post chorus|chorus|bridge|outro|intro|refrain|hook|instrumental|interlude|breakdown|guitar solo|solo|spoken word|rap|build|drop|tag|ending|coda|reprise|ad lib|repeat(?:ed)? chorus|verso|versos|estrofa|estrofas|pre coro|post coro|coro|coros|puente|estribillo|estribillos|introduccion|interludio|salida|estrofe|pre refrao|pos refrao|refrao|ponte|strofa|strofe|pre ritornello|post ritornello|ritornello|couplet|pre refrain|post refrain|refrain|pont|strophe|vorrefrain|nachrefrain|bruecke|brucke|brücke|kita|nakarat|on nakarat|once nakarat|kopru|giris|cikis|enstrumantal|bait|reff|bagian|kup​let|kuplet|pripev|bridzh|vstuplenie|proigrysh|koncovka|المقطع|الكورس|الجسر|المقدمة|الخاتمة|اللازمة|主歌|副歌|前奏|间奏|間奏|桥段|橋段|尾奏|前副歌|尾声|aメロ|bメロ|cメロ|サビ|大サビ|落ちサビ|イントロ|アウトロ|ブリッジ|ラップ|間奏|절|후렴|프리코러스|브릿지|간주|인트로|아웃트로|랩|도입부|마무리)(?:\s|$)/u;
+ return starts.test(label);
 }
 function stripLyricSectionHeadings(value){
- const heading=/^\s*\[\s*(?:verse|pre[- ]?chorus|post[- ]?chorus|chorus|bridge|outro|intro|refrain|hook|instrumental|interlude|breakdown|guitar\s+solo|solo|spoken(?:\s+word)?|rap|build|drop|tag|ending|coda|reprise|ad[ -]?lib|repeated?\s+chorus)\b[^\]]*\]\s*$/i;
- return normalizeCopyText(value).split('\n').filter(line=>!heading.test(line)).join('\n').trim();
+ return normalizeCopyText(value);
 }
 function inferYoutubeLyricsLocale(value,track='',artist=''){
  const sample=String(value||'');
@@ -1782,7 +1791,7 @@ async function renderYoutubeLyrics(track,artist){
    const acts=E('div','acts');acts.appendChild(A('https://www.youtube.com/watch?v='+v.id,'Open YouTube video'));
    if(v._lyrics){const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(sentenceCaseYoutubeLyrics(v._lyrics,track,artist),cp);acts.appendChild(cp)}
    body.appendChild(acts);
-   if(v._lyrics){const sourceLabel=v._lyricsSource==='Pinned comment'?`Lyrics from pinned comment${v._commentAuthor?' · '+v._commentAuthor:''}`:v._lyricsSource==='Most liked comment'?`Lyrics from most-liked comment${v._commentAuthor?' · '+v._commentAuthor:''}`:'Lyrics from video description';const label=E('div','muted',sourceLabel);const pre=E('pre','description-lyrics');pre.textContent=v._lyrics;body.append(label,pre)}
+   if(v._lyrics){const sourceLabel=v._lyricsSource==='Pinned comment'?`Lyrics from pinned comment${v._commentAuthor?' · '+v._commentAuthor:''}`:v._lyricsSource==='Most liked comment'?`Lyrics from most-liked comment${v._commentAuthor?' · '+v._commentAuthor:''}`:'Lyrics from video description';const label=E('div','muted',sourceLabel);const pre=E('pre','description-lyrics');pre.textContent=normalizeCopyText(v._lyrics);body.append(label,pre)}
    const fullDescription=descriptionToText(v.description);
    if(fullDescription){const details=E('details','details');details.appendChild(E('summary','','Full video description'));const pre=E('pre','description-clean');pre.textContent=fullDescription;details.appendChild(pre);body.appendChild(details)}
    const comments=v._comments||{};const pinned=comments.pinned,mostLiked=comments.mostLiked;
