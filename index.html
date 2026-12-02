@@ -1443,7 +1443,7 @@ async function geniusLyricsSearch(track,artist){
  return results;
 }
 function renderAdditionalLyrics(results,checks=[]){
- const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim());
+ const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim()).sort((a,b)=>(ADDITIONAL_LYRIC_PROVIDER_ORDER[a.provider]??99)-(ADDITIONAL_LYRIC_PROVIDER_ORDER[b.provider]??99));
  if(!usable.length&&!checks.length)return null;
  const box=E('section');
  box.appendChild(H2('Additional lyric sources'));
@@ -1456,20 +1456,23 @@ function renderAdditionalLyrics(results,checks=[]){
  usable.forEach(item=>{
   const details=E('details','details');
   if(item.provider==='Genius')details.open=true;
-  details.appendChild(E('summary','',`${item.provider} · ${item.title} — ${item.artist}${item.synced?' · Synced lyrics':''}`));
+  const providerLabel=ADDITIONAL_LYRIC_PROVIDER_LABEL[item.provider]||item.provider;
+  details.appendChild(E('summary','',`${providerLabel} · ${item.title} — ${item.artist}${item.synced?' · Synced lyrics':''}`));
   const meta=E('div','muted',[item.album,item.language?`Language: ${item.language}`:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
   const pre=E('pre','',normalizeCopyText(item.lyrics));details.appendChild(pre);
   const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(normalizeCopyText(item.lyrics),cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
  });
  return box;
 }
+const ADDITIONAL_LYRIC_PROVIDER_ORDER={'Genius':0,'Letras.com':1,'Musica.com':2,'Letras.mus.br':3};
+const ADDITIONAL_LYRIC_PROVIDER_LABEL={'Letras.com':'Letras','Letras.mus.br':'LetrasBR'};
 async function searchAdditionalLyrics(track,artist){
  Object.keys(lyricDiagnostics).forEach(key=>delete lyricDiagnostics[key]);
  const providers=[
   ['Genius',()=>geniusLyricsSearch(track,artist)],
-  ['Letras.mus.br',()=>letrasMusSearch(track,artist)],
   ['Letras.com',()=>letrasComSearch(track,artist)],
-  ['Musica.com',()=>musicaComSearch(track,artist)]
+  ['Musica.com',()=>musicaComSearch(track,artist)],
+  ['Letras.mus.br',()=>letrasMusSearch(track,artist)]
  ];
  const tasks=await Promise.allSettled(providers.map(([,search])=>search()));
  const value=i=>tasks[i].status==='fulfilled'?tasks[i].value:null;
