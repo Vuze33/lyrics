@@ -345,7 +345,8 @@ async function resolveArtistIdentity(input){
    aliases:aliasRows.map(alias=>String(alias?.name||alias||'').trim()).filter(Boolean),
     aliasDetails:aliasRows.map(alias=>typeof alias==='string'?{name:alias}:alias).filter(alias=>alias&&alias.name),
    type:detail.type||best.row.type||'',
-   area:detail.area?.name||best.row.area?.name||''
+   area:detail.area?.name||best.row.area?.name||'',
+   countryCode:String(detail.area?.['iso-3166-1-codes']?.[0]||best.row.area?.['iso-3166-1-codes']?.[0]||'').toUpperCase()
   };
   artistIdentityCache.set(key,identity);
   return identity;
@@ -355,6 +356,11 @@ async function resolveArtistIdentity(input){
 }
 
 
+function isKoreanBasedArtist(identity){
+ const area=norm(identity?.area||'');
+ const code=String(identity?.countryCode||'').trim().toUpperCase();
+ return code==='KR'||/^(?:south korea|republic of korea|korea|대한민국|한국)$/.test(area);
+}
 function musicBrainzKoreanArtistName(identity,fallback=''){
  const hasHangul=value=>/[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/u.test(String(value||''));
  const choices=[];
@@ -1045,7 +1051,9 @@ async function letrasComIndexedSearch(track,artist){
    const parts=heading.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
    const pageTitle=parts[0]?.trim()||track;
    const pageArtist=parts.length>1?parts.slice(1).join(' - ').trim():artist;
-   if(matchScore(pageTitle,pageArtist,track,artist)<145)continue;
+   const titleScore=matchScore(pageTitle,'',track,artist);
+   const artistScore=artistNameMatchScore(pageArtist,artist);
+   if(titleScore<55||artistScore<70)continue;
    const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
    if(lyrics)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url:url.href,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
   }catch(error){lastError=error}
@@ -1241,7 +1249,9 @@ async function letrasComSearch(track,artist){
    const pageTitle=parts[0]?.trim()||track;
    const pageArtist=parts.length>1?parts.slice(1).join(' - ').trim():searchArtist;
    const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
-   if(lyrics&&matchScore(pageTitle,pageArtist,track,artist)>=170)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
+   const titleScore=matchScore(pageTitle,'',track,artist);
+   const artistScore=artistNameMatchScore(pageArtist,artist);
+   if(lyrics&&titleScore>=55&&artistScore>=70)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
   }catch(error){lyricDiag('Letras.com','Direct artist/title page failed for '+searchArtist,error)}
  }
  lyricDiag('Letras.com','Trying indexed song-page search');
@@ -2303,17 +2313,25 @@ function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sour
  if(!usable.length&&!checks.length)return null;
  const box=E('section');
  box.appendChild(H2(heading));
+ if(checks.length){
+  const audit=E('details','details');
+  audit.appendChild(E('summary','','Provider checks · '+checks.length+' sources'));
+  checks.forEach(check=>{
+   const line=E('div','muted');
+   line.textContent=check.provider+' · '+(check.found?'Lyrics retrieved':check.note||'Search completed; no match');
+   audit.appendChild(line);
+  });
+  box.appendChild(audit);
+ }
  if(!usable.length){
-  const statusLine=E('div','muted');
-  statusLine.textContent='No matching lyric text was returned. '+checks.map(x=>x.provider+' · '+(x.note|| (x.found?'match found':'no match'))).join('  |  ');
-  box.appendChild(statusLine);
+  box.appendChild(E('div','muted','No matching lyric text was returned.'));
   return box;
  }
  usable.forEach(item=>{
   const details=E('details','details');
   const providerLabel=additionalLyricProviderLabel(item.provider);
-  details.appendChild(E('summary','',`${providerLabel} · ${item.title} — ${item.artist}${item.synced?' · Synced lyrics':''}`));
-  const meta=E('div','muted',[item.album,item.language?`Language: ${item.language}`:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
+  details.appendChild(E('summary','',providerLabel+' · '+item.title+' — '+item.artist+(item.synced?' · Synced lyrics':'')));
+  const meta=E('div','muted',[item.album,item.language?'Language: '+item.language:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
   const pre=E('pre','',normalizeCopyText(item.lyrics));details.appendChild(pre);
   const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(normalizeCopyText(item.lyrics),cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
  });
@@ -2329,7 +2347,7 @@ async function searchAdditionalLyrics(track,artist){
   ['Musica.com',()=>musicaComSearch(track,artist)],
   ['Letras.mus.br',()=>letrasMusSearch(track,artist)]
  ];
- const tasks=await Promise.allSettled(providers.map(([,search])=>search()));
+ const tasks=await Promise.allSettled(providers.map(([,search])=>Promise.resolve().then(()=>search())));
  const value=i=>tasks[i].status==='fulfilled'?tasks[i].value:null;
  const geniusResults=Array.isArray(value(0))?value(0):[];
  const results=[...geniusResults,...[value(1),value(2),value(3)].filter(Boolean)]
@@ -3340,8 +3358,9 @@ async function run(){
   const korean=detectedLanguage==='ko';
   const hindi=detectedLanguage==='hi';
   const french=detectedLanguage==='fr';
-  const koreanArtistName=musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist);
-  const koreanArtistAliasAvailable=hasKoreanText(koreanArtistName);
+  const koreanArtistCountryMatch=isKoreanBasedArtist(activeSearch.artistIdentity);
+  const koreanArtistName=koreanArtistCountryMatch?musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist):queryArtist;
+  const koreanArtistAliasAvailable=koreanArtistCountryMatch&&hasKoreanText(koreanArtistName);
   const koreanCatalogFallback=!korean&&koreanArtistAliasAvailable&&(detectedLanguage==='unknown'||detectedLanguage==='en');
   if(hindi||korean||french||koreanCatalogFallback){
    status(hindi
