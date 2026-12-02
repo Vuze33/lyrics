@@ -750,6 +750,75 @@ async function letrasComSearch(track,artist){
  }catch(_){}
  return null;
 }
+function extractMusicaComLyrics(html){
+ if(!html||typeof DOMParser==='undefined')return'';
+ try{
+  const doc=new DOMParser().parseFromString(String(html),'text/html');
+  const node=doc.querySelector('#letra');
+  if(!node)return'';
+  const clone=node.cloneNode(true);
+  clone.querySelectorAll('h1,h2,h3,.vincontent,[data-fuse],script,style,noscript,iframe,button,form,nav,aside,svg').forEach(x=>x.remove());
+  const firstParagraph=clone.querySelector('p');
+  if(firstParagraph)firstParagraph.remove();
+  return textFromLyricsNode(clone);
+ }catch(_){return''}
+}
+async function fetchMusicaComSearchPage(url){
+ try{
+  const html=await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8000);
+  if(html&&html.length>100)return html;
+ }catch(_){}
+ try{
+  const body=await fetchText('https://r.jina.ai/'+url,{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'12'}},12000);
+  if(body&&body.length>100)return body;
+ }catch(_){}
+ throw new Error('Musica.com search was not readable.');
+}
+async function fetchMusicaComPage(url){
+ try{
+  const html=await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8000);
+  if(html&&html.length>100)return html;
+ }catch(_){}
+ for(const accept of ['text/html','text/plain']){
+  try{
+   const body=await fetchText('https://r.jina.ai/'+url,{headers:{Accept:accept,'X-Respond-With':accept==='text/html'?'html':'markdown','X-Target-Selector':'#letra','X-Timeout':'12'}},12000);
+   if(body&&body.length>100)return body;
+  }catch(_){}
+ }
+ throw new Error('Musica.com page was not readable.');
+}
+async function musicaComSearch(track,artist){
+ const query=String(`${track} ${artist}`).trim();
+ if(!query)return null;
+ const searchUrl='https://www.musica.com/letras.asp?q='+encodeURIComponent(query);
+ try{
+  const searchHtml=await fetchMusicaComSearchPage(searchUrl);
+  if(!searchHtml||searchHtml.length<100)return null;
+  const doc=new DOMParser().parseFromString(searchHtml,'text/html');
+  const candidates=[];
+  doc.querySelectorAll('a[href*="letras.asp?letra="]').forEach(link=>{
+   const href=link.getAttribute('href')||'';
+   const match=href.match(/letras\.asp\?letra=(\d+)/i);
+   if(!match)return;
+   const label=providerTextClean(link.textContent||'');
+   if(!label)return;
+   const parts=label.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
+   const title=parts[0]||label;
+   const resultArtist=parts[1]||'';
+   const score=matchScore(title,resultArtist,track,artist);
+   if(score>=125)candidates.push({url:new URL(href,searchUrl).toString(),title,artist:resultArtist,score});
+  });
+  const ranked=[...new Map(candidates.sort((a,b)=>b.score-a.score).map(x=>[x.url,x])).values()].slice(0,5);
+  for(const item of ranked){
+   try{
+    const page=await fetchMusicaComPage(item.url);
+    const lyrics=extractMusicaComLyrics(page)||extractLyricsFromReaderText(page,item.title);
+    if(lyrics&&lyrics.length>=60)return{provider:'Musica.com',title:item.title,artist:item.artist||artist,url:item.url,lyrics,synced:false,language:'es'};
+   }catch(_){}
+  }
+ }catch(_){}
+ return null;
+}
 async function lyricsOvhSearch(track,artist){
  let match=null;
  try{
@@ -810,10 +879,10 @@ function renderAdditionalLyrics(results,geniusRows){
 }
 async function searchAdditionalLyrics(track,artist){
  const tasks=await Promise.allSettled([
-  letrasMusSearch(track,artist),letrasComSearch(track,artist),lyricsOvhSearch(track,artist),geniusMetadataSearch(track,artist)
+  letrasMusSearch(track,artist),letrasComSearch(track,artist),musicaComSearch(track,artist),lyricsOvhSearch(track,artist),geniusMetadataSearch(track,artist)
  ]);
  const value=i=>tasks[i].status==='fulfilled'?tasks[i].value:null;
- const results=[value(0),value(1),value(2)].filter(Boolean),geniusRows=value(3)||[];
+ const results=[value(0),value(1),value(2),value(3)].filter(Boolean),geniusRows=value(4)||[];
  return{box:renderAdditionalLyrics(results,geniusRows),lyrics:results.map(x=>x.lyrics).filter(Boolean),results,geniusRows};
 }
 
