@@ -1679,7 +1679,6 @@ async function secondHandSearch(track,artist){const box=E('div');box.appendChild
   for(const searchArtist of artistSearchNames(artist).slice(0,3)){
    const [pd,wd]=await Promise.all([shsFetchPath('/search/performance',{title:track,performer:searchArtist,pageSize:8}),shsFetchPath('/search/work',{title:track,credits:searchArtist,pageSize:6})]);
    perfRefs=[...perfRefs,...listFromShs(pd)];workRefs=[...workRefs,...listFromShs(wd)];
-   if(perfRefs.length||workRefs.length)break;
   }
   if(!perfRefs.length&&!workRefs.length)return null
   const items=[];const seen=new Set();
@@ -1859,7 +1858,7 @@ async function findIramaNusantara(track,artist){
    const context=raw.slice(Math.max(0,item.index-250),Math.min(raw.length,item.index+1600));
    add(item.title,item.url,context);
   }
-  if(norm(raw).includes(qt)&&norm(raw).includes(qa)){
+  if(norm(raw).includes(qt)&&artistNames.some(name=>norm(raw).includes(norm(name)))){
    const urlMatch=raw.match(/https?:\/\/(?:www\.)?iramanusantara\.org\/(?:en\/)?(?:release|label)\/\d+/i);
    if(urlMatch){const at=norm(raw).indexOf(qt);add(track+' — '+artist,urlMatch[0],raw.slice(Math.max(0,at-100),at+320))}
   }
