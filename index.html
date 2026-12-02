@@ -629,6 +629,19 @@ function providerTextClean(value){
  return String(value||'').replace(/\r\n?/g,'\n').replace(/[\u200e\u200f\u200b\ufeff]/g,'')
   .split('\n').map(x=>x.replace(/\u00a0/g,' ').trim()).filter(Boolean).join('\n').trim();
 }
+function detectLyricsLanguage(value){
+ const words=norm(value).split(/\s+/).filter(Boolean);
+ if(words.length<20)return'';
+ const counts={es:0,pt:0};
+ const esWords=['ella','ellas','ellos','eres','estoy','estas','estan','pero','muy','dime','hice','hiciste','mujer','corazon','enamoro','enamore','alegria','novia','ayer','abandono','amigo','injusto','fui','carinoso','conozco','detallista','obsequiaste','regale','besito','despedirse','culpen','ilusionado','ganar','perder','lloraras','quiero','puedo','nunca','siempre','tambien','aqui','ustedes','nosotros'];
+ const ptWords=['nao','voce','voces','meu','minha','seu','sua','nosso','nossa','pra','pro','estou','entao','tambem','muito','muita','comigo','gente','coracao','cancao','saudade','paixao','garota','menina','obrigado','obrigada','estao'];
+ const freq={};words.forEach(word=>freq[word]=(freq[word]||0)+1);
+ esWords.forEach(word=>{if(freq[word])counts.es+=Math.min(freq[word],3)*(word.length>4?2:1)});
+ ptWords.forEach(word=>{if(freq[word])counts.pt+=Math.min(freq[word],3)*(word.length>4?2:1)});
+ if(counts.es>=3&&counts.es>=counts.pt+2)return'es';
+ if(counts.pt>=3&&counts.pt>=counts.es+2)return'pt';
+ return'';
+}
 function textFromLyricsNode(node){
  const clone=node.cloneNode(true);
  clone.querySelectorAll('script,style,noscript,button,form,nav,aside,iframe,svg').forEach(x=>x.remove());
@@ -733,7 +746,7 @@ async function letrasMusDirectSlugSearch(track,artist){
  const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,title)||extractLyricsFromReaderText(page,track);
  if(!lyrics||lyrics.length<60)throw new Error('Direct artist/title page contained no lyric text');
  if(matchScore(title,pageArtist,track,artist)<120)throw new Error('Direct page title/artist did not match the requested song');
- return{provider:'Letras.mus.br',title,artist:pageArtist,url,lyrics,synced:false,language:'pt'};
+ return{provider:'Letras.mus.br',title,artist:pageArtist,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
 }
 async function letrasMusIndexedSearch(track,artist){
  const query='site:letras.mus.br "'+track+'" "'+artist+'"';
@@ -766,7 +779,7 @@ async function letrasMusIndexedSearch(track,artist){
      const pageArtist=parts.length>1?parts.slice(1).join(' - ').replace(/\s+-\s+Letras\.mus\.br.*$/i,'').trim():decodeURIComponent(urlParts[0]||'').replace(/-/g,' ');
      if(matchScore(pageTitle,pageArtist,track,artist)<120)continue;
      const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
-     if(lyrics&&lyrics.length>=60)return{provider:'Letras.mus.br',title:pageTitle,artist:pageArtist,url,lyrics,synced:false,language:'pt'};
+     if(lyrics&&lyrics.length>=60)return{provider:'Letras.mus.br',title:pageTitle,artist:pageArtist,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
     }catch(error){lastError=error}
    }
   }catch(error){lastError=error}
@@ -816,13 +829,13 @@ async function letrasMusSearch(track,artist){
        try{
         const api=await fetchJSON(apiUrl,{headers:{Accept:'application/json',Referer:url,'X-Requested-With':'XMLHttpRequest'}},10000);
         const synced=parseLetrasSubtitle(api?.Original?.Subtitle);
-        if(synced)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics:synced,synced:true,language:'pt'};
+        if(synced)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics:synced,synced:true,language:detectLyricsLanguage(synced)};
        }catch(_){}
       }
      }catch(_){}
     }
     const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,doc.txt)||extractLyricsFromReaderText(page,track);
-    if(lyrics)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics,synced:false,language:'pt'};
+    if(lyrics)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
    }catch(error){lyricDiag('Letras.mus.br','Lyric page or parser failed',error)}
   }
   if(!ranked.length)lyricDiag('Letras.mus.br','Solr returned no song candidates','No matching song documents were returned');
@@ -952,7 +965,7 @@ async function musicaComIndexedCandidates(track,artist){
 async function musicaComSearch(track,artist){
  const query=String(track+' '+artist).trim();
  if(!query)return null;
- const searchUrl='https://www.musica.com/letras.asp?q='+encodeURIComponent(query);
+ const searchUrl='https://www.musica.com/letras.asp?q='+encodeURIComponent(query)+'&ref=si';
  let ranked=[];
  lyricDiag('Musica.com','Searching Musica.com');
  try{
@@ -1034,9 +1047,7 @@ function renderAdditionalLyrics(results,geniusRows,checks=[]){
   statusLine.textContent=checks.map(x=>x.provider+' · '+(x.found?'lyrics found':x.note||'no lyric text returned')).join('  |  ');
   box.appendChild(statusLine);
  }
- const dedupe=new Set();
  usable.forEach(item=>{
-  const key=norm(item.lyrics).slice(0,1000);if(dedupe.has(key))return;dedupe.add(key);
   const details=E('details','details');
   details.appendChild(E('summary','',`${item.provider} · ${item.title} — ${item.artist}${item.synced?' · Synced lyrics':''}`));
   const meta=E('div','muted',[item.album,item.language?`Language: ${item.language}`:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
