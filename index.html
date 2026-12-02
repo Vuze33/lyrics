@@ -2054,13 +2054,18 @@ function bugsTrackInfoFromRow(row){
  const artist=[...new Set(artistNodes.map(node=>String(node.getAttribute('title')||node.textContent||'').replace(/\s+/g,' ').trim()).filter(Boolean))].join(', ');
  return{title,artist,id:bugsTrackIdFromRow(row)};
 }
-async function bugsLyricsSearch(track,artist){
+async function bugsLyricsSearch(track,artist,extraTitleSources=[]){
  delete lyricDiagnostics['Bugs'];
- const discoveredAliases=await bugsSearchKoreanTrackAliases(track,artist).catch(error=>{
-  if(error?.name==='AbortError')throw error;
-  lyricDiag('Bugs','Korean alternate-title lookup failed',error);
-  return[];
- });
+ const sourceAliases=(Array.isArray(extraTitleSources)?extraTitleSources:[])
+  .flatMap(title=>bugsKoreanTrackAliasesFromText(track,title));
+ let discoveredAliases=[...new Map(sourceAliases.map(alias=>[norm(alias),alias])).values()];
+ if(!discoveredAliases.length){
+  discoveredAliases=await bugsSearchKoreanTrackAliases(track,artist).catch(error=>{
+   if(error?.name==='AbortError')throw error;
+   lyricDiag('Bugs','Korean alternate-title lookup failed',error);
+   return[];
+  });
+ }
  const trackNames=[...new Map([track,...discoveredAliases].map(value=>[norm(value),String(value||'').trim()]).filter(([key,value])=>key&&value)).values()];
  const artistNames=artistSearchNames(artist);
  const hangulArtist=artistNames.find(hasHangulText)||artist;
@@ -2257,11 +2262,11 @@ async function parolesNetSearch(track,artist){
  return null;
 }
 
-async function searchLanguageSpecificLyrics(track,artist,language,koreanArtist=artist){
+async function searchLanguageSpecificLyrics(track,artist,language,koreanArtist=artist,titleSources=[]){
  const providers=language==='hi'
   ?[['HindiTracks',()=>hinditracksLyricsSearch(track,artist)]]
   :language==='ko'
-   ?[['Genie',()=>genieLyricsSearch(track,artist)],['Bugs',()=>bugsLyricsSearch(track,koreanArtist)]]
+   ?[['Genie',()=>genieLyricsSearch(track,artist)],['Bugs',()=>bugsLyricsSearch(track,koreanArtist,titleSources)]]
    :language==='fr'
     ?[['Paroles.net',()=>parolesNetSearch(track,artist)]]
     :[];
@@ -2668,8 +2673,8 @@ async function renderYoutubeLyrics(track,artist){
    c.appendChild(body);box.appendChild(c);
   });
   if(!found&&videos.length){const row=E('div','muted');row.appendChild(A(searchLink,'Open the exact YouTube search'));box.appendChild(row)}
-  return{box,found,lyricsTexts:videos.map(v=>v._lyrics).filter(Boolean)};
- }catch(e){const n=E('div','note','No relevant YouTube videos could be read from the available public instances. ');n.appendChild(A(searchLink,'Open the exact YouTube search'));box.appendChild(n);return{box,found:false,lyricsTexts:[]}}
+  return{box,found,lyricsTexts:videos.map(v=>v._lyrics).filter(Boolean),videoTitles:videos.map(v=>String(v.title||'')).filter(Boolean)};
+ }catch(e){const n=E('div','note','No relevant YouTube videos could be read from the available public instances. ');n.appendChild(A(searchLink,'Open the exact YouTube search'));box.appendChild(n);return{box,found:false,lyricsTexts:[],videoTitles:[]}}
 }
 
 const SHS_API='https://api.secondhandsongs.com';
@@ -3347,9 +3352,9 @@ async function run(){
       ?'Adding Paroles.net for French lyrics…'
       :'Checking the Korean Bugs catalogue using the MusicBrainz Hangul artist alias…');
    let regionalResults=[];
-   if(korean)regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,'ko',koreanArtistName);
+   if(korean)regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,'ko',koreanArtistName,ytResult.videoTitles||[]);
    else if(koreanCatalogFallback){
-    const bugsResult=await bugsLyricsSearch(queryTrack,koreanArtistName).catch(error=>{
+    const bugsResult=await bugsLyricsSearch(queryTrack,koreanArtistName,ytResult.videoTitles||[]).catch(error=>{
      if(session.stopped)throw error;
      lyricDiag('Bugs','Korean artist-alias fallback failed',error);
      return null;
