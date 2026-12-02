@@ -1045,8 +1045,27 @@ async function fetchLyricsSourcePage(url){
  }
  throw new Error(last||'Lyrics page was not readable.');
 }
-async function indexedLyricPageUrls(query,domain,pathCheck,limit=8){
+
+async function fetchLetrasComPage(url){
+ const attempts=[
+  {name:'direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:7000},
+  {name:'Jina Reader HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'15'}},timeout:18000},
+  {name:'Jina Reader Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},timeout:18000},
+  {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000}
+ ];
+ const failures=[];
+ for(const attempt of attempts){
+  try{
+   const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);
+   if(body&&body.trim().length>100)return body;
+   failures.push(attempt.name+': empty response');
+  }catch(error){failures.push(attempt.name+': '+(error?.message||String(error)))}
+ }
+ throw new Error(failures.join(' | ').slice(0,240)||'Letras.com page was not readable.');
+}
+async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPage=null){
  const found=new Map();
+ let lastSearchError=null;
  const add=value=>{
   let candidate=String(value||'').replace(/&amp;/gi,'&').trim();
   if(!candidate)return;
@@ -1078,22 +1097,26 @@ async function indexedLyricPageUrls(query,domain,pathCheck,limit=8){
  for(const engine of ['https://www.google.com/search?q=','https://www.bing.com/search?q=']){
   const target=engine+encodeURIComponent(query);
   try{
-   const html=await fetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'text/html,application/xhtml+xml'}},14000);
+   const html=fetchSearchPage
+    ?await fetchSearchPage(target)
+    :await fetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'text/html,application/xhtml+xml'}},14000);
    const doc=new DOMParser().parseFromString(html,'text/html');
    doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
    for(const match of html.matchAll(/https?:\/\/[^\s"'<>]+/g))add(match[0].replace(/[.,;]+$/,'').replace(/[)\]]+$/,''));
-  }catch(_){}
+  }catch(error){lastSearchError=error}
   if(found.size>=limit)break;
  }
+ if(!found.size&&fetchSearchPage&&lastSearchError)throw lastSearchError;
  return [...found.values()].slice(0,limit);
 }
 async function letrasComIndexedSearch(track,artist){
  const query='site:letras.com "'+track+'" "'+artist+'"';
- const urls=await indexedLyricPageUrls(query,'letras.com',url=>url.pathname.split('/').filter(Boolean).length===2,8);
+ const urls=await indexedLyricPageUrls(query,'letras.com',url=>url.pathname.split('/').filter(Boolean).length===2,8,
+  target=>fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},18000));
  let lastError=null;
  for(const url of urls){
   try{
-   const page=await fetchLyricsSourcePage(url.href);
+   const page=await fetchLetrasComPage(url.href);
    const doc=new DOMParser().parseFromString(page,'text/html');
    const heading=providerTextClean(doc.querySelector('div.cnt-head_title h1')?.textContent||doc.querySelector('h1')?.textContent||doc.querySelector('meta[property="og:title"]')?.content||doc.querySelector('title')?.textContent||track);
    const parts=heading.split(/\s+[-–—|]\s+(?:Letra|Lyrics?)\s+[-–—|]\s+/i);
@@ -1291,7 +1314,7 @@ async function letrasComSearch(track,artist){
   const url='https://www.letras.com/'+lyricsSlug(searchArtist)+'/'+lyricsSlug(track)+'/';
   lyricDiag('Letras.com','Fetching lyric page for '+searchArtist);
   try{
-   const page=await fetchLyricsSourcePage(url);
+   const page=await fetchLetrasComPage(url);
    const doc=new DOMParser().parseFromString(page,'text/html');
    const heading=providerTextClean(doc.querySelector('div.cnt-head_title h1')?.textContent||doc.querySelector('h1')?.textContent||doc.querySelector('meta[property="og:title"]')?.content||doc.querySelector('title')?.textContent||track);
    const parts=heading.split(/\s+[-–—|]\s+(?:Letra|Lyrics?)\s+[-–—|]\s+/i);
