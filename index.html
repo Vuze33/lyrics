@@ -846,8 +846,7 @@ function extractLyricsFromReaderText(raw,track=''){
 async function fetchLyricsSourcePage(url){
  const attempts=[
   {url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:7000},
-  {url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Target-Selector':'div.lyric-original','X-Timeout':'12'}},timeout:11000},
-  {url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'12'}},timeout:11000}
+  {url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000}
  ];
  let last='';
  for(const attempt of attempts){
@@ -922,7 +921,7 @@ async function letrasMusIndexedSearch(track,artist){
  for(const engine of engines){
   const target=engine+encodeURIComponent(query);
   try{
-   const body=await fetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},16000);
+   const body=await fetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'text/html,application/xhtml+xml'}},16000);
    const urls=new Set();
    const re=/https?:\/\/(?:www\.)?letras\.mus\.br\/[^\s"'<>)]*/gi;
    let match;
@@ -969,7 +968,7 @@ async function letrasMusSearchForArtist(track,artist,searchArtist){
    lastError=jsonError;
    lyricDiag('Letras.mus.br','Direct JSON request failed; trying CORS proxy',jsonError);
    try{
-    const raw=await fetchText('https://proxy.cors.dev/'+solrUrl,{headers:{Accept:'application/json','X-Timeout':'12'}},13000);
+    const raw=await fetchText('https://proxy.cors.dev/'+solrUrl,{headers:{Accept:'application/json'}},13000);
     data=parseLetrasMusSolrResponse(raw);
    }catch(proxyError){
     lastError=proxyError;
@@ -1065,18 +1064,10 @@ async function musicaComFetchVariants(url,timeout=12000){
   seen.add(key);
   pages.push({body:text,source,url});
  };
- try{
-  const direct=await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8000);
-  add(direct,'direct');
- }catch(error){lyricDiag('Musica.com','Direct request failed',error)}
- try{
-  const proxy=await fetchText('https://proxy.cors.dev/'+url,{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':String(Math.max(10,Math.ceil(timeout/1000))) }},timeout);
-  add(proxy,'CORS proxy HTML');
- }catch(error){lyricDiag('Musica.com','CORS proxy HTML failed',error)}
- try{
-  const markdown=await fetchText('https://proxy.cors.dev/'+url,{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':String(Math.max(10,Math.ceil(timeout/1000))) }},timeout);
-  add(markdown,'CORS proxy HTML');
- }catch(error){lyricDiag('Musica.com','CORS proxy HTML fallback failed',error)}
+ try{add(await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8000),'direct')}
+ catch(error){lyricDiag('Musica.com','Direct request failed',error)}
+ try{add(await fetchText('https://proxy.cors.dev/'+url,{headers:{Accept:'text/html,application/xhtml+xml'}},timeout),'CORS proxy HTML')}
+ catch(error){lyricDiag('Musica.com','CORS proxy request failed',error)}
  return pages;
 }
 function musicaComExtractLinks(raw,baseUrl){
@@ -1169,16 +1160,11 @@ async function musicaComFetchRequestVariants(request,timeout=14000){
   seen.add(key);
   pages.push({body:text,source,url:request.url});
  };
- try{
-  add(await fetchText(request.url,request.opts||{},8000),'native form request');
- }catch(error){lyricDiag('Musica.com','Native search form request failed',error)}
+ try{add(await fetchText(request.url,request.opts||{},8000),'native form request')}
+ catch(error){lyricDiag('Musica.com','Native search form request failed',error)}
  if((request.opts?.method||'GET').toUpperCase()==='GET'){
-  try{
-   add(await fetchText('https://proxy.cors.dev/'+request.url,{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'14'}},timeout),'CORS proxy form request');
-  }catch(error){lyricDiag('Musica.com','CORS proxy form request failed',error)}
-  try{
-   add(await fetchText('https://proxy.cors.dev/'+request.url,{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'14'}},timeout),'CORS proxy form request');
-  }catch(error){lyricDiag('Musica.com','Reader Markdown form request failed',error)}
+  try{add(await fetchText('https://proxy.cors.dev/'+request.url,{headers:{Accept:'text/html,application/xhtml+xml'}},timeout),'CORS proxy HTML form request')}
+  catch(error){lyricDiag('Musica.com','CORS proxy form request failed',error)}
  }
  return pages;
 }
@@ -1398,32 +1384,10 @@ async function geniusPageVariants(url){
   if(seen.has(key))return;
   seen.add(key);pages.push({body:text,source,url});
  };
- try{
-  add(await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8500),'direct page');
- }catch(error){lyricDiag('Genius','Direct lyrics page request failed',error)}
- try{
-  add(await fetchText('https://proxy.cors.dev/'+url,{headers:{Accept:'text/html,application/xhtml+xml'}},14000),'CORS proxy raw HTML');
- }catch(error){lyricDiag('Genius','CORS proxy HTML request failed',error)}
- const proxyAttempts=[
-  {selector:'div[data-lyrics-container="true"]',source:'CORS proxy lyrics container'},
-  {selector:'div[class*="Lyrics__Container"]',source:'CORS proxy lyrics container'}
- ];
- for(const attempt of proxyAttempts){
-  try{
-   const target='https://proxy.cors.dev/'+url;
-   add(await fetchText(target,{headers:{Accept:'text/html','X-Respond-With':'html','X-Target-Selector':attempt.selector,'X-Timeout':'16'}},18000),attempt.source);
-  }catch(error){lyricDiag('Genius',attempt.source+' request failed',error)}
-  if(pages.some(item=>extractGeniusLyrics(item.body,'',item.source.startsWith('reader ')).length>=60))return pages;
- }
- for(const config of [
-  {accept:'text/html',headers:{'X-Respond-With':'html','X-Timeout':'16'},timeout:18000,source:'CORS proxy HTML page'},
-  {accept:'text/plain',headers:{'X-Respond-With':'markdown','X-Timeout':'16'},timeout:18000,source:'CORS proxy text page'}
- ]){
-  try{
-   add(await fetchText('https://proxy.cors.dev/'+url,{headers:{Accept:config.accept,...config.headers}},config.timeout),config.source);
-  }catch(error){lyricDiag('Genius',config.source+' request failed',error)}
-  if(pages.some(item=>extractGeniusLyrics(item.body,'').length>=60))break;
- }
+ try{add(await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8500),'direct page')}
+ catch(error){lyricDiag('Genius','Direct lyrics page request failed',error)}
+ try{add(await fetchText('https://proxy.cors.dev/'+url,{headers:{Accept:'text/html,application/xhtml+xml'}},14000),'CORS proxy raw HTML')}
+ catch(error){lyricDiag('Genius','CORS proxy HTML request failed',error)}
  return pages;
 }
 async function geniusLyricsSearch(track,artist){
@@ -1908,8 +1872,8 @@ async function findCollectorSourceMatches(track,artist){
  const artistExpr='('+artistSearchNames(artist).slice(0,4).map(name=>'"'+name.replace(/"/g,'')+'"').join(' OR ')+')';
  const query=`"${track}" ${artistExpr} (${domainExpr})`;
  const target='https://www.google.com/search?'+new URLSearchParams({q:query,num:'30'});
- const reader='https://proxy.cors.dev/'+target;
- const raw=await fetchText(reader,{headers:{Accept:'text/plain'}},20000);
+ const proxyUrl='https://proxy.cors.dev/'+target;
+ const raw=await fetchText(proxyUrl,{headers:{Accept:'text/plain'}},20000);
  const matches=[];const seen=new Set();
  const add=(title,rawUrl)=>{try{let url=String(rawUrl||'').replace(/&amp;/g,'&').trim();if(url.startsWith('//'))url='https:'+url;const u=new URL(url);const source=sourceRows.find(x=>u.hostname===x.domain||u.hostname.endsWith('.'+x.domain));if(!source||seen.has(u.href))return;seen.add(u.href);matches.push({...source,title:(title||source.name).replace(/\s+/g,' ').trim(),url:u.href})}catch(_){}};
  const md=/\[([^\]]{2,220})\]\((https?:\/\/[^)\s]+)\)/g;let m;while((m=md.exec(raw))!==null)add(m[1],m[2]);
@@ -1988,11 +1952,9 @@ function extractIramaImages(raw){
 async function loadIramaReleaseImages(pageUrl){
  if(iramaImageCache.has(pageUrl))return iramaImageCache.get(pageUrl);
  const task=(async()=>{
-  const readerUrl='https://proxy.cors.dev/'+pageUrl;
   const requests=[
    {url:pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000},
-   {url:readerUrl,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Retain-Images':'all','X-Retain-Media':'html','X-With-Images-Summary':'true','X-Timeout':'25'}},timeout:30000},
-   {url:readerUrl,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Retain-Images':'all','X-With-Images-Summary':'true','X-Timeout':'25'}},timeout:30000}
+   {url:'https://proxy.cors.dev/'+pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:20000}
   ];
   const responses=await Promise.allSettled(requests.map(x=>fetchText(x.url,x.opts,x.timeout)));
   const all=[];const seen=new Set();
