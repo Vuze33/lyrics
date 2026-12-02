@@ -802,10 +802,12 @@ async function musicaComSearch(track,artist){
    const anchorText=providerTextClean(link.textContent||'');
    const contextNode=link.closest('tr,li,article,.result,.resultado')||link.parentElement?.parentElement||link.parentElement||link;
    const context=providerTextClean(contextNode.textContent||anchorText);
-   const contextParts=context.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
-   let title=anchorText.replace(/^\s*(?:LETRA|LYRICS?)\s*[:'“”"]*\s*/i,'').replace(/['’”"]\s*$/,'').trim();
-   let resultArtist='';
-   if(contextParts.length>1){
+   const splitResult=value=>value.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
+   const anchorParts=splitResult(anchorText);
+   const contextParts=splitResult(context);
+   let title=(anchorParts.length>1?anchorParts[0]:anchorText).replace(/^\s*(?:LETRA|LYRICS?)\s*[:'“”"]*\s*/i,'').replace(/['’”"]\s*$/,'').trim();
+   let resultArtist=anchorParts.length>1?anchorParts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():'';
+   if(!resultArtist&&contextParts.length>1){
     const contextTitle=contextParts[0].trim();
     if(norm(contextTitle).includes(norm(title))||norm(title).includes(norm(contextTitle)))title=contextTitle;
     resultArtist=contextParts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim();
