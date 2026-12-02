@@ -609,10 +609,10 @@ async function copyText(t,b){
  copyFeedbackTimers.set(b,timer);
 }
 
-function jsonpRequest(url,timeout=10000){
+function jsonpRequest(url,timeout=10000,callbackParam='callback'){
  return new Promise((resolve,reject)=>{
   const callback='__lyricsJsonp_'+Date.now()+'_'+Math.random().toString(36).slice(2);
-  const u=new URL(url);u.searchParams.set('callback',callback);
+  const u=new URL(url);u.searchParams.set(callbackParam,callback);
   const script=document.createElement('script');let settled=false;
   const finish=(err,value)=>{
    if(settled)return;settled=true;clearTimeout(timer);script.onerror=null;script.remove();
@@ -711,7 +711,7 @@ function matchScore(candidateTitle,candidateArtist,track,artist){
 async function letrasMusSearch(track,artist){
  const q=String(`${track} ${artist}`).replace(/[+\-!(){}\[\]^"~*?:\\/]/g,' ').replace(/\s+/g,' ').trim();
  if(!q)return null;
- const data=await jsonpRequest('https://solr.sscdn.co/letras/m1/?'+new URLSearchParams({q,wt:'json'}),11000);
+ const data=await jsonpRequest('https://solr.sscdn.co/letras/m1/?'+new URLSearchParams({q,wt:'json'}),11000,'json.wrf');
  const docs=(data?.response?.docs||[]).filter(x=>String(x.t)==='2'&&x.dns&&x.url);
  const ranked=docs.map(x=>({...x,_score:matchScore(x.txt,x.art,track,artist)})).sort((a,b)=>b._score-a._score).slice(0,3);
  for(const doc of ranked){
