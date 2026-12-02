@@ -1297,9 +1297,120 @@ async function geniusMetadataSearch(track,artist){
  if(!results.size&&!lyricDiagnostics['Genius'])lyricDiag('Genius','Metadata API responded, but no matches','No Genius match returned');
  return [...results.values()].sort((a,b)=>b._score-a._score).slice(0,3);
 }
-function renderAdditionalLyrics(results,geniusRows,checks=[]){
+
+function cleanGeniusLyricsText(raw){
+ const section=/^(?:verse|verso|estrofa|stanza|pre[\s-]*chorus|pre[\s-]*coro|post[\s-]*chorus|post[\s-]*coro|chorus|coro|bridge|puente|outro|intro|refrain|estribillo|hook|instrumental|interlude|breakdown|guitar\s+solo|solo|spoken(?:\s+word)?|rap|build|drop|tag|ending|coda|reprise|ad[ -]?lib|repeated?\s+chorus|repeticion(?:es)?\s+del?\s+coro)\b/i;
+ const title=/^(?:letra(?:s)?|lyrics?|paroles?|lirik|şarkı\s+sözleri|song\s+text)\s*(?:(?:de|del|for|of)\b|[:：—-])/i;
+ const lines=String(raw||'').replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').split('\n');
+ const cleaned=[];
+ for(const rawLine of lines){
+  const line=rawLine.replace(/[\t ]+/g,' ').trim();
+  if(!line)continue;
+  const bracket=line.match(/^\[\s*([^\]]{1,180})\s*\]$/);
+  if(bracket){
+   const label=bracket[1].trim();
+   if(section.test(label)||title.test(label))continue;
+  }
+  cleaned.push(line);
+ }
+ return cleaned.join('\n').trim();
+}
+function extractGeniusLyrics(raw,track=''){
+ if(!raw)return'';
+ const candidates=[];
+ if(typeof DOMParser!=='undefined'){
+  try{
+   const doc=new DOMParser().parseFromString(String(raw),'text/html');
+   const nodes=[...doc.querySelectorAll('[data-lyrics-container="true"]')];
+   for(const node of nodes){
+    const clone=node.cloneNode(true);
+    clone.querySelectorAll('[data-exclude-from-selection],.LyricsHeader__Container,[class*="LyricsHeader__"],button,script,style,noscript,iframe,svg').forEach(x=>x.remove());
+    clone.querySelectorAll('br').forEach(br=>br.replaceWith(doc.createTextNode('\n')));
+    const text=cleanGeniusLyricsText(clone.textContent||'');
+    if(text.length>=60&&text.split('\n').filter(Boolean).length>=4)candidates.push(text);
+   }
+  }catch(_){}
+ }
+ if(!candidates.length){
+  const source=descriptionToText(raw);
+  const lines=source.split(/\r?\n/).map(line=>line.trim());
+  const trackKey=norm(track);
+  let start=lines.findIndex(line=>/^(?:#{1,4}\s*)?(?:lyrics?|letra|paroles?)\s*$/i.test(line));
+  if(start<0&&trackKey)start=lines.findIndex(line=>norm(line).replace(/\s+lyrics?$/,'')===trackKey);
+  if(start>=0){
+   const out=[];
+   for(const line of lines.slice(start+1)){
+    if(/^(?:#{1,3}\s*)?(?:you might also like|credits|comments|about the song|more lyrics)\b/i.test(line))break;
+    if(line)out.push(line);
+   }
+   const text=cleanGeniusLyricsText(out.join('\n'));
+   if(text.length>=60&&text.split('\n').filter(Boolean).length>=4)candidates.push(text);
+  }
+ }
+ return candidates.sort((a,b)=>b.length-a.length)[0]||'';
+}
+async function geniusPageVariants(url){
+ const parsed=new URL(url);
+ if(parsed.protocol!=='https:'||!/(^|\.)genius\.com$/i.test(parsed.hostname))throw new Error('Genius returned an unexpected page URL.');
+ const pages=[],seen=new Set();
+ const add=(body,source)=>{
+  const text=String(body||'');
+  if(text.length<80)return;
+  const key=text.slice(0,1200);
+  if(seen.has(key))return;
+  seen.add(key);pages.push({body:text,source,url});
+ };
+ try{
+  add(await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8500),'direct page');
+ }catch(error){lyricDiag('Genius','Direct lyrics page request failed',error)}
+ for(const config of [
+  {accept:'text/html',headers:{'X-Respond-With':'html','X-Target-Selector':'div[data-lyrics-container="true"]','X-Timeout':'16'},timeout:18000,source:'reader lyrics container'},
+  {accept:'text/html',headers:{'X-Respond-With':'html','X-Timeout':'16'},timeout:18000,source:'reader HTML page'},
+  {accept:'text/plain',headers:{'X-Respond-With':'markdown','X-Timeout':'16'},timeout:18000,source:'reader text page'}
+ ]){
+  try{
+   add(await fetchText('https://r.jina.ai/'+url,{headers:{Accept:config.accept,...config.headers}},config.timeout),config.source);
+  }catch(error){lyricDiag('Genius',config.source+' request failed',error)}
+  if(pages.some(page=>extractGeniusLyrics(page.body,'').length>=60))break;
+ }
+ return pages;
+}
+async function geniusLyricsSearch(track,artist){
+ const matches=await geniusMetadataSearch(track,artist);
+ if(!matches.length)return[];
+ const results=[];
+ let lastError=null;
+ for(const item of matches){
+  const url=String(item.url||'');
+  try{
+   const pages=await geniusPageVariants(url);
+   let lyrics='';
+   for(const page of pages){
+    lyrics=extractGeniusLyrics(page.body,track);
+    if(lyrics)break;
+   }
+   if(!lyrics){lastError=new Error('Genius page was reachable, but no readable lyrics container was found.');continue}
+   const meta=item.meta||{};
+   results.push({
+    provider:'Genius',
+    title:meta.title||meta.fullTitle||track,
+    artist:meta.artists||meta.primaryArtist?.name||artist,
+    album:meta.album?.name||'',
+    url,
+    lyrics,
+    synced:false,
+    language:detectLyricsLanguage(lyrics)
+   });
+   break;
+  }catch(error){lastError=error}
+ }
+ if(!results.length)lyricDiag('Genius','Genius matched the song, but lyrics could not be extracted',lastError||'No Genius lyrics page could be read.');
+ return results;
+}
+
+function renderAdditionalLyrics(results,checks=[]){
  const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim());
- if(!usable.length&&!geniusRows?.length&&!checks.length)return null;
+ if(!usable.length&&!checks.length)return null;
  const box=E('section');
  box.appendChild(H2('Additional lyric sources'));
  if(checks.length){
@@ -1309,43 +1420,31 @@ function renderAdditionalLyrics(results,geniusRows,checks=[]){
  }
  usable.forEach(item=>{
   const details=E('details','details');
-  details.appendChild(E('summary','',`${item.provider} · ${item.title} — ${item.artist}${item.synced?' · Synced lyrics':''}`));
-  const meta=E('div','muted',[item.album,item.language?`Language: ${item.language}`:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
+  details.appendChild(E('summary','',\`\${item.provider} · \${item.title} — \${item.artist}\${item.synced?' · Synced lyrics':''}\`));
+  const meta=E('div','muted',[item.album,item.language?\`Language: \${item.language}\`:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
   const pre=E('pre','',item.lyrics);details.appendChild(pre);
   const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(normalizeCopyText(item.lyrics),cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
  });
- if(geniusRows?.length){
-  const heading=E('div','subrow');heading.appendChild(E('strong','','Genius matches · Metadata only'));box.appendChild(heading);
-  geniusRows.forEach(item=>{
-   const meta=item.meta||{},cover=item.resources?.thumbnail||item.resources?.image||'';
-   const card=E('div','card');const row=E('row');
-   if(ok(cover)){const img=E('img');img.src=cover;img.alt='Genius artwork';img.loading='lazy';img.style.width='74px';img.style.height='74px';img.style.objectFit='cover';row.appendChild(img)}
-   const info=E('div');info.style.minWidth='0';info.appendChild(E('strong','',meta.fullTitle||`${meta.title||'Genius song'} — ${meta.artists||''}`));
-   const date=meta.releaseDate?[meta.releaseDate.year,meta.releaseDate.month,meta.releaseDate.day].filter(Boolean).join('-'):'';
-   info.appendChild(E('div','muted',[item.language||'',date].filter(Boolean).join(' · ')));row.appendChild(info);card.appendChild(row);
-   const note=E('div','muted','Genius provides song metadata and the lyrics page link; its public API does not return the full lyric text.');card.appendChild(note);
-   const acts=E('div','acts');acts.appendChild(A(item.url,'Open Genius lyrics page'));if(item.lyricsState)acts.appendChild(pill(item.lyricsState==='complete'?'Lyrics page marked complete':'Lyrics page status: '+item.lyricsState));card.appendChild(acts);box.appendChild(card);
-  });
- }
  return box;
 }
 async function searchAdditionalLyrics(track,artist){
  Object.keys(lyricDiagnostics).forEach(key=>delete lyricDiagnostics[key]);
  const providers=[
+  ['Genius',()=>geniusLyricsSearch(track,artist)],
   ['Letras.mus.br',()=>letrasMusSearch(track,artist)],
   ['Letras.com',()=>letrasComSearch(track,artist)],
-  ['Musica.com',()=>musicaComSearch(track,artist)],
-  ['Genius',()=>geniusMetadataSearch(track,artist)]
+  ['Musica.com',()=>musicaComSearch(track,artist)]
  ];
  const tasks=await Promise.allSettled(providers.map(([,search])=>search()));
  const value=i=>tasks[i].status==='fulfilled'?tasks[i].value:null;
- const results=[value(0),value(1),value(2)].filter(Boolean),geniusRows=value(3)||[];
+ const geniusResults=Array.isArray(value(0))?value(0):[];
+ const results=[...geniusResults,...[value(1),value(2),value(3)].filter(Boolean)];
  const checks=providers.map(([provider],i)=>({
   provider,
-  found:i===3?geniusRows.length>0:!!value(i),
-  note:tasks[i].status==='rejected'?`request failed · ${tasks[i].reason?.message||'unknown error'}`:(lyricDiagnostics[provider]?`${lyricDiagnostics[provider].stage} · ${lyricDiagnostics[provider].error}`:(i===3?'Metadata only; no Genius match':'No matching lyrics found'))
+  found:i===0?geniusResults.length>0:!!value(i),
+  note:tasks[i].status==='rejected'?\`request failed · \${tasks[i].reason?.message||'unknown error'}\`:(lyricDiagnostics[provider]?\`\${lyricDiagnostics[provider].stage} · \${lyricDiagnostics[provider].error}\`:'No matching lyrics found')
  }));
- return{box:renderAdditionalLyrics(results,geniusRows,checks),lyrics:results.map(x=>x.lyrics).filter(Boolean),results,geniusRows,checks};
+ return{box:renderAdditionalLyrics(results,checks),lyrics:results.map(x=>x.lyrics).filter(Boolean),results,checks};
 }
 
 
