@@ -1439,8 +1439,11 @@ async function geniusLyricsSearch(track,artist){
 async function fetchTextWithCors(url,opts={},timeout=14000){
  let lastError=null;
  for(const target of [url,'https://proxy.cors.dev/'+url]){
-  try{return await fetchText(target,opts,timeout)}
-  catch(error){lastError=error}
+  try{
+   const body=await fetchText(target,opts,timeout);
+   if(/^\s*<(?:!doctype|html)\b/i.test(body))throw new Error('The Genie lyric endpoint returned an HTML page.');
+   return body;
+  }catch(error){lastError=error}
  }
  throw lastError||new Error('Source page could not be fetched.');
 }
@@ -1596,13 +1599,17 @@ async function genieLyricsSearch(track,artist){
     if(open<0||close<=open)throw new Error('Genie lyric response is not valid JSONP');
     data=JSON.parse(source.slice(open+1,close));
    }
-   let lyricMap=data?.lyrics&&typeof data.lyrics==='object'?data.lyrics:
-    (data?.data&&typeof data.data==='object'?data.data:data);
-   if(lyricMap&&typeof lyricMap==='object'&&!Array.isArray(lyricMap)&&lyricMap.lyrics&&typeof lyricMap.lyrics==='object')lyricMap=lyricMap.lyrics;
-   let lines=Object.entries(lyricMap||{}).filter(([key,value])=>/^\d+$/.test(key)&&typeof value==='string'&&value.trim());
-   if(!lines.length)lines=Object.entries(lyricMap||{}).filter(([,value])=>typeof value==='string'&&value.trim()&&String(value).length<800);
-   lines.sort((a,b)=>Number(a[0])-Number(b[0]));
-   const lyrics=normalizeCopyText(lines.map(([,line])=>line).join('\n'));
+   let lyrics='';
+   if(typeof data?.lyrics==='string')lyrics=normalizeCopyText(data.lyrics);
+   else{
+    let lyricMap=data?.lyrics&&typeof data.lyrics==='object'?data.lyrics:
+     (data?.data&&typeof data.data==='object'?data.data:data);
+    if(lyricMap&&typeof lyricMap==='object'&&!Array.isArray(lyricMap)&&lyricMap.lyrics&&typeof lyricMap.lyrics==='object')lyricMap=lyricMap.lyrics;
+    let lines=Object.entries(lyricMap||{}).filter(([key,value])=>/^\d+$/.test(key)&&typeof value==='string'&&value.trim());
+    if(!lines.length)lines=Object.entries(lyricMap||{}).filter(([,value])=>typeof value==='string'&&value.trim()&&String(value).length<800);
+    lines.sort((a,b)=>Number(a[0])-Number(b[0]));
+    lyrics=normalizeCopyText(lines.map(([,line])=>line).join('\n'));
+   }
    if(lyrics.length<60)continue;
    return{provider:'Genie',title:candidate.title,artist:candidate.artist,album:'',url:'https://www.genie.co.kr/detail/songInfo?xgnm='+candidate.id,lyrics,synced:false,language:'Korean'};
   }catch(error){lyricDiag('Genie','Matched song lyrics could not be read',error)}
