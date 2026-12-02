@@ -3169,22 +3169,28 @@ async function findUnboxings(albumRows,artist){
  const found=new Map();
  for(const album of albums){
   for(const artistName of artistNames){
-   const query=[album,artistName].join(' ');
-   secondaryProgress('Searching YouTube album unboxings: '+query+'…');
-   try{
-    const vids=await ytCandidates(query,24);
-    for(const video of vids){
-     if(!video.id||found.has(video.id))continue;
-     // Reject known sub-720p results, but keep videos whose resolution could not be read.
-     const height=Number(video.maxHeight)||0;
-     if(height>0&&height<720)continue;
-     const relevance=unboxingRelevance(video,album,artist);
-     if(relevance<=0)continue;
-     const title=String(video.title||'');
-     const searchLanguage=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i.test(title)?'en':'ko';
-     found.set(video.id,{...video,albumQuery:album,searchQuery:query,searchLanguage,relevance});
-    }
-   }catch(_){}
+   const collect=async(term,language)=>{
+    const query=[album,artistName,term].join(' ');
+    secondaryProgress('Searching YouTube album unboxings: '+query+'…');
+    try{
+     const vids=await ytCandidates(query,24);
+     for(const video of vids){
+      if(!video.id||found.has(video.id))continue;
+      // Reject known sub-720p results, but keep videos whose resolution could not be read.
+      const height=Number(video.maxHeight)||0;
+      if(height>0&&height<720)continue;
+      const relevance=unboxingRelevance(video,album,artist);
+      if(relevance<=0)continue;
+      const title=String(video.title||'');
+      const searchLanguage=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i.test(title)?'en':language;
+      found.set(video.id,{...video,albumQuery:album,searchQuery:query,searchLanguage,relevance});
+     }
+    }catch(_){}
+   };
+   const before=found.size;
+   await collect('unboxing','en');
+   // Try the common Korean album-unboxing term when English discovery finds no exact match.
+   if(found.size===before)await collect('앨범깡','ko');
   }
  }
  const results=[...found.values()];
