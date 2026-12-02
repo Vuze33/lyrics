@@ -585,9 +585,9 @@ function isCompilationArtworkTarget(item={}){
 }
 async function caaScan(rels,groups=[]){
  const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map();
- const MAX_GROUP_REQUESTS=4,MAX_RELEASE_REQUESTS=24;
+ const MAX_GROUP_REQUESTS=4;
  (rels||[]).filter(r=>!isBravoHitsTitle(r.album,r.title,r.name)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
-  if(r?.id&&!uniqueReleases.has(r.id)&&uniqueReleases.size<MAX_RELEASE_REQUESTS)uniqueReleases.set(r.id,r);
+  if(r?.id&&!uniqueReleases.has(r.id))uniqueReleases.set(r.id,r);
  });
  (groups||[]).filter(g=>!isBravoHitsTitle(g.album,g.title,g.name)&&!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g?.primaryType||'Album')).forEach(g=>{
   const gid=g?.gid||g?.id;
@@ -645,7 +645,7 @@ async function caaScan(rels,groups=[]){
   await request('https://coverartarchive.org/release/'+release.id,release,'release');
   if(done<uniqueGroups.size+uniqueReleases.size)await sleep(350);
  }
- return{items,failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size,limit:MAX_GROUP_REQUESTS+MAX_RELEASE_REQUESTS};
+ return{items,failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size};
 }
 function renderAlbums(albums){
  const unique=new Map();
