@@ -1895,14 +1895,72 @@ function parseBugsTimedLyrics(value){
 }
 function extractBugsLyricsFromPage(html){
  const doc=new DOMParser().parseFromString(String(html||''),'text/html');
- const containers=[...doc.querySelectorAll('.lyricsContainer')];
- for(const container of containers){
-  const lyricsNode=container.querySelector('xmp');
-  const raw=lyricsNode?lyricsNode.textContent:container.textContent;
-  const lyrics=normalizeCopyText(raw||'');
-  if(lyrics.length>=60)return lyrics;
+ const cleanCandidate=raw=>{
+  let text=normalizeCopyText(raw||'');
+  const lines=text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const marker=lines.findIndex(line=>/^(?:가사|lyrics?)$/i.test(line.replace(/^#+\s*/,'').trim()));
+  if(marker>=0)text=lines.slice(marker+1).join('\n');
+  text=text.split(/\r?\n/).filter(line=>!(/^(?:가사 오류 제보|가사 신고|이 곡이 담긴 뮤직pd 앨범|lyrics report|report lyrics)$/i.test(line.trim()))).join('\n');
+  text=normalizeCopyText(text);
+  const hangul=(text.match(/[\uAC00-\uD7AF]/g)||[]).length;
+  return text.length>=60&&hangul>=20?text:'';
+ };
+ const selectors=[
+  '.lyricsContainer xmp','.lyricsContainer','#lyrics','.lyrics','.lyric',
+  '.lyrics-content','.lyric-content','[class*="lyrics"]','[id*="lyrics"]'
+ ];
+ for(const selector of selectors){
+  const nodes=[...doc.querySelectorAll(selector)];
+  for(const node of nodes){
+   const xmp=node.matches('xmp')?node:node.querySelector('xmp');
+   const text=cleanCandidate(xmp?.textContent||textFromLyricsNode(node));
+   if(text)return text;
+  }
  }
+ // Bugs has also served lyrics as ordinary page content beneath the Korean "가사" heading.
+ try{
+  const bodyText=textFromLyricsNode(doc.body||doc.documentElement);
+  const text=cleanCandidate(bodyText);
+  if(text)return text;
+ }catch(_){}
  return '';
+}
+
+function bugsTrackPageMetadata(html,fallbackTitle='',fallbackArtist=''){
+ const doc=new DOMParser().parseFromString(String(html||''),'text/html');
+ const heading=providerTextClean(
+  doc.querySelector('h1')?.textContent||
+  doc.querySelector('meta[property="og:title"]')?.getAttribute('content')||
+  doc.title||''
+ ).replace(/\s*[-|]\s*벅스.*$/i,'').trim();
+ const artistLink=doc.querySelector('a[href*="/artist/"]');
+ const artist=providerTextClean(artistLink?.textContent||'')||fallbackArtist;
+ const title=heading.split(/\s*\/\s*/)[0]?.trim()||fallbackTitle;
+ return{title:title||fallbackTitle,artist};
+}
+async function bugsIndexedSearch(track,artist){
+ const queries=[
+  'site:music.bugs.co.kr/track "'+track+'" "'+artist+'"',
+  'site:music.bugs.co.kr/track "'+track+'"'
+ ];
+ let lastError=null;
+ for(const query of queries){
+  const urls=await indexedLyricPageUrls(query,'music.bugs.co.kr',url=>/^\/track\/\d+\/?$/i.test(url.pathname),8);
+  for(const url of urls){
+   try{
+    const html=await fetchLyricsSourcePage(url.href);
+    const meta=bugsTrackPageMetadata(html,track,artist);
+    const pageArtistScore=artistNameMatchScore(meta.artist,artist);
+    const lyrics=extractBugsLyricsFromPage(html);
+    // Search-engine results already matched the query; verify the Bugs artist and Korean lyric block.
+    if(lyrics&&pageArtistScore>=70){
+     return{provider:'Bugs',title:meta.title||track,artist:meta.artist||artist,album:'',url:url.href,lyrics,synced:false,language:'Korean'};
+    }
+   }catch(error){lastError=error}
+  }
+ }
+ if(lastError)lyricDiag('Bugs','Indexed Bugs track-page fallback failed',lastError);
+ return null;
 }
 function bugsSearchListFromResponse(data){
  if(Array.isArray(data?.list))return data.list;
@@ -1956,11 +2014,13 @@ async function bugsLyricsSearch(track,artist){
     if(!title||(!albumId&&!/^\d+$/.test(trackId)))return;
     const exactTitle=norm(title)===norm(track);
     const artistMatch=artistNames.some(name=>artistNameMatchScore(name,artist)>=70)||artistNameMatchScore(songArtist,artist)>=70;
-    const score=matchScore(title,songArtist,track,artist)+(queryIndex===0?8:0);
-    if(!exactTitle&&score<125)return;
+    // Korean catalogues may return the native Hangul title (e.g. 낙원) for an English alias (Paradise).
+    const koreanAliasTitle=!!(queryIndex===0&&artistMatch&&hasKoreanText(title)&&/[a-z]/i.test(track));
+    const score=matchScore(title,songArtist,track,artist)+(queryIndex===0?8:0)+(koreanAliasTitle?30:0);
+    if(!exactTitle&&score<125&&!koreanAliasTitle)return;
     const key=trackId&&/^\d+$/.test(trackId)?'t:'+trackId:'a:'+albumId+'|'+norm(title);
     const previous=candidates.get(key);
-    const candidate={id:/^\d+$/.test(trackId)?trackId:'',albumId,title,artist:songArtist,artistNames,score,exactTitle,artistMatch,combinedQuery:queryIndex===0};
+    const candidate={id:/^\d+$/.test(trackId)?trackId:'',albumId,title,artist:songArtist,artistNames,score,exactTitle,artistMatch,koreanAliasTitle,combinedQuery:queryIndex===0};
     if(!previous)candidates.set(key,candidate);
     else{
      const chosen=Number(candidate.artistMatch)>Number(previous.artistMatch)||candidate.score>previous.score?candidate:previous;
@@ -1972,6 +2032,7 @@ async function bugsLyricsSearch(track,artist){
  const ranked=[...candidates.values()].sort((a,b)=>
   Number(b.artistMatch)-Number(a.artistMatch)||
   Number(b.exactTitle)-Number(a.exactTitle)||
+  Number(b.koreanAliasTitle)-Number(a.koreanAliasTitle)||
   Number(b.combinedQuery)-Number(a.combinedQuery)||
   b.score-a.score
  ).slice(0,12);
@@ -2043,10 +2104,11 @@ async function bugsLyricsSearch(track,artist){
    return{provider:'Bugs',title:candidate.title,artist:candidate.artist||artist,album:'',url:'https://music.bugs.co.kr/track/'+candidate.id,lyrics,synced,language:'Korean'};
   }
  }
- if(!lyricDiagnostics['Bugs']){
-  if(!resolved.length)lyricDiag('Bugs','No Bugs track ID could be resolved',lastError||'The mobile search results did not lead to a matching album track.');
-  else lyricDiag('Bugs','Matched track lyrics could not be read',lyricError||'The Bugs lyrics API and track-page fallback returned no usable lyrics.');
- }
+ lyricDiag('Bugs','API and regular track-page attempts exhausted',!resolved.length?(lastError||'The mobile search results did not lead to a matching album track.'):(lyricError||'The Bugs lyrics API and regular track-page fallback returned no usable lyrics.'));
+ const indexed=await bugsIndexedSearch(track,artist).catch(error=>{lyricDiag('Bugs','Indexed fallback failed',error);return null});
+ if(indexed){delete lyricDiagnostics['Bugs'];return indexed}
+ if(!resolved.length)lyricDiag('Bugs','No Bugs track ID could be resolved',lastError||'The mobile search results and indexed search did not lead to a matching track.');
+ else lyricDiag('Bugs','Matched track lyrics could not be read',lyricError||'The Bugs lyrics API and track-page fallbacks returned no usable lyrics.');
  return null;
 }
 
@@ -3196,14 +3258,27 @@ async function run(){
   const korean=detectedLanguage==='ko';
   const hindi=detectedLanguage==='hi';
   const french=detectedLanguage==='fr';
-  if(hindi||korean||french){
+  const koreanArtistName=musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist);
+  const koreanArtistAliasAvailable=hasKoreanText(koreanArtistName);
+  const koreanCatalogFallback=!korean&&koreanArtistAliasAvailable&&(detectedLanguage==='unknown'||detectedLanguage==='en');
+  if(hindi||korean||french||koreanCatalogFallback){
    status(hindi
     ?'Adding HindiTracks to the regular Genius/Letras lyric results…'
     :korean
      ?'Adding Genie and Bugs using the MusicBrainz Korean artist name…'
-     :'Adding Paroles.net for French lyrics…');
-   const koreanArtistName=korean?musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist):queryArtist;
-   const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,detectedLanguage,koreanArtistName);
+     :french
+      ?'Adding Paroles.net for French lyrics…'
+      :'Checking the Korean Bugs catalogue using the MusicBrainz Hangul artist alias…');
+   let regionalResults=[];
+   if(korean)regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,'ko',koreanArtistName);
+   else if(koreanCatalogFallback){
+    const bugsResult=await bugsLyricsSearch(queryTrack,koreanArtistName).catch(error=>{
+     if(session.stopped)throw error;
+     lyricDiag('Bugs','Korean artist-alias fallback failed',error);
+     return null;
+    });
+    if(bugsResult&&hasKoreanText(bugsResult.lyrics))regionalResults=[bugsResult];
+   }else regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,detectedLanguage,koreanArtistName);
    assertSearchActive(session);
    const combinedLyricsBox=renderAdditionalLyrics([...(additionalLyrics.results||[]),...regionalResults],additionalLyrics.checks||[]);
    additionalLyricsSlot.replaceChildren();
