@@ -3200,11 +3200,12 @@ async function run(){
    const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid);bookletSlot.appendChild(art);
   }
 
-  if(activeSearch.albums.length&&(detectedLanguage==='en'||detectedLanguage==='ko')){
-   secondaryProgress('Booklet scan finished. Searching YouTube with album + artist only; filtering English and Korean unboxings…');
+  const shouldSearchEnglishKoreanUnboxings=['en','ko','unknown'].includes(detectedLanguage);
+  if(activeSearch.albums.length&&shouldSearchEnglishKoreanUnboxings){
+   secondaryProgress('Booklet scan finished. Searching YouTube with album + artist; keeping English and Korean unboxings…');
    try{const unboxings=await findUnboxings(activeSearch.albums,queryArtist);assertSearchActive(session);appendExtra(unboxings)}catch(e){if(session.stopped)throw e}
   }else if(activeSearch.albums.length){
-   secondaryProgress('Skipping YouTube unboxings — this search is not an English- or Korean-language track.');
+   secondaryProgress('Skipping English/Korean YouTube unboxings — detected track language: '+detectedLanguage+'.');
   }
   if(indonesian){
    secondaryProgress('Indonesian detected — searching Irama Nusantara…');
