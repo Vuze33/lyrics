@@ -2016,6 +2016,7 @@ async function bugsLyricsSearch(track,artist){
     const artistMatch=artistNames.some(name=>artistNameMatchScore(name,artist)>=70)||artistNameMatchScore(songArtist,artist)>=70;
     // Korean catalogues may return the native Hangul title (e.g. 낙원) for an English alias (Paradise).
     const koreanAliasTitle=!!(artistMatch&&hasKoreanText(title)&&/[a-z]/i.test(track));
+    if(queryIndex>0&&!artistMatch)return;
     const score=matchScore(title,songArtist,track,artist)+(queryIndex===0?8:0)+(koreanAliasTitle?30:0);
     if(!exactTitle&&score<125&&!koreanAliasTitle)return;
     const key=trackId&&/^\d+$/.test(trackId)?'t:'+trackId:'a:'+albumId+'|'+norm(title);
