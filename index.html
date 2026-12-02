@@ -1012,29 +1012,7 @@ function musicaComPageTitleAndArtist(page,fallbackTitle,fallbackArtist){
  }
  return{title,artist};
 }
-async function musicaComIndexedSearchPages(track,artist){
- const queries=[
-  'site:musica.com/letras.asp "'+track+'" "'+artist+'"',
-  'site:musica.com/letras.asp?letra= "'+track+'"',
-  'site:musica.com/letras.asp?letras= "'+artist+'"'
- ];
- const pages=[];
- const engines=[
-  'https://www.google.com/search?q=',
-  'https://www.bing.com/search?q=',
-  'https://html.duckduckgo.com/html/?q='
- ];
- for(const query of queries){
-  for(const engine of engines){
-   const target=engine+encodeURIComponent(query);
-   try{
-    const body=await fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},16000);
-    if(body&&body.length>80)pages.push({body,source:'search index',url:target});
-   }catch(error){lyricDiag('Musica.com','Indexed search request failed',error)}
-  }
- }
- return pages;
-}
+
 async function musicaComSearch(track,artist){
  const query=String(track+' '+artist).trim();
  if(!query)return null;
@@ -1054,15 +1032,9 @@ async function musicaComSearch(track,artist){
    const artists=musicaComArtistPageCandidates(page.body,page.url,artist);
    artists.forEach(x=>artistCandidates.set(x.url,x));
   }
-  if(songCandidates.size||artistCandidates.size)break;
  }
  if(!songCandidates.size&&!artistCandidates.size){
-  lyricDiag('Musica.com','Trying indexed song and artist search');
-  const pages=await musicaComIndexedSearchPages(track,artist);
-  for(const page of pages){
-   musicaComCandidateList(page.body,page.url,track,artist).forEach(x=>songCandidates.set(x.url,x));
-   musicaComArtistPageCandidates(page.body,page.url,artist).forEach(x=>artistCandidates.set(x.url,x));
-  }
+  lyricDiag('Musica.com','No song link found in Musica.com search HTML; checking artist results');
  }
  const trySongPages=async candidates=>{
   for(const item of [...candidates.values()].sort((a,b)=>b.score-a.score).slice(0,12)){
