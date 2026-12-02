@@ -2495,9 +2495,8 @@ async function run(){
   const releasePriority=r=>{
    const rank=albumMatchRank(r);
    const formats=(r.fmts||[]).join(' ').toLowerCase();
-   const physical=/\b(?:cd|vinyl|cassette|blu[ -]?ray|dvd)\b/i.test(formats);
-   const digital=/\b(?:digital media|file|streaming)\b/i.test(formats);
-   return (rank>=0?1200-rank*100:0)+(preferredGroupIds.has(r.gid)?500:0)+(physical?60:0)-(digital?20:0);
+   const formatPriority=/\bcd\b/i.test(formats)?120:/\b(?:blu[ -]?ray|dvd)\b/i.test(formats)?100:/\bvinyl\b/i.test(formats)?60:/\bcassette\b/i.test(formats)?30:/\b(?:digital media|file|streaming)\b/i.test(formats)?-40:0;
+   return (rank>=0?1200-rank*100:0)+(preferredGroupIds.has(r.gid)?500:0)+formatPriority;
   };
   const rels=[...releaseMap.values()].filter(r=>!isBravoHitsTitle(r.album,r.title,r.name)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).sort((a,b)=>releasePriority(b)-releasePriority(a));
   const groupPriority=g=>{
