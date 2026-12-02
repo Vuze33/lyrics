@@ -1565,10 +1565,12 @@ function normalizeCopyText(value){
 function isLyricSectionHeading(line){
  const match=String(line||'').trim().match(/^[\[({【「『]\s*(.*?)\s*[\])}】」』]$/u);
  if(!match)return false;
+ const rawLabel=String(match[1]||'').normalize('NFKC').toLocaleLowerCase().trim();
  const label=norm(match[1]).replace(/ı/g,'i').replace(/ß/g,'ss');
- if(!label)return false;
+ if(!label&&!rawLabel)return false;
  const starts=/^(?:verse|pre chorus|post chorus|chorus|bridge|outro|intro|refrain|hook|instrumental|interlude|breakdown|guitar solo|solo|spoken word|rap|build|drop|tag|ending|coda|reprise|ad lib|repeat(?:ed)? chorus|verso|versos|estrofa|estrofas|pre coro|post coro|coro|coros|puente|estribillo|estribillos|introduccion|interludio|salida|estrofe|pre refrao|pos refrao|refrao|ponte|strofa|strofe|pre ritornello|post ritornello|ritornello|couplet|pre refrain|post refrain|refrain|pont|strophe|vorrefrain|nachrefrain|brucke|kita|nakarat|on nakarat|once nakarat|kopru|giris|cikis|enstrumantal|bait|reff|bagian|kuplet|pripev|bridzh|vstuplenie|proigrysh|koncovka|куплет|припев|бридж|вступление|проигрыш|концовка|المقطع|الكورس|الجسر|المقدمة|الخاتمة|اللازمة|主歌|副歌|前奏|间奏|間奏|桥段|橋段|尾奏|前副歌|尾声|aメロ|bメロ|cメロ|サビ|大サビ|落ちサビ|イントロ|アウトロ|ブリッジ|ラップ|절|후렴|프리코러스|브릿지|간주|인트로|아웃트로|랩|도입부|마무리|मुखड़ा|अंतरा|कोरस|ब्रिज|प्रस्तावना|समापन|স্তবক|কোরাস|সেতু|সূচনা|সমাপ্তি|κουπλε|ρεφρεν|γεφυρα|εισαγωγη|zwrotka|refren|most|wstep|zakonczenie|refrein|brug|strofa|uvod|zavrsnica|stanza|ritornello|estribillo|coro|refrain|couplet)(?:\s|$)/u;
- return starts.test(label);
+ const nonLatin=/^(?:(?:\d+\s*)?(?:절|후렴|프리코러스|브릿지|간주|인트로|아웃트로|랩|도입부|마무리)|(?:サビ|大サビ|落ちサビ|Aメロ|Bメロ|Cメロ|イントロ|アウトロ|ブリッジ|ラップ|間奏|前奏|後奏)|(?:मुखड़ा|अंतरा|कोरस|ब्रिज|प्रस्तावना|समापन)|(?:স্তবক|কোরাস|সেতু|সূচনা|সমাপ্তি)|(?:ท่อน|ฮุก|บริดจ์|อินโทร|เอาต์โทร)|(?:đoạn|điệp khúc|lời bài hát)|(?:kuplet|refren|zwrotka)|(?:κουπλέ|ρεφρέν|γέφυρα|εισαγωγή))/u;
+ return starts.test(label)||nonLatin.test(rawLabel);
 }
 function stripLyricSectionHeadings(value){
  return normalizeCopyText(value);
