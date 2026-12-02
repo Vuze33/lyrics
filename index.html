@@ -1947,7 +1947,7 @@ function bugsTrackPageMetadata(html,fallbackTitle='',fallbackArtist=''){
 }
 function bugsKoreanTrackAliasesFromText(track,value){
  const source=String(value||'');
- const escaped=String(track||'').replace(/[.*+?^$()|[\]\\]/g,'\\async function bugsIndexedSearch(track,artist){');
+ const escaped=String(track||'').replace(/[.*+?^$()|[\\]\\\\]/g,char=>'\\\\'+char);
  if(!escaped||!/[a-z]/i.test(track))return[];
  const aliases=[];
  const add=value=>{
