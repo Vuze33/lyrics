@@ -1945,11 +1945,64 @@ function bugsTrackPageMetadata(html,fallbackTitle='',fallbackArtist=''){
  const title=heading.split(/\s*\/\s*/)[0]?.trim()||fallbackTitle;
  return{title:title||fallbackTitle,artist};
 }
-async function bugsIndexedSearch(track,artist){
- const queries=[
-  'site:music.bugs.co.kr/track "'+track+'" "'+artist+'"',
-  'site:music.bugs.co.kr/track "'+track+'"'
- ];
+function bugsKoreanTrackAliasesFromText(track,value){
+ const source=String(value||'');
+ const escaped=String(track||'').replace(/[.*+?^$()|[\]\\]/g,'\\async function bugsIndexedSearch(track,artist){');
+ if(!escaped||!/[a-z]/i.test(track))return[];
+ const aliases=[];
+ const add=value=>{
+  const alias=String(value||'').replace(/\s+/g,' ').trim().replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g,'');
+  if(alias&&hasHangulText(alias)&&norm(alias)!==norm(track)&&alias.length<=48&&!aliases.some(x=>norm(x)===norm(alias)))aliases.push(alias);
+ };
+ const after=new RegExp(escaped+'\\s*[（(]\\s*([^()（）]{1,48})\\s*[)）]','giu');
+ for(const match of source.matchAll(after))add(match[1]);
+ const before=new RegExp('[（(]\\s*([^()（）]{1,48})\\s*[)）]\\s*'+escaped,'giu');
+ for(const match of source.matchAll(before))add(match[1]);
+ return aliases.slice(0,5);
+}
+async function bugsSearchKoreanTrackAliases(track,artist){
+ if(!track||!/[a-z]/i.test(track))return[];
+ const names=artistSearchNames(artist).filter(Boolean).slice(0,3);
+ if(!names.length)return[];
+ const queries=[...new Set(names.map(name=>'"'+track+'" "'+name+'"'))];
+ for(const query of queries){
+  for(const engine of ['https://www.google.com/search?','https://www.bing.com/search?']){
+   try{
+    const target=engine+new URLSearchParams({q:query});
+    const html=await fetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'text/html,application/xhtml+xml'}},12000);
+    const doc=new DOMParser().parseFromString(html,'text/html');
+    const blocks=[...doc.querySelectorAll('div.MjjYud,li.b_algo,div.g')];
+    if(!blocks.length){
+     doc.querySelectorAll('h3').forEach(heading=>{
+      const block=heading.closest('li.b_algo,div.MjjYud,div.g')||heading.parentElement?.parentElement;
+      if(block&&!blocks.includes(block))blocks.push(block);
+     });
+    }
+    for(const block of blocks){
+     const heading=String(block.querySelector('h3')?.textContent||'').replace(/\s+/g,' ').trim();
+     const body=String(block.textContent||'').replace(/\s+/g,' ').trim();
+     const combined=heading+' '+body;
+     const combinedKey=norm(combined);
+     if(!combinedKey.includes(norm(track)))continue;
+     if(!names.some(name=>combinedKey.includes(norm(name))))continue;
+     const aliases=[...bugsKoreanTrackAliasesFromText(track,heading),...bugsKoreanTrackAliasesFromText(track,body)];
+     const unique=[...new Map(aliases.map(alias=>[norm(alias),alias])).values()];
+     if(unique.length)return unique;
+    }
+   }catch(error){
+    if(error?.name==='AbortError')throw error;
+   }
+  }
+ }
+ return[];
+}
+
+async function bugsIndexedSearch(track,artist,trackAliases=[]){
+ const titles=[...new Set([track,...trackAliases].map(value=>String(value||'').trim()).filter(Boolean))];
+ const queries=titles.flatMap(title=>[
+  'site:music.bugs.co.kr/track "'+title+'" "'+artist+'"',
+  'site:music.bugs.co.kr/track "'+title+'"'
+ ]);
  let lastError=null;
  for(const query of queries){
   const urls=await indexedLyricPageUrls(query,'music.bugs.co.kr',url=>/^\/track\/\d+\/?$/i.test(url.pathname),8);
@@ -2003,7 +2056,22 @@ function bugsTrackInfoFromRow(row){
 }
 async function bugsLyricsSearch(track,artist){
  delete lyricDiagnostics['Bugs'];
- const queries=[...new Set([String(track+' '+artist).trim(),String(track).trim()].filter(Boolean))];
+ const discoveredAliases=await bugsSearchKoreanTrackAliases(track,artist).catch(error=>{
+  if(error?.name==='AbortError')throw error;
+  lyricDiag('Bugs','Korean alternate-title lookup failed',error);
+  return[];
+ });
+ const trackNames=[...new Map([track,...discoveredAliases].map(value=>[norm(value),String(value||'').trim()]).filter(([key,value])=>key&&value)).values()];
+ const artistNames=artistSearchNames(artist);
+ const hangulArtist=artistNames.find(hasHangulText)||artist;
+ const romanArtist=artistNames.find(name=>/[a-z]/i.test(name)&&!hasHangulText(name));
+ const bilingualArtist=romanArtist&&hasHangulText(hangulArtist)?romanArtist+' ('+hangulArtist+')':String(artist||'').trim();
+ const bilingualQuery=bilingualArtist+' - '+track+(discoveredAliases.length?' ('+discoveredAliases.join(', ')+')':'');
+ const queries=[...new Set([
+  bilingualQuery,
+  ...trackNames.map(title=>String(title+' '+artist).trim()),
+  ...trackNames
+ ].filter(Boolean))];
  const candidates=new Map();
  let lastError=null;
  for(let queryIndex=0;queryIndex<queries.length;queryIndex++){
@@ -2019,13 +2087,13 @@ async function bugsLyricsSearch(track,artist){
     const artistNames=Array.isArray(item?.artists)?item.artists.map(row=>String(row?.artist_nm||row?.name||'').trim()).filter(Boolean):[];
     const songArtist=artistNames.join(', ')||String(item?.artist_nm||item?.artist||'').trim();
     if(!title||(!albumId&&!/^\d+$/.test(trackId)))return;
-    const exactTitle=norm(title)===norm(track);
+    const exactTitle=trackNames.some(name=>norm(title)===norm(name));
     const artistMatch=artistNames.some(name=>artistNameMatchScore(name,artist)>=70)||artistNameMatchScore(songArtist,artist)>=70;
     // Korean catalogues may return the native Hangul title (e.g. 낙원) for an English alias (Paradise).
-    const koreanAliasTitle=!!(artistMatch&&hasKoreanText(title)&&/[a-z]/i.test(track));
+    const koreanAliasTitle=!!(artistMatch&&trackNames.slice(1).some(name=>norm(title)===norm(name))&&hasHangulText(title));
     // Always require the catalogue artist to match; an exact title (e.g. Paradise) is not enough.
     if(!artistMatch)return;
-    const score=matchScore(title,songArtist,track,artist)+(queryIndex===0?8:0)+(koreanAliasTitle?30:0);
+    const score=Math.max(...trackNames.map(name=>matchScore(title,songArtist,name,artist)))+(queryIndex===0?8:0)+(koreanAliasTitle?30:0);
     if(!exactTitle&&score<125&&!koreanAliasTitle)return;
     const key=trackId&&/^\d+$/.test(trackId)?'t:'+trackId:'a:'+albumId+'|'+norm(title);
     const previous=candidates.get(key);
@@ -2076,9 +2144,9 @@ async function bugsLyricsSearch(track,artist){
     rows.forEach(row=>{
      const info=bugsTrackInfoFromRow(row);
      if(!info.id||!info.title)return;
-     const exactTitle=norm(info.title)===norm(track);
+     const exactTitle=trackNames.some(name=>norm(info.title)===norm(name));
      const artistMatch=artistNameMatchScore(info.artist,artist)>=70;
-     const score=matchScore(info.title,info.artist,track,artist);
+     const score=Math.max(...trackNames.map(name=>matchScore(info.title,info.artist,name,artist)));
      if(!artistMatch)return;
      if(!exactTitle&&score<145)return;
      legacyCandidates.push({...info,score,exactTitle,artistMatch});
@@ -2114,7 +2182,7 @@ async function bugsLyricsSearch(track,artist){
   }
  }
  lyricDiag('Bugs','API and regular track-page attempts exhausted',!resolved.length?(lastError||'The mobile search results did not lead to a matching album track.'):(lyricError||'The Bugs lyrics API and regular track-page fallback returned no usable lyrics.'));
- const indexed=await bugsIndexedSearch(track,artist).catch(error=>{lyricDiag('Bugs','Indexed fallback failed',error);return null});
+ const indexed=await bugsIndexedSearch(track,artist,trackNames.slice(1)).catch(error=>{lyricDiag('Bugs','Indexed fallback failed',error);return null});
  if(indexed){delete lyricDiagnostics['Bugs'];return indexed}
  if(!resolved.length)lyricDiag('Bugs','No Bugs track ID could be resolved',lastError||'The mobile search results and indexed search did not lead to a matching track.');
  else lyricDiag('Bugs','Matched track lyrics could not be read',lyricError||'The Bugs lyrics API and track-page fallbacks returned no usable lyrics.');
