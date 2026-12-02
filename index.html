@@ -1996,7 +1996,7 @@ function bugsTrackInfoFromRow(row){
 }
 async function bugsLyricsSearch(track,artist){
  delete lyricDiagnostics['Bugs'];
- const queries=hasKoreanText(artist)?[String(track+' '+artist).trim()]:[...new Set([String(track+' '+artist).trim(),String(track).trim()])];
+ const queries=[...new Set([String(track+' '+artist).trim(),String(track).trim()].filter(Boolean))];
  const candidates=new Map();
  let lastError=null;
  for(let queryIndex=0;queryIndex<queries.length;queryIndex++){
@@ -2015,7 +2015,7 @@ async function bugsLyricsSearch(track,artist){
     const exactTitle=norm(title)===norm(track);
     const artistMatch=artistNames.some(name=>artistNameMatchScore(name,artist)>=70)||artistNameMatchScore(songArtist,artist)>=70;
     // Korean catalogues may return the native Hangul title (e.g. 낙원) for an English alias (Paradise).
-    const koreanAliasTitle=!!(queryIndex===0&&artistMatch&&hasKoreanText(title)&&/[a-z]/i.test(track));
+    const koreanAliasTitle=!!(artistMatch&&hasKoreanText(title)&&/[a-z]/i.test(track));
     const score=matchScore(title,songArtist,track,artist)+(queryIndex===0?8:0)+(koreanAliasTitle?30:0);
     if(!exactTitle&&score<125&&!koreanAliasTitle)return;
     const key=trackId&&/^\d+$/.test(trackId)?'t:'+trackId:'a:'+albumId+'|'+norm(title);
