@@ -258,8 +258,15 @@ function artistNameSimilarity(left,right){
 }
 function artistSearchNames(artist){
  const input=String(artist||'').trim();
- const active=typeof activeSearch!=='undefined'&&activeSearch&&norm(activeSearch.artist)===norm(input)
-  ?(activeSearch.artistNames||[]):[];
+ const search=typeof activeSearch!=='undefined'&&activeSearch?activeSearch:null;
+ const activeNames=search?.artistNames||[];
+ const koreanAlias=search?musicBrainzKoreanArtistName(search.artistIdentity,search.artist):'';
+ const sameActiveArtist=!!(search&&(
+  norm(search.artist)===norm(input)||
+  norm(koreanAlias)===norm(input)||
+  activeNames.some(name=>norm(name)===norm(input))
+ ));
+ const active=sameActiveArtist?[search.artist,...activeNames,koreanAlias]:[];
  const names=[input,...active].filter(Boolean),seen=new Set(),out=[];
  names.forEach(name=>{
   const value=String(name||'').trim(),key=norm(value);
@@ -2016,7 +2023,8 @@ async function bugsLyricsSearch(track,artist){
     const artistMatch=artistNames.some(name=>artistNameMatchScore(name,artist)>=70)||artistNameMatchScore(songArtist,artist)>=70;
     // Korean catalogues may return the native Hangul title (e.g. 낙원) for an English alias (Paradise).
     const koreanAliasTitle=!!(artistMatch&&hasKoreanText(title)&&/[a-z]/i.test(track));
-    if(queryIndex>0&&!artistMatch)return;
+    // Always require the catalogue artist to match; an exact title (e.g. Paradise) is not enough.
+    if(!artistMatch)return;
     const score=matchScore(title,songArtist,track,artist)+(queryIndex===0?8:0)+(koreanAliasTitle?30:0);
     if(!exactTitle&&score<125&&!koreanAliasTitle)return;
     const key=trackId&&/^\d+$/.test(trackId)?'t:'+trackId:'a:'+albumId+'|'+norm(title);
@@ -2051,10 +2059,9 @@ async function bugsLyricsSearch(track,artist){
     const apiArtistMatch=candidate.artistNames.some(name=>artistNameMatchScore(row.artist,name)>=82);
     const userArtistMatch=artistNameMatchScore(row.artist,artist)>=70;
     return{...row,exactTitle,titleScore,apiArtistMatch,userArtistMatch};
-   }).filter(row=>row.exactTitle||row.titleScore>=130)
+   }).filter(row=>(row.apiArtistMatch||row.userArtistMatch)&&(row.exactTitle||row.titleScore>=130))
     .sort((a,b)=>Number(b.apiArtistMatch)-Number(a.apiArtistMatch)||Number(b.userArtistMatch)-Number(a.userArtistMatch)||Number(b.exactTitle)-Number(a.exactTitle)||b.titleScore-a.titleScore)[0];
    if(!match)continue;
-   if(!match.apiArtistMatch&&!match.userArtistMatch&&!candidate.combinedQuery)continue;
    resolved.push({...candidate,id:match.id,title:match.title,artist:match.artist||candidate.artist});
   }catch(error){lastError=error}
  }
@@ -2072,7 +2079,8 @@ async function bugsLyricsSearch(track,artist){
      const exactTitle=norm(info.title)===norm(track);
      const artistMatch=artistNameMatchScore(info.artist,artist)>=70;
      const score=matchScore(info.title,info.artist,track,artist);
-     if(!exactTitle&&!artistMatch&&score<145)return;
+     if(!artistMatch)return;
+     if(!exactTitle&&score<145)return;
      legacyCandidates.push({...info,score,exactTitle,artistMatch});
     });
    }catch(error){lastError=error}
