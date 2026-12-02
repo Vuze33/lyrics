@@ -11,7 +11,7 @@
 main{max-width:1180px;margin:0 auto;padding:24px 16px 60px}h1{font-size:27px;margin:0 0 4px}h2{font-size:19px;margin:28px 0 10px}h3{font-size:15px;margin:0;overflow-wrap:anywhere}
 .muted{color:var(--muted);font-size:13px}.bar{display:grid;grid-template-columns:2fr 2fr auto;gap:10px;margin:16px 0 8px}
 input,button{font:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);min-width:0}
-button{cursor:pointer}button.go{background:#1DB954;color:#fff;border-color:#1DB954;font-weight:700}button.go:hover{background:#1ed760;border-color:#1ed760}button:disabled{opacity:.55;cursor:wait}
+button{cursor:pointer}button.go{background:#1DB954;color:#fff;border-color:#1DB954;font-weight:700}button.go:hover{background:#1ed760;border-color:#1ed760}button.go.stop{background:#c62828;color:#fff;border-color:#c62828;font-weight:700}button.go.stop:hover{background:#b71c1c;border-color:#b71c1c}button:disabled{opacity:.55;cursor:wait}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 h1 a{color:inherit;text-decoration:none;cursor:pointer}h1 a:hover{color:var(--accent)}
 a{color:var(--accent);overflow-wrap:anywhere}#status{margin:12px 0;min-height:22px}
@@ -86,16 +86,46 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 const $=s=>document.querySelector(s);
 const E=(t,c,x)=>{const n=document.createElement(t);if(c)n.className=c;if(x!==undefined)n.textContent=x;return n};
 const A=(h,x)=>{const a=E('a','',x);a.href=h;a.target='_blank';a.rel='noopener noreferrer';return a};
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let runningSearch=null;
+const sleep=ms=>new Promise((resolve,reject)=>{
+ const signal=runningSearch?.controller?.signal;
+ if(!signal){setTimeout(resolve,ms);return}
+ if(signal.aborted){const error=new Error('Search stopped');error.name='AbortError';reject(error);return}
+ const timer=setTimeout(done,ms);
+ function done(){signal.removeEventListener('abort',aborted);resolve()}
+ function aborted(){clearTimeout(timer);signal.removeEventListener('abort',aborted);const error=new Error('Search stopped');error.name='AbortError';reject(error)}
+ signal.addEventListener('abort',aborted,{once:true});
+});
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){status('Browser storage is full; export saved marks and clear some space.')}}};
 const ok=u=>/^https?:\/\//i.test(u||'')?u:'';
 const norm=s=>(s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const searchFold=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
 const esc=s=>String(s??'');
 let marks=store.get('vbf_marks',{}),activeSearch={track:'',artist:'',albums:[],albumNames:[]},mbLast=0;
-const status=t=>$('#status').textContent=t;
-function secondaryProgress(t){const el=$('#secondaryStatus');if(el)el.textContent=t;else status(t)}
-async function fetchText(url,opts={},timeout=12000){const ctl=typeof AbortController!=='undefined'?new AbortController():null;const timer=ctl?setTimeout(()=>ctl.abort(),timeout):null;try{const r=await fetch(url,{...opts,...(ctl?{signal:ctl.signal}:{})});if(!r.ok)throw new Error(`HTTP ${r.status}`);return await r.text()}finally{if(timer)clearTimeout(timer)}}
+const status=t=>{if(runningSearch?.stopped)return;$('#status').textContent=t};
+function secondaryProgress(t){if(runningSearch?.stopped)return;const el=$('#secondaryStatus');if(el)el.textContent=t;else status(t)}
+function assertSearchActive(session){
+ if(!session||session.stopped||runningSearch!==session){const error=new Error('Search stopped');error.name='AbortError';throw error}
+}
+async function fetchText(url,opts={},timeout=12000){
+ const ctl=typeof AbortController!=='undefined'?new AbortController():null;
+ const parentSignal=opts.signal||runningSearch?.controller?.signal||null;
+ const timer=ctl?setTimeout(()=>ctl.abort(),timeout):null;
+ let onParentAbort=null;
+ if(ctl&&parentSignal){
+  if(parentSignal.aborted)ctl.abort();
+  else{onParentAbort=()=>ctl.abort();parentSignal.addEventListener('abort',onParentAbort,{once:true})}
+ }
+ try{
+  const signal=ctl?ctl.signal:parentSignal;
+  const r=await fetch(url,{...opts,...(signal?{signal}:{})});
+  if(!r.ok)throw new Error(`HTTP ${r.status}`);
+  return await r.text();
+ }finally{
+  if(timer)clearTimeout(timer);
+  if(onParentAbort)parentSignal.removeEventListener('abort',onParentAbort);
+ }
+}
 async function fetchJSON(url,opts={},timeout=12000){const raw=await fetchText(url,opts,timeout);try{return JSON.parse(raw)}catch(e){throw new Error('The source returned a non-JSON response.')}}
 const withFormat=url=>{const u=new URL(url,'https://secondhandsongs.com');u.searchParams.set('format','json');return u.toString()};
 function isBravoHitsTitle(...values){return /\bbravo\s*hits?\b/i.test(values.filter(Boolean).join(' '))}
@@ -130,13 +160,13 @@ async function mb(path){
  for(let attempt=0;attempt<4;attempt++){
   for(const requestUrl of [url,'https://proxy.cors.dev/'+url]){
    try{
-    const response=await fetch(requestUrl,{headers:{Accept:'application/json'},cache:'no-store'});
+    const response=await fetch(requestUrl,{headers:{Accept:'application/json'},cache:'no-store',...(runningSearch?.controller?.signal?{signal:runningSearch.controller.signal}:{})});
     if(response.status===404)return null;
     if(!response.ok){lastError=new Error('MusicBrainz HTTP '+response.status);continue}
     const data=await response.json();
     if(data?.error||data?.errors){lastError=new Error(String(data.error||data.errors));continue}
     return data;
-   }catch(error){lastError=error}
+   }catch(error){if(runningSearch?.controller?.signal?.aborted)throw error;lastError=error}
   }
   if(attempt<3)await sleep(1400*(attempt+1));
  }
@@ -2693,13 +2723,20 @@ async function run(){
  const track=$('#track').value.trim(),artist=$('#artist').value.trim();
  const queryTrack=searchFold(track),queryArtist=searchFold(artist);
  if(!track||!artist){status('Enter both a track name and an artist name.');return}
- const out=$('#out');out.replaceChildren();$('#go').disabled=true;activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};
+ if(runningSearch&&!runningSearch.stopped)return;
+ const session={controller:new AbortController(),stopped:false};
+ runningSearch=session;
+ const button=$('#go');
+ button.disabled=false;button.textContent='Stop search';button.classList.add('stop');
+ const out=$('#out');out.replaceChildren();activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};
  try{
   status('Resolving artist name and aliases…');
-  activeSearch.artistIdentity=await resolveArtistIdentity(queryArtist).catch(()=>({id:'',canonical:artist,names:[artist],aliases:[]}));
+  activeSearch.artistIdentity=await resolveArtistIdentity(queryArtist).catch(error=>{if(session.stopped)throw error;return{id:'',canonical:artist,names:[artist],aliases:[]}});
+  assertSearchActive(session);
   activeSearch.artistNames=activeSearch.artistIdentity?.names?.length?activeSearch.artistIdentity.names:[artist];
   status('Searching LRCLIB…');
-  const lrclibResult=await lrclibSearch(queryTrack,queryArtist).catch(error=>({error}));
+  const lrclibResult=await lrclibSearch(queryTrack,queryArtist).catch(error=>{if(session.stopped)throw error;return{error}});
+  assertSearchActive(session);
   const lyricRows=Array.isArray(lrclibResult)?lrclibResult:[];
   const selectedLyric=bestLrclib(lyricRows);
   const lyrics=renderLyrics(lyricRows,track,artist);if(lyrics.box)out.appendChild(lyrics.box);
@@ -2714,12 +2751,14 @@ async function run(){
   status('Checking additional lyric sources and SecondHandSongs…');
   const [additionalLyrics,shsBox]=await Promise.all([
    additionalLyricsPromise,
-   secondHandSearch(queryTrack,queryArtist).catch(()=>null)
+   secondHandSearch(queryTrack,queryArtist).catch(error=>{if(session.stopped)throw error;return null})
   ]);
+  assertSearchActive(session);
   if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
 
   status('Searching YouTube descriptions and comments…');
-  const ytResult=await renderYoutubeLyrics(queryTrack,queryArtist).catch(error=>({error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}));
+  const ytResult=await renderYoutubeLyrics(queryTrack,queryArtist).catch(error=>{if(session.stopped)throw error;return{error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}});
+  assertSearchActive(session);
   youtubeSlot.appendChild(ytResult.box);
   let lyricsFound=lyrics.found||!!ytResult.found||!!additionalLyrics.lyrics?.length;
   const lyricMaterial=[selectedLyric?.plainLyrics,selectedLyric?.syncedLyrics,...(ytResult.lyricsTexts||[]),...(additionalLyrics.lyrics||[])].filter(Boolean).join('\n');
@@ -2733,6 +2772,7 @@ async function run(){
     ?'Adding HindiTracks to the regular Genius/Letras lyric results…'
     :'Adding Genie and Bugs to the regular Genius/Letras lyric results…');
    const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,detectedLanguage);
+   assertSearchActive(session);
    combinedLyricsBox=renderAdditionalLyrics([...(additionalLyrics.results||[]),...regionalResults],additionalLyrics.checks||[]);
    lyricsFound=lyricsFound||regionalResults.some(item=>!!item.lyrics);
   }
@@ -2744,7 +2784,8 @@ async function run(){
   const extraResults=E('div');extraResults.id='secondaryResults';extra.append(progress,extraResults);out.appendChild(extra);
   const appendExtra=node=>{if(node)extraResults.appendChild(node)};
   secondaryProgress('Preparing booklet scan matches in MusicBrainz…');
-  const mbResult=await findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>({error}));
+  const mbResult=await findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{if(session.stopped)throw error;return{error}});
+  assertSearchActive(session);
   const mbData=mbResult?.error?{...mbResult,all:[],vinyl:[]}:mbResult;
   const editions=mbData.all||[];
   const groups=new Map();
@@ -2805,7 +2846,8 @@ async function run(){
   };
   const artGroups=[...(mbData.coverArtGroups||[])].filter(g=>!isBravoHitsTitle(g.album,g.title,g.name)&&!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g.primaryType||'')).sort((a,b)=>groupPriority(b)-groupPriority(a)).slice(0,4);
   let caaResult={items:[],failed:0,checked:0};
-  try{caaResult=await caaScan(rels,artGroups)}catch(error){secondaryProgress('Booklet scan lookup could not be completed: '+error.message)}
+  try{caaResult=await caaScan(rels,artGroups)}catch(error){if(session.stopped)throw error;secondaryProgress('Booklet scan lookup could not be completed: '+error.message)}
+  assertSearchActive(session);
   const imgs=caaResult.items||[];
   const sorted=[...imgs].sort((a,b)=>(!!marks[b.key]-!!marks[a.key])||(Number(b.booklet)-Number(a.booklet)));
   if(sorted.length){
@@ -2815,24 +2857,37 @@ async function run(){
 
   if(activeSearch.albums.length&&(detectedLanguage==='en'||detectedLanguage==='ko')){
    secondaryProgress('Booklet scan finished. Searching English and Korean YouTube unboxings…');
-   try{appendExtra(await findUnboxings(activeSearch.albums,queryArtist))}catch(e){}
+   try{const unboxings=await findUnboxings(activeSearch.albums,queryArtist);assertSearchActive(session);appendExtra(unboxings)}catch(e){if(session.stopped)throw e}
   }else if(activeSearch.albums.length){
    secondaryProgress('Skipping YouTube unboxings — this search is not an English- or Korean-language track.');
   }
   if(indonesian){
    secondaryProgress('Indonesian detected — searching Irama Nusantara…');
-   try{appendExtra(iramaBox(await findIramaNusantara(queryTrack,queryArtist),track,artist))}
-   catch(e){appendExtra(iramaBox([],track,artist))}
+   try{const iramaResults=await findIramaNusantara(queryTrack,queryArtist);assertSearchActive(session);appendExtra(iramaBox(iramaResults,track,artist))}
+   catch(e){if(session.stopped)throw e;appendExtra(iramaBox([],track,artist))}
   }
   secondaryProgress('Checking regional collector archives for exact matches…');
-  try{const collectorMatches=await findCollectorSourceMatches(queryTrack,queryArtist);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){}
+  try{const collectorMatches=await findCollectorSourceMatches(queryTrack,queryArtist);assertSearchActive(session);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){if(session.stopped)throw e}
 
   progress.textContent='Additional searches complete.';
   status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet scan(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
- }catch(e){status('Search error: '+e.message);out.appendChild(E('div','note error',e.stack||e.message))}
- finally{$('#go').disabled=false}
+ }catch(e){if(!session.stopped){status('Search error: '+e.message);out.appendChild(E('div','note error',e.stack||e.message))}}
+ finally{
+  if(runningSearch===session){
+   runningSearch=null;button.disabled=false;button.textContent='Search';button.classList.remove('stop');
+  }
+ }
 }
-$('#go').onclick=run;['track','artist'].forEach(id=>$('#'+id).addEventListener('keydown',e=>{if(e.key==='Enter')run()}));
+function stopSearch(){
+ const session=runningSearch;
+ if(!session||session.stopped)return;
+ session.stopped=true;
+ $('#status').textContent='Search stopped. Results and page state have been kept as they were.';
+ $('#go').textContent='Stopping…';
+ $('#go').disabled=true;
+ session.controller.abort();
+}
+$('#go').onclick=()=>{if(runningSearch&&!runningSearch.stopped)stopSearch();else run()};['track','artist'].forEach(id=>$('#'+id).addEventListener('keydown',e=>{if(e.key==='Enter')run()}));
 $('#home').addEventListener('click',e=>{e.preventDefault();$('#track').value='';$('#artist').value='';$('#out').replaceChildren();status('');activeSearch={track:'',artist:'',albums:[],albumNames:[]};window.scrollTo({top:0,behavior:'smooth'});$('#track').focus()});
 </script>
 </body>
