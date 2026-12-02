@@ -193,7 +193,7 @@ async function resolveArtistIdentity(input){
   }).filter(x=>x.row?.id&&x.similarity>=70)
     .sort((a,b)=>b.similarity-a.similarity||b.apiScore-a.apiScore);
   const best=ranked[0];
-  if(!best){artistIdentityCache.set(key,fallback);return fallback}
+  if(!best)return fallback
   let detail=best.row;
   try{
    const full=await mb('artist/'+best.row.id+'?inc=aliases');
@@ -227,7 +227,6 @@ async function resolveArtistIdentity(input){
   artistIdentityCache.set(key,identity);
   return identity;
  }catch(_){
-  artistIdentityCache.set(key,fallback);
   return fallback;
  }
 }
