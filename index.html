@@ -179,38 +179,93 @@ const artistNameStopWords=new Set(['de','del','la','las','el','los','y','the','o
 function artistCoreTokens(value){
  return norm(value).split(/\s+/).filter(token=>token.length>1&&!artistNameStopWords.has(token));
 }
-function artistNameSimilarity(left,right){
+function romanizeHangul(value){
+ const initials=['g','kk','n','d','tt','r','m','b','pp','s','ss','','j','jj','ch','k','t','p','h'];
+ const vowels=['a','ae','ya','yae','eo','e','yeo','ye','o','wa','wae','oe','yo','u','wo','we','wi','yu','eu','ui','i'];
+ const finals=['','k','k','ks','n','nj','nh','t','l','lk','lm','lb','ls','lt','lp','lh','m','p','ps','t','t','ng','t','t','k','t','p','t'];
+ let out='';
+ for(const char of String(value||'')){
+  const code=char.codePointAt(0)-0xAC00;
+  if(code<0||code>11171){out+=char;continue}
+  const initial=Math.floor(code/588),vowel=Math.floor((code%588)/28),final=code%28;
+  out+=initials[initial]+vowels[vowel]+finals[final];
+ }
+ return out;
+}
+function koreanInitialSequence(value){
+ const initials=['g','kk','n','d','tt','r','m','b','pp','s','ss','','j','jj','ch','k','t','p','h'];
+ let out='';
+ for(const char of String(value||'')){
+  const code=char.codePointAt(0)-0xAC00;
+  if(code<0||code>11171)continue;
+  out+=initials[Math.floor(code/588)].charAt(0);
+ }
+ return out;
+}
+function artistTextSimilarity(left,right){
  const a=norm(left),b=norm(right);
  if(!a||!b)return 0;
  if(a===b)return 100;
  const at=artistCoreTokens(a),bt=artistCoreTokens(b);
- if(!at.length||!bt.length)return 0;
- const aset=new Set(at),bset=new Set(bt);
- const common=[...aset].filter(token=>bset.has(token)).length;
- if(!common)return 0;
- if([...aset].every(token=>bset.has(token))&&[...bset].every(token=>aset.has(token)))return 96;
- const smaller=Math.min(aset.size,bset.size),larger=Math.max(aset.size,bset.size);
- const coverage=common/smaller,whole=common/larger;
- if(smaller===1)return 72;
- if(common>=2&&coverage>=0.8)return Math.round(82+14*coverage+4*whole);
- if(common>=2&&coverage>=0.65)return Math.round(70+12*coverage);
- return Math.round(60*common/Math.max(aset.size,bset.size));
+ if(at.length&&bt.length){
+  const aset=new Set(at),bset=new Set(bt);
+  const common=[...aset].filter(token=>bset.has(token)).length;
+  if(common){
+   if([...aset].every(token=>bset.has(token))&&[...bset].every(token=>aset.has(token)))return 96;
+   const smaller=Math.min(aset.size,bset.size),larger=Math.max(aset.size,bset.size);
+   const coverage=common/smaller,whole=common/larger;
+   if(smaller===1)return 72;
+   if(common>=2&&coverage>=0.8)return Math.round(82+14*coverage+4*whole);
+   if(common>=2&&coverage>=0.65)return Math.round(70+12*coverage);
+  }
+ }
+ const compactA=a.replace(/\s+/g,''),compactB=b.replace(/\s+/g,'');
+ if(Math.min(compactA.length,compactB.length)>=3){
+  if(compactA.includes(compactB)||compactB.includes(compactA)){
+   const ratio=Math.min(compactA.length,compactB.length)/Math.max(compactA.length,compactB.length);
+   if(ratio>=0.72)return Math.round(82+18*ratio);
+  }
+  if(Math.max(compactA.length,compactB.length)<=48){
+   let previous=Array.from({length:compactB.length+1},(_,i)=>i);
+   for(let i=1;i<=compactA.length;i++){
+    const current=[i];
+    for(let j=1;j<=compactB.length;j++){
+     current[j]=Math.min(current[j-1]+1,previous[j]+1,previous[j-1]+(compactA[i-1]===compactB[j-1]?0:1));
+    }
+    previous=current;
+   }
+   const similarity=Math.round(100*(1-previous[compactB.length]/Math.max(compactA.length,compactB.length)));
+   if(similarity>=72)return similarity;
+  }
+ }
+ return 0;
 }
-const knownArtistAliases={
- 'bts':['방탄소년단','Bangtan Sonyeondan','Bangtan Boys'],
- '방탄소년단':['BTS','Bangtan Sonyeondan','Bangtan Boys']
-};
+function artistNameSimilarity(left,right){
+ const a=norm(left),b=norm(right);
+ if(!a||!b)return 0;
+ const leftRoman=norm(romanizeHangul(left)),rightRoman=norm(romanizeHangul(right));
+ let score=Math.max(
+  artistTextSimilarity(a,b),
+  artistTextSimilarity(leftRoman,b),
+  artistTextSimilarity(a,rightRoman),
+  artistTextSimilarity(leftRoman,rightRoman)
+ );
+ const leftInitials=koreanInitialSequence(left),rightInitials=koreanInitialSequence(right);
+ const compactA=a.replace(/\s+/g,''),compactB=b.replace(/\s+/g,'');
+ if(leftInitials&&compactB.length>=2&&leftInitials.startsWith(compactB))score=Math.max(score,96);
+ if(rightInitials&&compactA.length>=2&&rightInitials.startsWith(compactA))score=Math.max(score,96);
+ return score;
+}
 function artistSearchNames(artist){
  const input=String(artist||'').trim();
  const active=typeof activeSearch!=='undefined'&&activeSearch&&norm(activeSearch.artist)===norm(input)
   ?(activeSearch.artistNames||[]):[];
- const known=knownArtistAliases[norm(input)]||[];
- const names=[input,...active,...known].filter(Boolean),seen=new Set(),out=[];
+ const names=[input,...active].filter(Boolean),seen=new Set(),out=[];
  names.forEach(name=>{
   const value=String(name||'').trim(),key=norm(value);
   if(key&&!seen.has(key)){seen.add(key);out.push(value)}
  });
- return out.slice(0,8);
+ return out.slice(0,5);
 }
 function artistNameMatchScore(candidate,artist){
  return Math.max(0,...artistSearchNames(artist).map(name=>artistNameSimilarity(candidate,name)));
@@ -1749,7 +1804,7 @@ function extractBugsLyricsFromPage(html){
  return '';
 }
 async function bugsLyricsSearch(track,artist){
- const queries=[...new Set([String(track+' '+artist).trim(),String(artist+' '+track).trim()])];
+ const queries=[...new Set([String(track+' '+artist).trim(),String(artist+' '+track).trim(),String(track).trim()])];
  const candidates=new Map();
  for(const query of queries){
   try{
@@ -1765,16 +1820,23 @@ async function bugsLyricsSearch(track,artist){
     const title=String(titleNode?.getAttribute('title')||titleNode?.textContent||'').replace(/\bTITLE\b/g,'').trim();
     const songArtist=String(artistNode?.getAttribute('title')||artistNode?.textContent||'').replace(/\s+/g,' ').trim();
     if(!title)return;
+    const exactTitle=norm(title)===norm(track);
     const artistScore=lyricTokenRatio(songArtist,artist);
+    const artistMatch=artistScore>=0.5||artistNameMatchScore(songArtist,artist)>=70;
     const score=matchScore(title,songArtist,track,artist);
-    if(artistScore<0.5&&artistNameMatchScore(songArtist,artist)<70)return;
-    if(score<145)return;
+    if(!artistMatch&&!exactTitle)return;
+    if(!exactTitle&&score<145)return;
     const previous=candidates.get(id);
-    if(!previous||previous.score<score)candidates.set(id,{id,title,artist:songArtist,score});
+    const candidate={id,title,artist:songArtist,score,exactTitle,artistMatch};
+    if(!previous||Number(candidate.artistMatch)>Number(previous.artistMatch)||candidate.artistMatch===previous.artistMatch&&candidate.score>previous.score)candidates.set(id,candidate);
    });
   }catch(error){lyricDiag('Bugs','Song search failed',error)}
  }
- const ranked=[...candidates.values()].sort((a,b)=>b.score-a.score).slice(0,4);
+ const ranked=[...candidates.values()].sort((a,b)=>
+  Number(b.artistMatch)-Number(a.artistMatch)||
+  Number(b.exactTitle)-Number(a.exactTitle)||
+  b.score-a.score
+ ).slice(0,6);
  let lastError=null;
  for(const candidate of ranked){
   let lyrics='',synced=false;
@@ -1794,7 +1856,11 @@ async function bugsLyricsSearch(track,artist){
    try{
     const pageUrl='https://music.bugs.co.kr/track/'+candidate.id;
     const page=await fetchLyricsSourcePage(pageUrl);
-    lyrics=extractBugsLyricsFromPage(page);
+    const pageDoc=new DOMParser().parseFromString(page,'text/html');
+    const pageTitle=String(pageDoc.querySelector('article#container header.pgTitle h1')?.textContent||pageDoc.querySelector('h1')?.textContent||'').replace(/\s+/g,' ').trim();
+    if(pageTitle&&norm(pageTitle)!==norm(candidate.title)&&norm(pageTitle)!==norm(track))continue;
+    const lyricsText=extractBugsLyricsFromPage(page);
+    if(lyricsText.length>=60)lyrics=lyricsText;
    }catch(error){lastError=error}
   }
   if(lyrics.length>=60){
