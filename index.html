@@ -763,6 +763,17 @@ function extractMusicaComLyrics(html){
   return textFromLyricsNode(clone);
  }catch(_){return''}
 }
+async function fetchMusicaComSearchPage(url){
+ try{
+  const html=await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8000);
+  if(html&&html.length>100)return html;
+ }catch(_){}
+ try{
+  const body=await fetchText('https://r.jina.ai/'+url,{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'12'}},12000);
+  if(body&&body.length>100)return body;
+ }catch(_){}
+ throw new Error('Musica.com search was not readable.');
+}
 async function fetchMusicaComPage(url){
  try{
   const html=await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8000);
@@ -781,7 +792,7 @@ async function musicaComSearch(track,artist){
  if(!query)return null;
  const searchUrl='https://www.musica.com/letras.asp?q='+encodeURIComponent(query);
  try{
-  const searchHtml=await fetchMusicaComPage(searchUrl);
+  const searchHtml=await fetchMusicaComSearchPage(searchUrl);
   if(!searchHtml||searchHtml.length<100)return null;
   const doc=new DOMParser().parseFromString(searchHtml,'text/html');
   const candidates=[];
