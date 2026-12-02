@@ -48,6 +48,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 .compare-output{padding:10px;min-height:72px;max-height:360px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card)}
 .compare-removed{background:#fde2e0;color:#b3261e;text-decoration:line-through;border-radius:2px;outline:1px solid rgba(179,38,30,.2)}
 .compare-added{background:#d9f7df;color:#137333;border-radius:2px;outline:1px solid rgba(19,115,51,.2)}
+.compare-soft{background:#fff3d6;color:#805600;border-radius:2px;outline:1px solid rgba(128,86,0,.14)}
+.compare-soft-change{color:#805600;background:#fff3d6;padding:1px 3px;border-radius:2px}
 .compare-ws{color:var(--muted);font-size:.82em;font-weight:700;background:var(--bg);border-radius:2px;padding:0 1px;user-select:none}
 .compare-change-list{margin-top:10px;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--card)}
 .compare-change-head{padding:8px 10px;border-bottom:1px solid var(--line);font-size:12px;font-weight:700}
@@ -59,6 +61,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 .compare-plus{color:#137333;background:#d9f7df;padding:1px 3px;border-radius:2px}
 @media(prefers-color-scheme:dark){
  .compare-removed{background:#4b2424;color:#f28b82;outline-color:rgba(242,139,130,.2)}
+ .compare-soft{background:#443719;color:#f1d18a;outline-color:rgba(241,209,138,.18)}
+ .compare-soft-change{color:#f1d18a;background:#443719}
  .compare-added{background:#173b27;color:#81c995;outline-color:rgba(129,201,149,.2)}
  .compare-minus{color:#f28b82;background:#4b2424}.compare-plus{color:#81c995;background:#173b27}
 }
@@ -2145,7 +2149,7 @@ function createCompareWidget(){
     '<label class="compare-option"><input type="checkbox" data-option="marks" checked> Show whitespace marks</label>'+
    '</div>'+
    '<div class="compare-summary" data-stats></div>'+
-   '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span>· space　⇥ tab　↵ line break</span></div>'+
+   '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span><i class="compare-swatch" style="background:#fff3d6"></i>Extra repeat / placement-neutral</span><span>· space　⇥ tab　↵ line break</span></div>'+
    '<div class="compare-diff-grid">'+
     '<section class="compare-diff-panel"><div class="compare-diff-title">A — original <span class="compare-diff-count" data-diff-count="a"></span></div><div class="compare-output" data-output="a"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
     '<section class="compare-diff-panel"><div class="compare-diff-title">B — comparison <span class="compare-diff-count" data-diff-count="b"></span></div><div class="compare-output" data-output="b"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
@@ -2212,36 +2216,95 @@ function createCompareWidget(){
   if(/^\s+$/u.test(token))return '<span class="compare-ws">'+esc(token).replace(/ /g,'·').replace(/\t/g,'⇥')+'</span>';
   return esc(token);
  }
- function renderSide(ops,side){
-  let html='',marked=0;
+ function buildLineStates(a,b){
+  const ranges=tokens=>{
+   const out=[];let start=0;
+   for(let i=0;i<tokens.length;i++){
+    if(tokens[i]==='\n'||tokens[i]==='\r'||tokens[i]==='\r\n'){
+     out.push({start,end:i,fullEnd:i+1});start=i+1;
+    }
+   }
+   if(start<tokens.length||!out.length)out.push({start,end:tokens.length,fullEnd:tokens.length});
+   return out;
+  };
+  const lineKey=(tokens,range)=>tokens.slice(range.start,range.end).map(token=>{
+   let value=token;
+   if(q('[data-option="case"]').checked)value=value.toLocaleLowerCase();
+   if(q('[data-option="space"]').checked&&/^\s+$/u.test(value))return '';
+   if(q('[data-option="punct"]').checked&&/^\p{P}+$/u.test(value))return '';
+   return value;
+  }).join('');
+  const classify=(own,other)=>{
+   const otherCounts=new Map();
+   ranges(other).forEach(range=>{
+    const key=lineKey(other,range);if(key)otherCounts.set(key,(otherCounts.get(key)||0)+1);
+   });
+   const ownCounts=new Map(),status=new Array(own.length).fill('changed'),lineStart=new Array(own.length).fill(0);
+   ranges(own).forEach(range=>{
+    const key=lineKey(own,range);
+    const occurrence=key?(ownCounts.set(key,(ownCounts.get(key)||0)+1),ownCounts.get(key)):0;
+    const available=key?(otherCounts.get(key)||0):0;
+    const state=!key?'changed':occurrence<=available?'matched':available>0?'duplicate':'changed';
+    for(let i=range.start;i<range.fullEnd;i++){status[i]=state;lineStart[i]=range.start}
+   });
+   return{status,lineStart};
+  };
+  return{a:classify(a,b),b:classify(b,a)};
+ }
+ function renderSide(ops,side,lineState){
+  let html='',marked=0;const softLines=new Set();let cursor=0;
+  const isA=side==='a';
   for(const op of ops){
-   if(op.t==='eq')html+=visible(side==='a'?op.a:op.b);
-   else if((side==='a'&&op.t==='del')||(side==='b'&&op.t==='add')){
-    html+='<span class="'+(op.t==='del'?'compare-removed':'compare-added')+'">'+visible(op.s)+'</span>';marked++;
+   if(op.t==='eq'){html+=visible(isA?op.a:op.b);cursor++}
+   else if((isA&&op.t==='del')||(!isA&&op.t==='add')){
+    const state=lineState.status[cursor]||'changed';
+    const line=lineState.lineStart[cursor]??cursor;cursor++;
+    if(state==='matched'){html+=visible(op.s);continue}
+    if(state==='duplicate'){
+     html+='<span class="compare-soft">'+visible(op.s)+'</span>';softLines.add(line);continue;
+    }
+    html+='<span class="'+(isA?'compare-removed':'compare-added')+'">'+visible(op.s)+'</span>';marked++;
    }
   }
-  return{html,marked};
+  return{html,marked,softLines:softLines.size};
  }
  function advance(pos,token){return token==='\r\n'||token==='\n'||token==='\r'?{line:pos.line+1,col:1}:{line:pos.line,col:pos.col+1}}
  function showToken(text){return split(text).map(ch=>ch===' '?'·':ch==='\t'?'⇥':ch==='\n'?'↵':ch==='\r'?'␍':ch==='\r\n'?'␍↵':ch).join('')}
- function renderChanges(ops){
+ function renderChanges(ops,lineStates){
   changeItems.replaceChildren();
-  let posA={line:1,col:1},posB={line:1,col:1},groups=[];
+  let posA={line:1,col:1},posB={line:1,col:1},cursorA=0,cursorB=0,groups=[],ignoredMoved=0;
   for(let i=0;i<ops.length;){
-   if(ops[i].t==='eq'){posA=advance(posA,ops[i].a);posB=advance(posB,ops[i].b);i++;continue}
-   const startA={...posA},startB={...posB},del=[],add=[];
+   if(ops[i].t==='eq'){
+    posA=advance(posA,ops[i].a);posB=advance(posB,ops[i].b);cursorA++;cursorB++;i++;continue;
+   }
+   const startA={...posA},startB={...posB},del=[],add=[],delSoft=[],addSoft=[];
    while(i<ops.length&&ops[i].t!=='eq'){
     const op=ops[i++];
-    if(op.t==='del'){del.push(op.s);posA=advance(posA,op.s)}
-    else{add.push(op.s);posB=advance(posB,op.s)}
+    if(op.t==='del'){
+     const state=lineStates.a.status[cursorA]||'changed';cursorA++;
+     if(state==='matched')ignoredMoved++;
+     else if(state==='duplicate')delSoft.push(op.s);
+     else del.push(op.s);
+     posA=advance(posA,op.s);
+    }else{
+     const state=lineStates.b.status[cursorB]||'changed';cursorB++;
+     if(state==='matched')ignoredMoved++;
+     else if(state==='duplicate')addSoft.push(op.s);
+     else add.push(op.s);
+     posB=advance(posB,op.s);
+    }
    }
-   groups.push({startA,startB,del:del.join(''),add:add.join('')});
+   if(del.length||add.length||delSoft.length||addSoft.length)groups.push({startA,startB,del:del.join(''),add:add.join(''),delSoft:delSoft.join(''),addSoft:addSoft.join('')});
   }
   q('[data-change-total]').textContent=groups.length?groups.length+' difference group(s)':'';
-  if(!groups.length){changeItems.appendChild(E('span','empty','No differences found. The texts are identical.'));return}
+  if(!groups.length){
+   changeItems.appendChild(E('span','empty',ignoredMoved?'No text changes. Matching lines are treated as the same regardless of placement.':'No differences found. The texts are identical.'));
+   return{ignoredMoved};
+  }
   groups.forEach((group,index)=>{
    const row=E('div','compare-change-item');
-   row.appendChild(E('strong','', 'Difference '+(index+1)));
+   const onlySoft=!group.del&&!group.add;
+   row.appendChild(E('strong','',onlySoft?'Repeat-count difference '+(index+1):'Difference '+(index+1)));
    if(group.del){
     const line=E('div');line.appendChild(E('span','compare-pos','A · line '+group.startA.line+', column '+group.startA.col+' — removed: '));
     line.appendChild(E('span','compare-minus',showToken(group.del)));row.appendChild(line);
@@ -2250,8 +2313,17 @@ function createCompareWidget(){
     const line=E('div');line.appendChild(E('span','compare-pos','B · line '+group.startB.line+', column '+group.startB.col+' — added: '));
     line.appendChild(E('span','compare-plus',showToken(group.add)));row.appendChild(line);
    }
+   if(group.delSoft){
+    const line=E('div');line.appendChild(E('span','compare-pos','A · extra occurrence: '));
+    line.appendChild(E('span','compare-soft-change',showToken(group.delSoft)));row.appendChild(line);
+   }
+   if(group.addSoft){
+    const line=E('div');line.appendChild(E('span','compare-pos','B · extra occurrence: '));
+    line.appendChild(E('span','compare-soft-change',showToken(group.addSoft)));row.appendChild(line);
+   }
    changeItems.appendChild(row);
   });
+  return{ignoredMoved};
  }
  function plainSide(ops,side){
   let text='';
@@ -2272,12 +2344,13 @@ function createCompareWidget(){
    return;
   }
   lastOps=makeDiff(a,b);hasCompared=true;
-  const ra=renderSide(lastOps,'a'),rb=renderSide(lastOps,'b');
+  const lineStates=buildLineStates(a,b);
+  const ra=renderSide(lastOps,'a',lineStates.a),rb=renderSide(lastOps,'b',lineStates.b);
   outputA.innerHTML=ra.html||'<span class="empty">(empty)</span>';
   outputB.innerHTML=rb.html||'<span class="empty">(empty)</span>';
-  renderChanges(lastOps);
-  const removed=lastOps.filter(x=>x.t==='del').length,added=lastOps.filter(x=>x.t==='add').length;
-  stats.textContent='A: '+a.length.toLocaleString()+' · B: '+b.length.toLocaleString()+' characters · '+removed+' removed · '+added+' added'+(removed===0&&added===0?' · No differences':'');
+  const changeInfo=renderChanges(lastOps,lineStates);
+  const removed=ra.marked,added=rb.marked,repeated=ra.softLines+rb.softLines;
+  stats.textContent='A: '+a.length.toLocaleString()+' · B: '+b.length.toLocaleString()+' characters · '+removed+' removed · '+added+' added'+(repeated?' · '+repeated+' extra repeated line(s)':'')+(changeInfo.ignoredMoved?' · line placement ignored':'')+(removed===0&&added===0&&repeated===0?' · No text changes':'');
   q('[data-diff-count="a"]').textContent=removed?removed+' removed':'';
   q('[data-diff-count="b"]').textContent=added?added+' added':'';
  }
