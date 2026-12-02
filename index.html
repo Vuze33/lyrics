@@ -798,22 +798,31 @@ async function musicaComSearch(track,artist){
   const candidates=[];
   doc.querySelectorAll('a[href*="letras.asp?letra="]').forEach(link=>{
    const href=link.getAttribute('href')||'';
-   const match=href.match(/letras\.asp\?letra=(\d+)/i);
-   if(!match)return;
-   const label=providerTextClean(link.textContent||'');
-   if(!label)return;
-   const parts=label.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
-   const title=parts[0]||label;
-   const resultArtist=parts[1]||'';
+   if(!/letras\.asp\?letra=\d+/i.test(href))return;
+   const anchorText=providerTextClean(link.textContent||'');
+   const contextNode=link.closest('tr,li,article,.result,.resultado')||link.parentElement?.parentElement||link.parentElement||link;
+   const context=providerTextClean(contextNode.textContent||anchorText);
+   const contextParts=context.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
+   const title=contextParts.length>1?contextParts[0]:anchorText;
+   const resultArtist=contextParts.length>1?contextParts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():'';
    const score=matchScore(title,resultArtist,track,artist);
-   if(score>=125)candidates.push({url:new URL(href,searchUrl).toString(),title,artist:resultArtist,score});
+   const titleOnlyScore=matchScore(title,'',track,artist);
+   if(score>=125||titleOnlyScore>=95)candidates.push({url:new URL(href,searchUrl).toString(),title,artist:resultArtist,context,score:Math.max(score,titleOnlyScore)});
   });
-  const ranked=[...new Map(candidates.sort((a,b)=>b.score-a.score).map(x=>[x.url,x])).values()].slice(0,5);
+  const ranked=[...new Map(candidates.sort((a,b)=>b.score-a.score).map(x=>[x.url,x])).values()].slice(0,8);
   for(const item of ranked){
    try{
     const page=await fetchMusicaComPage(item.url);
+    const pageDoc=new DOMParser().parseFromString(page,'text/html');
+    const pageHeading=providerTextClean(pageDoc.querySelector('h1')?.textContent||pageDoc.querySelector('title')?.textContent||'');
+    const pageParts=pageHeading.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
+    const pageArtist=pageParts.length>1?pageParts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():'';
+    const verifiedArtist=pageArtist||item.artist;
+    const verifiedScore=matchScore(item.title,verifiedArtist,track,artist);
+    if(verifiedArtist&&verifiedScore<125)continue;
+    if(!verifiedArtist&&matchScore(item.title,'',track,artist)<95)continue;
     const lyrics=extractMusicaComLyrics(page)||extractLyricsFromReaderText(page,item.title);
-    if(lyrics&&lyrics.length>=60)return{provider:'Musica.com',title:item.title,artist:item.artist||artist,url:item.url,lyrics,synced:false,language:'es'};
+    if(lyrics&&lyrics.length>=60)return{provider:'Musica.com',title:item.title,artist:verifiedArtist||artist,url:item.url,lyrics,synced:false,language:'es'};
    }catch(_){}
   }
  }catch(_){}
@@ -846,19 +855,22 @@ async function geniusMetadataSearch(track,artist){
  return rows.map(x=>({...x,_score:matchScore(x.meta?.title,x.meta?.primaryArtist?.name||x.meta?.artists,track,artist)}))
   .filter(x=>x.url&&x._score>=155).sort((a,b)=>b._score-a._score).slice(0,3);
 }
-function renderAdditionalLyrics(results,geniusRows){
+function renderAdditionalLyrics(results,geniusRows,checks=[]){
  const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim());
- if(!usable.length&&!geniusRows?.length)return null;
+ if(!usable.length&&!geniusRows?.length&&!checks.length)return null;
  const box=E('section');
- const providerNames=[...new Set(usable.map(x=>x.provider))];
- if(geniusRows?.length)providerNames.push('Genius');
- box.appendChild(H2('Additional lyric sources · '+providerNames.join(', ')));
+ box.appendChild(H2('Additional lyric sources'));
+ if(checks.length){
+  const statusLine=E('div','muted');
+  statusLine.textContent=checks.map(x=>x.provider+' · '+(x.found?'lyrics found':x.note||'no lyric text returned')).join('  |  ');
+  box.appendChild(statusLine);
+ }
  const dedupe=new Set();
  usable.forEach(item=>{
   const key=norm(item.lyrics).slice(0,1000);if(dedupe.has(key))return;dedupe.add(key);
   const details=E('details','details');
   details.appendChild(E('summary','',`${item.provider} · ${item.title} — ${item.artist}${item.synced?' · Synced lyrics':''}`));
-  const meta=E('div','muted',[item.album,item.language?`Language: ${item.language}`:''].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
+  const meta=E('div','muted',[item.album,item.language?`Language: ${item.language}`:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
   const pre=E('pre','',item.lyrics);details.appendChild(pre);
   const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(normalizeCopyText(item.lyrics),cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
  });
@@ -878,13 +890,24 @@ function renderAdditionalLyrics(results,geniusRows){
  return box;
 }
 async function searchAdditionalLyrics(track,artist){
- const tasks=await Promise.allSettled([
-  letrasMusSearch(track,artist),letrasComSearch(track,artist),musicaComSearch(track,artist),lyricsOvhSearch(track,artist),geniusMetadataSearch(track,artist)
- ]);
+ const providers=[
+  ['Letras.mus.br',()=>letrasMusSearch(track,artist)],
+  ['Letras.com',()=>letrasComSearch(track,artist)],
+  ['Musica.com',()=>musicaComSearch(track,artist)],
+  ['lyrics.ovh',()=>lyricsOvhSearch(track,artist)],
+  ['Genius',()=>geniusMetadataSearch(track,artist)]
+ ];
+ const tasks=await Promise.allSettled(providers.map(([,search])=>search()));
  const value=i=>tasks[i].status==='fulfilled'?tasks[i].value:null;
  const results=[value(0),value(1),value(2),value(3)].filter(Boolean),geniusRows=value(4)||[];
- return{box:renderAdditionalLyrics(results,geniusRows),lyrics:results.map(x=>x.lyrics).filter(Boolean),results,geniusRows};
+ const checks=providers.map(([provider],i)=>({
+  provider,
+  found:i===4?geniusRows.length>0:!!value(i),
+  note:tasks[i].status==='rejected'?'request failed':'no lyric text returned'
+ }));
+ return{box:renderAdditionalLyrics(results,geniusRows,checks),lyrics:results.map(x=>x.lyrics).filter(Boolean),results,geniusRows,checks};
 }
+
 
 const INVIDIOUS=['https://inv.nadeko.net','https://invidious.nerdvpn.de','https://yt.chocolatemoo53.com','https://invidious.tiekoetter.com'];
 const PIPED=['https://pipedapi.kavin.rocks','https://pipedapi.leptons.xyz','https://pipedapi.nosebs.ru','https://pipedapi-libre.kavin.rocks','https://pipedapi.adminforge.de','https://piped-api.privacy.com.de'];
