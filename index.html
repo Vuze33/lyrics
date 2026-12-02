@@ -2497,35 +2497,65 @@ function instagramCandidateFromSearch(raw,query,track,artist,allowSearchArtistCo
  return[...candidates.values()];
 }
 async function instagramSearchPage(query,engine){
- if(engine==='jina'){
-  // Use Jina's dedicated SERP endpoint instead of scraping a search-engine results page.
-  const target='https://s.jina.ai/'+encodeURIComponent(query);
-  return fetchText(target,{headers:{Accept:'text/plain','X-Timeout':'14'}},15000);
- }
+ // Reader is usable without an API key; Search API (s.jina.ai) is not.
  const base=engine==='bing'?'https://www.bing.com/search?q=':'https://www.google.com/search?q=';
  const target=base+encodeURIComponent(query);
  return fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'14'}},15000);
 }
+function instagramIndexedPageCandidates(raw,track,artist){
+ const source=String(raw||'').replace(/\\u0026/gi,'&').replace(/\\\//g,'/');
+ const allowedHosts=['24vids.com','pictame.com'];
+ const candidates=new Map();
+ const links=[];
+ const markdown=/\\[([^\\]]{2,240})\\]\\((https?:\\/\\/[^)\\s]+)\\)/g;
+ let match;
+ while((match=markdown.exec(source)))links.push({title:match[1],url:match[2],index:match.index||0});
+ const rawUrl=/https?:\\/\\/[^\\s<>()\\]]+/g;
+ while((match=rawUrl.exec(source)))links.push({title:'',url:match[0].replace(/[.,;]+$/,''),index:match.index||0});
+ const trackTokens=norm(track).split(/\\s+/).filter(x=>x.length>1);
+ const artistTokens=norm(artist).split(/\\s+/).filter(x=>x.length>1);
+ const ratio=(text,tokens)=>tokens.length?tokens.filter(token=>norm(text).includes(token)).length/tokens.length:0;
+ for(const item of links){
+  try{
+   const url=new URL(item.url);
+   const host=url.hostname.toLowerCase().replace(/^www\\./,'');
+   if(!allowedHosts.some(domain=>host===domain||host.endsWith('.'+domain)))continue;
+   if(host==='24vids.com'&&!/^\\/video\\//i.test(url.pathname))continue;
+   const context=source.slice(Math.max(0,item.index-500),Math.min(source.length,item.index+1600));
+   const hay=(item.title||'')+' '+context;
+   if(ratio(hay,trackTokens)<0.65||ratio(hay,artistTokens)<0.5)continue;
+   const cleanUrl=url.origin+url.pathname;
+   const title=String(item.title||'Instagram-related indexed page').replace(/\\s+/g,' ').trim();
+   if(!candidates.has(cleanUrl))candidates.set(cleanUrl,{url:cleanUrl,title,source:host});
+  }catch(_){}
+ }
+ return[...candidates.values()];
+}
 async function searchInstagramPosts(track,artist,releaseDate=''){
  const queryTrack=searchFold(track),queryArtist=searchFold(artist);
- const mainNames=artistSearchNames(queryArtist).slice(0,3);
+ const mainNames=artistSearchNames(queryArtist).slice(0,4);
  const dateFilter=instagramDateFilter(releaseDate);
- const found=new Map();
+ const found=new Map(),indexedPages=new Map();
  let successfulResponses=0,firstProviderError='';
- const searchQueries=async(queries,allowQueryContext=false)=>{
+ const searchQueries=async(queries,{allowQueryContext=false,includeIndexes=false}={})=>{
   for(const query of [...new Set(queries)].slice(0,6)){
-   const responses=await Promise.allSettled(['jina','bing','google'].map(engine=>instagramSearchPage(query,engine)));
+   const responses=await Promise.allSettled(['google','bing'].map(engine=>instagramSearchPage(query,engine)));
    responses.forEach((result,index)=>{
     if(result.status!=='fulfilled'){
-     firstProviderError ||= result.reason?.message||(['jina','bing','google'][index]+' request failed');
+     firstProviderError ||= result.reason?.message||(['google','bing'][index]+' request failed');
      return;
     }
     successfulResponses++;
-    const searchArtist=mainNames.find(name=>query.includes('"'+name.replace(/"/g,'')+'"'))||queryArtist;
+    const searchArtist=mainNames.find(name=>query.toLowerCase().includes('"'+name.toLowerCase().replace(/"/g,'')+'"'))||queryArtist;
     instagramCandidateFromSearch(result.value,query,queryTrack,searchArtist,allowQueryContext,allowQueryContext).forEach(post=>{
      const previous=found.get(post.url);
      if(!previous||post.score>previous.score)found.set(post.url,post);
     });
+    if(includeIndexes){
+     instagramIndexedPageCandidates(result.value,queryTrack,searchArtist).forEach(page=>{
+      if(!indexedPages.has(page.url))indexedPages.set(page.url,page);
+     });
+    }
    });
    if(found.size>=5)break;
   }
@@ -2535,14 +2565,34 @@ async function searchInstagramPosts(track,artist,releaseDate=''){
   return dateFilter?pair+' '+dateFilter:pair;
  });
 
- // Release-day search always runs first. Only if it finds nothing do we broaden the date window.
- await searchQueries(exactQueries,false);
- if(found.size)return[...found.values()].sort((a,b)=>b.score-a.score).slice(0,5);
+ // First pass: posts indexed on the exact release day.
+ await searchQueries(exactQueries);
+ if(found.size)return{posts:[...found.values()].sort((a,b)=>b.score-a.score).slice(0,5),indexedPages:[]};
 
- const fallbackQueries=mainNames.map(name=>'site:instagram.com "'+queryTrack.replace(/"/g,'')+'" "'+name.replace(/"/g,'')+'"');
- await searchQueries(fallbackQueries,true);
+ // Second pass: loosen phrase matching and search Instagram post / reel URL patterns.
+ const directQueries=mainNames.flatMap(name=>{
+  const handle=norm(name).replace(/\\s+/g,'');
+  return[
+   'site:instagram.com "'+queryTrack.replace(/"/g,'')+'" '+name.replace(/"/g,''),
+   'site:instagram.com "'+queryTrack.replace(/"/g,'')+'" "'+handle+'"',
+   'site:instagram.com/reel "'+queryTrack.replace(/"/g,'')+'" '+handle
+  ];
+ });
+ await searchQueries(directQueries,{allowQueryContext:true});
+ if(found.size)return{posts:[...found.values()].sort((a,b)=>b.score-a.score).slice(0,5),indexedPages:[]};
+
+ // Third pass: search public indexes that mirror or catalogue Instagram posts.
+ const indexQueries=mainNames.flatMap(name=>[
+  '"'+queryTrack.replace(/"/g,'')+'" "'+name.replace(/"/g,'')+'" Instagram Reels',
+  'site:24vids.com/video "'+queryTrack.replace(/"/g,'')+'" "'+name.replace(/"/g,'')+'"',
+  'site:pictame.com "'+queryTrack.replace(/"/g,'')+'" "'+name.replace(/"/g,'')+'"'
+ ]);
+ await searchQueries(indexQueries,{allowQueryContext:true,includeIndexes:true});
  if(!successfulResponses)throw new Error('Instagram search providers did not respond. '+(firstProviderError||'Please try again later.'));
- return[...found.values()].sort((a,b)=>b.score-a.score).slice(0,3);
+ return{
+  posts:[...found.values()].sort((a,b)=>b.score-a.score).slice(0,5),
+  indexedPages:[...indexedPages.values()].slice(0,8)
+ };
 }
 function processInstagramEmbeds(){
  const process=()=>{try{window.instgrm?.Embeds?.process?.()}catch(_){}};
@@ -2552,13 +2602,15 @@ function processInstagramEmbeds(){
  script=E('script');script.src='https://www.instagram.com/embed.js';script.async=true;script.dataset.lyricsInstagramEmbed='true';script.onload=process;
  document.body.appendChild(script);
 }
-function renderInstagramPosts(posts,track,artist,releaseDate='',searchError=''){
+function renderInstagramPosts(posts,track,artist,releaseDate='',searchError='',indexedPages=[]){
  const box=E('div');box.appendChild(H2('Instagram · public posts'));
  const dateLine=releaseDate?'First search: exact release date '+releaseDate+'. If no result matches, a broader search runs without a date filter.':'No reliable release date was found; searching without a date filter.';
  box.appendChild(E('div','muted',dateLine+' Results are limited to publicly indexed posts.'));
- if(!posts.length){
+ if(!posts.length&&!indexedPages.length){
   box.appendChild(E('div','note',searchError?'Instagram search could not be completed: '+searchError:'No publicly indexed Instagram post matched this track and artist. Posts that are not indexed by search engines may not appear.'));
-  return box;
+ }
+ if(!posts.length&&indexedPages.length){
+  box.appendChild(E('div','note','No direct Instagram permalink was found, but related public index pages are available below.'));
  }
  posts.forEach(post=>{
   const card=E('div','video-card'),body=E('div','video-main');
@@ -2572,7 +2624,16 @@ function renderInstagramPosts(posts,track,artist,releaseDate='',searchError=''){
   const acts=E('div','acts');acts.appendChild(A(post.url,'Open Instagram post'));body.appendChild(acts);
   card.appendChild(body);box.appendChild(card);
  });
- processInstagramEmbeds();
+ if(indexedPages.length){
+  box.appendChild(H2('Other public indexes · Instagram-related pages'));
+  indexedPages.forEach(item=>{
+   const row=E('div','subrow');
+   row.appendChild(A(item.url,item.title||item.source));
+   row.appendChild(pill(item.source));
+   box.appendChild(row);
+  });
+ }
+ if(posts.length)processInstagramEmbeds();
  return box;
 }
 
@@ -2704,8 +2765,8 @@ async function run(){
   const instagramDate=instagramReferenceDate(editions,queryTrack,selectedLyric?.albumName||'');
   secondaryProgress('Searching publicly indexed Instagram posts as the final source…');
   try{
-   const instagramPosts=await searchInstagramPosts(queryTrack,queryArtist,instagramDate);
-   appendExtra(renderInstagramPosts(instagramPosts,track,artist,instagramDate));
+   const instagramResult=await searchInstagramPosts(queryTrack,queryArtist,instagramDate);
+   appendExtra(renderInstagramPosts(instagramResult.posts,track,artist,instagramDate,'',instagramResult.indexedPages));
   }catch(error){appendExtra(renderInstagramPosts([],track,artist,instagramDate,error.message))}
 
   progress.textContent='Additional searches complete.';
