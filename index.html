@@ -1732,6 +1732,17 @@ function parseBugsTimedLyrics(value){
  }
  return normalizeCopyText(out.join('\n'));
 }
+function extractBugsLyricsFromPage(html){
+ const doc=new DOMParser().parseFromString(String(html||''),'text/html');
+ const containers=[...doc.querySelectorAll('.lyricsContainer')];
+ for(const container of containers){
+  const lyricsNode=container.querySelector('xmp');
+  const raw=lyricsNode?lyricsNode.textContent:container.textContent;
+  const lyrics=normalizeCopyText(raw||'');
+  if(lyrics.length>=60)return lyrics;
+ }
+ return '';
+}
 async function bugsLyricsSearch(track,artist){
  const queries=[...new Set([String(track+' '+artist).trim(),String(artist+' '+track).trim()])];
  const candidates=new Map();
@@ -1759,23 +1770,37 @@ async function bugsLyricsSearch(track,artist){
   }catch(error){lyricDiag('Bugs','Song search failed',error)}
  }
  const ranked=[...candidates.values()].sort((a,b)=>b.score-a.score).slice(0,4);
+ let lastError=null;
  for(const candidate of ranked){
+  let lyrics='',synced=false;
   try{
-   const plainUrl='https://music.bugs.co.kr/player/lyrics/N/'+candidate.id;
-   let data=await fetchJsonWithCors(plainUrl,14000);
-   let lyrics=normalizeCopyText(typeof data?.lyrics==='string'?data.lyrics:typeof data==='string'?data:'');
-   let synced=false;
-   if(lyrics.length<60){
-    const timed=await fetchJsonWithCors('https://music.bugs.co.kr/player/lyrics/T/'+candidate.id,14000).catch(()=>null);
-    const timedText=typeof timed?.lyrics==='string'?timed.lyrics:'';
-    lyrics=parseBugsTimedLyrics(timedText);
-    synced=!!lyrics;
-   }
-   if(lyrics.length<60)continue;
+   const data=await fetchJsonWithCors('https://music.bugs.co.kr/player/lyrics/N/'+candidate.id,14000);
+   lyrics=normalizeCopyText(typeof data?.lyrics==='string'?data.lyrics:typeof data==='string'?data:'');
+  }catch(error){lastError=error}
+  if(lyrics.length<60){
+   try{
+    const timed=await fetchJsonWithCors('https://music.bugs.co.kr/player/lyrics/T/'+candidate.id,14000);
+    const timedText=typeof timed?.lyrics==='string'?timed.lyrics:typeof timed==='string'?timed:'';
+    const timedLyrics=parseBugsTimedLyrics(timedText);
+    if(timedLyrics.length>=60){lyrics=timedLyrics;synced=true}
+   }catch(error){lastError=error}
+  }
+  if(lyrics.length<60){
+   try{
+    const pageUrl='https://music.bugs.co.kr/track/'+candidate.id;
+    const page=await fetchLyricsSourcePage(pageUrl);
+    lyrics=extractBugsLyricsFromPage(page);
+   }catch(error){lastError=error}
+  }
+  if(lyrics.length>=60){
+   delete lyricDiagnostics['Bugs'];
    return{provider:'Bugs',title:candidate.title,artist:candidate.artist,album:'',url:'https://music.bugs.co.kr/track/'+candidate.id,lyrics,synced,language:'Korean'};
-  }catch(error){lyricDiag('Bugs','Matched song lyrics could not be read',error)}
+  }
  }
- if(!ranked.length&&!lyricDiagnostics['Bugs'])lyricDiag('Bugs','No matching song','No matching Bugs track was found');
+ if(!lyricDiagnostics['Bugs']){
+  if(!ranked.length)lyricDiag('Bugs','No matching song','No matching Bugs track was found');
+  else lyricDiag('Bugs','Matched song lyrics could not be read',lastError||'The Bugs track page did not contain a readable .lyricsContainer xmp block.');
+ }
  return null;
 }
 async function searchLanguageSpecificLyrics(track,artist,language){
