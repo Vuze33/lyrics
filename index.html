@@ -838,16 +838,19 @@ async function musicaComSearch(track,artist){
 async function lyricsOvhSearch(track,artist){
  let match=null;
  try{
-  const suggestions=await fetchJSON('https://api.lyrics.ovh/suggest/'+encodeURIComponent(`${track} ${artist}`),{},10000);
+  const suggestions=await fetchJSON('https://api.lyrics.ovh/suggest/'+encodeURIComponent(String(track)+' '+String(artist)),{},10000);
   const rows=Array.isArray(suggestions?.data)?suggestions.data:[];
   const ranked=rows.map(x=>({...x,_score:matchScore(x.title,x.artist?.name,track,artist)})).sort((a,b)=>b._score-a._score);
-  match=ranked.find(x=>norm(x.title)===norm(track)&&norm(x.artist?.name)===norm(artist))||ranked.find(x=>x._score>=175)||null;
+  const sameTitle=x=>norm(x.title)===norm(track)||norm(x.title).includes(norm(track))||norm(track).includes(norm(x.title));
+  const sameArtist=x=>norm(x.artist?.name)===norm(artist)||norm(x.artist?.name).includes(norm(artist))||norm(artist).includes(norm(x.artist?.name));
+  match=ranked.find(x=>norm(x.title)===norm(track)&&norm(x.artist?.name)===norm(artist))||ranked.find(x=>sameTitle(x)&&sameArtist(x))||null;
  }catch(_){}
  const useArtist=match?.artist?.name||artist,useTitle=match?.title||track;
  try{
-  const data=await fetchJSON(`https://api.lyrics.ovh/v1/${encodeURIComponent(useArtist)}/${encodeURIComponent(useTitle)}`,{},12000);
+  const endpoint='https://api.lyrics.ovh/v1/'+encodeURIComponent(useArtist)+'/'+encodeURIComponent(useTitle);
+  const data=await fetchJSON(endpoint,{},12000);
   const lyrics=providerTextClean(data?.lyrics);
-  if(lyrics.length>=60)return{provider:'lyrics.ovh',title:useTitle,artist:useArtist,album:match?.album?.title||'',url:match?.link||`https://lyrics.ovh/`,lyrics,synced:false};
+  if(lyrics.length>=60)return{provider:'lyrics.ovh',title:useTitle,artist:useArtist,album:match?.album?.title||'',url:match?.link||'https://lyrics.ovh/',lyrics,synced:false};
  }catch(_){}
  return null;
 }
