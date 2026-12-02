@@ -2464,23 +2464,9 @@ function additionalLyricProviderLabel(provider){
 }
 function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sources'){
  const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim()).map((item,index)=>({item,index})).sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index).map(x=>x.item);
- if(!usable.length&&!checks.length)return null;
+ if(!usable.length)return null;
  const box=E('section');
  box.appendChild(H2(heading));
- if(checks.length){
-  const audit=E('details','details');
-  audit.appendChild(E('summary','','Provider checks · '+checks.length+' sources'));
-  checks.forEach(check=>{
-   const line=E('div','muted');
-   line.textContent=check.provider+' · '+(check.found?'Lyrics retrieved':check.note||'Search completed; no match');
-   audit.appendChild(line);
-  });
-  box.appendChild(audit);
- }
- if(!usable.length){
-  box.appendChild(E('div','muted','No matching lyric text was returned.'));
-  return box;
- }
  usable.forEach(item=>{
   const details=E('details','details');
   const providerLabel=additionalLyricProviderLabel(item.provider);
@@ -3142,20 +3128,34 @@ function unboxingTokens(value){
  const stop=new Set(['the','and','for','with','from','de','del','la','las','el','los','da','das','do','dos','di','du','le','les','a','an','of','y']);
  return norm(value).split(/\s+/).filter(x=>x.length>1&&!stop.has(x));
 }
+function unboxingAlbumBase(value){
+ return cleanAlbumTitle(value)
+  .replace(/\s*\((?:[^)]*\b(?:live|tour|deluxe|expanded|anniversary|edition|remaster(?:ed)?)\b[^)]*)\)\s*$/i,'')
+  .replace(/\s*[:–—-]\s*(?:(?:the\s+)?tour|live|deluxe|expanded|anniversary|remaster(?:ed)?|special edition)\b.*$/i,'')
+  .trim();
+}
+function unboxingAlbumSearchNames(value){
+ const original=cleanAlbumTitle(value);
+ const base=unboxingAlbumBase(original);
+ return [...new Set([base,original].filter(x=>x&&isUsableAlbumTitle(x,'',true)))];
+}
 function unboxingRelevance(video,album,artist){
  const title=norm(video.title||''),author=norm(video.author||''),description=norm((video.description||'').slice(0,5000));
  const englishUnboxing=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i;
  const koreanUnboxing=/(?:언박싱|개봉기|앨범깡|앨범\s*개봉)/i;
  const foundLanguage=englishUnboxing.test(title)?'en':koreanUnboxing.test(title)?'ko':'';
  if(!foundLanguage)return 0;
- const albumWords=unboxingTokens(album),artistVariants=artistSearchNames(artist).map(unboxingTokens).filter(words=>words.length);
+ const albumWords=unboxingTokens(unboxingAlbumBase(album)||album),artistVariants=artistSearchNames(artist).map(unboxingTokens).filter(words=>words.length);
  if(!albumWords.length||!artistVariants.length)return 0;
  const titleDesc=title+' '+description;
  const artistText=title+' '+author+' '+description;
- const albumHits=albumWords.filter(word=>titleDesc.split(/\s+/).includes(word)).length;
+ const titleDescTokens=new Set(titleDesc.split(/\s+/));
+ const artistTokens=new Set(artistText.split(/\s+/));
+ const titleTokens=new Set(title.split(/\s+/));
+ const albumHits=albumWords.filter(word=>titleDescTokens.has(word)).length;
  const albumRatio=albumHits/albumWords.length;
- const artistRatio=Math.max(...artistVariants.map(words=>words.filter(word=>artistText.split(/\s+/).includes(word)).length/words.length));
- const titleAlbumHits=albumWords.filter(word=>title.split(/\s+/).includes(word)).length;
+ const artistRatio=Math.max(...artistVariants.map(words=>words.filter(word=>artistTokens.has(word)).length/words.length));
+ const titleAlbumHits=albumWords.filter(word=>titleTokens.has(word)).length;
  const titleAlbumRatio=titleAlbumHits/albumWords.length;
  if(albumRatio<0.7||artistRatio<0.75)return 0;
  if(titleAlbumRatio<0.5)return 0;
@@ -3163,9 +3163,10 @@ function unboxingRelevance(video,album,artist){
 }
 async function findUnboxings(albumRows,artist){
  const artistNames=artistSearchNames(artist).slice(0,2);
- const albums=[...new Set((albumRows||[]).map(a=>cleanAlbumTitle(a.album||a.title||'')).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,5);
+ const albumInputs=[...new Set((albumRows||[]).map(a=>cleanAlbumTitle(a.album||a.title||'')).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,5);
+ const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames))].slice(0,8);
  if(!albums.length||!artistNames.length)return null;
- const found=[];
+ const found=new Map();
  for(const album of albums){
   for(const artistName of artistNames){
    const query=[album,artistName].join(' ');
@@ -3173,20 +3174,24 @@ async function findUnboxings(albumRows,artist){
    try{
     const vids=await ytCandidates(query,24);
     for(const video of vids){
-     if(!video.id||Number(video.maxHeight||0)<720||found.some(x=>x.id===video.id))continue;
+     if(!video.id||found.has(video.id))continue;
+     // Reject known sub-720p results, but keep videos whose resolution could not be read.
+     const height=Number(video.maxHeight)||0;
+     if(height>0&&height<720)continue;
      const relevance=unboxingRelevance(video,album,artist);
      if(relevance<=0)continue;
      const title=String(video.title||'');
      const searchLanguage=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i.test(title)?'en':'ko';
-     found.push({...video,albumQuery:album,searchQuery:query,searchLanguage,relevance});
+     found.set(video.id,{...video,albumQuery:album,searchQuery:query,searchLanguage,relevance});
     }
    }catch(_){}
   }
  }
- if(!found.length)return null;
- found.sort((a,b)=>b.relevance-a.relevance);
+ const results=[...found.values()];
+ if(!results.length)return null;
+ results.sort((a,b)=>b.relevance-a.relevance);
  const box=E('div');box.appendChild(H2('Album unboxings · YouTube'));
- found.slice(0,5).forEach(video=>{
+ results.slice(0,5).forEach(video=>{
   const card=E('div','video-card'),image=E('img');
   image.src=ok(video.thumb)||'https://i.ytimg.com/vi/'+video.id+'/hqdefault.jpg';
   image.loading='lazy';image.alt=video.title;card.appendChild(image);
