@@ -1472,6 +1472,22 @@ function lyricTokenRatio(text,value){
   return tokens.length?tokens.filter(token=>hay.includes(token)).length/tokens.length:0;
  }));
 }
+function cleanHindiTracksLyrics(value){
+ let text=String(value||'').replace(/\r\n?/g,'\n').replace(/[\u200e\u200f\u200b\ufeff]/g,'').replace(/\u00a0/g,' ');
+ const footer=/\s*(?:more songs for you|related songs|recommended songs|you may also like|related posts|popular songs)\s*:?\s*[\s\S]*$/i;
+ const footerMatch=footer.exec(text);
+ if(footerMatch)text=text.slice(0,footerMatch.index);
+ const lines=text.split('\n').map(line=>line.trim()).filter(Boolean);
+ const firstLyricsLine=lines.findIndex(line=>{
+  if(/\b(?:lyrics?|song|movie|sung by|written by|music composed|music label|see music video|starring)\b/i.test(line))return false;
+  const devanagari=(line.match(/[\u0900-\u097F]/g)||[]).length;
+  const letters=(line.match(/[\p{L}]/gu)||[]).length;
+  return devanagari>=3&&devanagari/Math.max(1,letters)>=0.25;
+ });
+ if(firstLyricsLine>0)lines.splice(0,firstLyricsLine);
+ return providerTextClean(lines.join('\n'));
+}
+
 function extractHindiTracksLyrics(html,track=''){
  if(!html||typeof DOMParser==='undefined')return'';
  try{
@@ -1479,7 +1495,7 @@ function extractHindiTracksLyrics(html,track=''){
   const directRoots=[...doc.querySelectorAll('.lyrics-content,.lyrics,.lyric-content,.song-lyrics,.lyrics-container')]
    .sort((a,b)=>(b.textContent||'').length-(a.textContent||'').length);
   for(const directRoot of directRoots){
-   const directText=providerTextClean(textFromLyricsNode(directRoot));
+   const directText=cleanHindiTracksLyrics(textFromLyricsNode(directRoot));
    const devanagariCount=(directText.match(/[\u0900-\u097F]/g)||[]).length;
    if(directText.length>=60&&devanagariCount>=40)return normalizeCopyText(directText);
   }
@@ -1504,7 +1520,7 @@ function extractHindiTracksLyrics(html,track=''){
     if(/^(P|DIV|LI|UL|OL|BLOCKQUOTE|PRE)$/.test(tag))parts.push('\n');
    };
    walk(root);
-   const section=providerTextClean(parts.join(''));
+   const section=cleanHindiTracksLyrics(parts.join(''));
    if(section.length>=60&&section.split('\n').filter(Boolean).length>=4)return normalizeCopyText(section);
   }
   const fallback=textFromLyricsNode(root);
