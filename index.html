@@ -196,16 +196,21 @@ function artistNameSimilarity(left,right){
  if(common>=2&&coverage>=0.65)return Math.round(70+12*coverage);
  return Math.round(60*common/Math.max(aset.size,bset.size));
 }
+const knownArtistAliases={
+ 'bts':['방탄소년단','Bangtan Sonyeondan','Bangtan Boys'],
+ '방탄소년단':['BTS','Bangtan Sonyeondan','Bangtan Boys']
+};
 function artistSearchNames(artist){
  const input=String(artist||'').trim();
  const active=typeof activeSearch!=='undefined'&&activeSearch&&norm(activeSearch.artist)===norm(input)
   ?(activeSearch.artistNames||[]):[];
- const names=[input,...active].filter(Boolean),seen=new Set(),out=[];
+ const known=knownArtistAliases[norm(input)]||[];
+ const names=[input,...active,...known].filter(Boolean),seen=new Set(),out=[];
  names.forEach(name=>{
   const value=String(name||'').trim(),key=norm(value);
   if(key&&!seen.has(key)){seen.add(key);out.push(value)}
  });
- return out.slice(0,5);
+ return out.slice(0,8);
 }
 function artistNameMatchScore(candidate,artist){
  return Math.max(0,...artistSearchNames(artist).map(name=>artistNameSimilarity(candidate,name)));
