@@ -2792,7 +2792,14 @@ async function run(){
   const lyrics=renderLyrics(lyricRows,track,artist);if(lyrics.box)out.appendChild(lyrics.box);
 
   const additionalLyricsSlot=E('section');additionalLyricsSlot.id='additionalLyricsSlot';out.appendChild(additionalLyricsSlot);
-  const additionalLyricsPromise=searchAdditionalLyrics(queryTrack,queryArtist).catch(()=>({box:null,lyrics:[],results:[],geniusRows:[]}));
+  const additionalLyricsPromise=searchAdditionalLyrics(queryTrack,queryArtist).then(result=>{
+   assertSearchActive(session);
+   if(result.box)additionalLyricsSlot.appendChild(result.box);
+   return result;
+  }).catch(error=>{
+   if(session.stopped)throw error;
+   return{box:null,lyrics:[],results:[],checks:[],geniusRows:[]};
+  });
 
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const youtubeSlot=E('section');youtubeSlot.id='youtubeResultsSlot';out.appendChild(youtubeSlot);
@@ -2816,18 +2823,18 @@ async function run(){
   const indonesian=detectedLanguage==='id';
   const korean=detectedLanguage==='ko';
   const hindi=detectedLanguage==='hi';
-  let combinedLyricsBox=additionalLyrics.box;
   if(hindi||korean){
    status(hindi
     ?'Adding HindiTracks to the regular Genius/Letras lyric results…'
     :'Adding Genie and Bugs to the regular Genius/Letras lyric results…');
    const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,detectedLanguage);
    assertSearchActive(session);
-   combinedLyricsBox=renderAdditionalLyrics([...(additionalLyrics.results||[]),...regionalResults],additionalLyrics.checks||[]);
+   const combinedLyricsBox=renderAdditionalLyrics([...(additionalLyrics.results||[]),...regionalResults],additionalLyrics.checks||[]);
+   additionalLyricsSlot.replaceChildren();
+   if(combinedLyricsBox)additionalLyricsSlot.appendChild(combinedLyricsBox);
+   else additionalLyricsSlot.remove();
    lyricsFound=lyricsFound||regionalResults.some(item=>!!item.lyrics);
   }
-  if(combinedLyricsBox)additionalLyricsSlot.appendChild(combinedLyricsBox);
-  else additionalLyricsSlot.remove();
 
   const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and editions'));
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing booklet scan lookup…';
