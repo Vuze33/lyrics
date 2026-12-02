@@ -1443,7 +1443,8 @@ function renderAdditionalLyrics(results,checks=[]){
  if(!usable.length&&!checks.length)return null;
  const box=E('section');
  box.appendChild(H2('Additional lyric sources'));
- if(checks.length){
+ const SHOW_LYRIC_SOURCE_STATUS=false;
+ if(checks.length&&SHOW_LYRIC_SOURCE_STATUS){
   const statusLine=E('div','muted');
   statusLine.textContent=checks.map(x=>x.provider+' · '+(x.found?'lyrics found':x.note||'no lyric text returned')).join('  |  ');
   box.appendChild(statusLine);
