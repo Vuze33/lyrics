@@ -803,8 +803,13 @@ async function musicaComSearch(track,artist){
    const contextNode=link.closest('tr,li,article,.result,.resultado')||link.parentElement?.parentElement||link.parentElement||link;
    const context=providerTextClean(contextNode.textContent||anchorText);
    const contextParts=context.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
-   const title=contextParts.length>1?contextParts[0]:anchorText;
-   const resultArtist=contextParts.length>1?contextParts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():'';
+   let title=anchorText.replace(/^\s*(?:LETRA|LYRICS?)\s*[:'“”"]*\s*/i,'').replace(/['’”"]\s*$/,'').trim();
+   let resultArtist='';
+   if(contextParts.length>1){
+    const contextTitle=contextParts[0].trim();
+    if(norm(contextTitle).includes(norm(title))||norm(title).includes(norm(contextTitle)))title=contextTitle;
+    resultArtist=contextParts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim();
+   }
    const score=matchScore(title,resultArtist,track,artist);
    const titleOnlyScore=matchScore(title,'',track,artist);
    if(score>=125||titleOnlyScore>=95)candidates.push({url:new URL(href,searchUrl).toString(),title,artist:resultArtist,context,score:Math.max(score,titleOnlyScore)});
