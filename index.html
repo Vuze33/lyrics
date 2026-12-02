@@ -180,20 +180,41 @@ async function resolveArtistIdentity(input){
  if(artistIdentityCache.has(key))return artistIdentityCache.get(key);
  const fallback={id:'',canonical:original,disambiguation:'',names:[original],aliases:[]};
  try{
-  const data=await mb('artist/?query='+encodeURIComponent(original)+'&limit=25');
-  const rows=Array.isArray(data?.artists)?data.artists:[];
-  const ranked=rows.map(row=>{
-   const similarity=Math.max(
-    artistNameSimilarity(row.name,original),
-    artistNameSimilarity(row.sortname,original),
-    artistNameSimilarity(row.disambiguation,original),
-    ...(Array.isArray(row.aliases)?row.aliases.map(alias=>artistNameSimilarity(alias?.name||alias,original)):[0])
-   );
-   return{row,similarity,apiScore:Number(row.score||0)};
-  }).filter(x=>x.row?.id&&x.similarity>=70)
-    .sort((a,b)=>b.similarity-a.similarity||b.apiScore-a.apiScore);
+  const tokens=artistCoreTokens(original);
+  const queries=[original];
+  if(tokens.length>=2){
+   const firstPair=tokens.slice(0,2);
+   queries.push(firstPair.join(' AND '));
+   queries.push(firstPair.map(token=>'alias:'+token).join(' AND '));
+   queries.push(firstPair.map(token=>'artist:'+token).join(' AND '));
+  }
+  const uniqueQueries=[...new Set(queries.map(query=>String(query||'').trim()).filter(Boolean))];
+  const candidates=new Map();
+  for(const query of uniqueQueries){
+   let data=null;
+   try{data=await mb('artist/?query='+encodeURIComponent(query)+'&limit=25')}
+   catch(error){if(!candidates.size)throw error;continue}
+   const rows=Array.isArray(data?.artists)?data.artists:[];
+   rows.forEach(row=>{
+    if(!row?.id)return;
+    const similarity=Math.max(
+     artistNameSimilarity(row.name,original),
+     artistNameSimilarity(row.sortname,original),
+     artistNameSimilarity(row.disambiguation,original),
+     ...(Array.isArray(row.aliases)?row.aliases.map(alias=>artistNameSimilarity(alias?.name||alias,original)):[0])
+    );
+    const previous=candidates.get(row.id);
+    if(!previous||similarity>previous.similarity||similarity===previous.similarity&&Number(row.score||0)>previous.apiScore){
+     candidates.set(row.id,{row,similarity,apiScore:Number(row.score||0)});
+    }
+   });
+   const bestSoFar=[...candidates.values()].sort((a,b)=>b.similarity-a.similarity||b.apiScore-a.apiScore)[0];
+   if(bestSoFar?.similarity>=95)break;
+  }
+  const ranked=[...candidates.values()].filter(x=>x.similarity>=82)
+   .sort((a,b)=>b.similarity-a.similarity||b.apiScore-a.apiScore);
   const best=ranked[0];
-  if(!best)return fallback
+  if(!best)return fallback;
   let detail=best.row;
   try{
    const full=await mb('artist/'+best.row.id+'?inc=aliases');
@@ -202,17 +223,15 @@ async function resolveArtistIdentity(input){
   const canonical=String(detail.name||best.row.name||original).trim();
   const disambiguation=String(detail.disambiguation||best.row.disambiguation||'').trim();
   const aliasRows=Array.isArray(detail.aliases)?detail.aliases:(Array.isArray(best.row.aliases)?best.row.aliases:[]);
-  const candidates=[
-   original,
-   canonical,
-   ...aliasRows.map(alias=>String(alias?.name||alias||'').trim()),
-   disambiguation
-  ];
+  const relevantAliases=aliasRows.map(alias=>String(alias?.name||alias||'').trim()).filter(Boolean)
+   .filter(name=>artistNameSimilarity(name,original)>=78)
+   .sort((a,b)=>artistNameSimilarity(b,original)-artistNameSimilarity(a,original)||a.length-b.length);
+  const candidatesToKeep=[original,canonical,...relevantAliases,disambiguation];
   const names=[],seen=new Set();
-  candidates.forEach(name=>{
+  candidatesToKeep.forEach(name=>{
    const value=String(name||'').trim(),nameKey=norm(value);
    if(!nameKey||seen.has(nameKey))return;
-   if(name!==original&&artistNameSimilarity(value,original)<78)return;
+   if(value!==original&&artistNameSimilarity(value,original)<78)return;
    seen.add(nameKey);names.push(value);
   });
   const identity={
@@ -1073,7 +1092,7 @@ function musicaComExtractLinks(raw,baseUrl){
  try{
   const doc=new DOMParser().parseFromString(source,'text/html');
   doc.querySelectorAll('a[href], [data-href], [data-url]').forEach(node=>{
-   add(node.getAttribute('href')||node.getAttribute('data-href')||node.getAttribute('data-url'),node.textContent||'');
+   add(node.getAttribute('href')||node.getAttribute('data-href')||node.getAttribute('data-url'),node.textContent?.trim()||node.parentElement?.textContent||'');
   });
  }catch(_){}
  const anchorRe=/<a\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi;
@@ -1146,15 +1165,16 @@ function musicaComCandidateList(raw,baseUrl,track,artist){
  for(const link of musicaComExtractLinks(raw,baseUrl)){
   if(link.kind!=='song')continue;
   const label=link.text;
-  const parts=label.split(/\s+-\s+(?:Letra|Lyrics?)\s+-\s+/i);
-  const title=(parts[0]||'').replace(/^\s*(?:LETRA|LYRICS?)\s*[:'“”"]*\s*/i,'').trim()||track;
-  const resultArtist=parts.length>1?parts.slice(1).join(' - ').replace(/\s+-\s+Musica\.com.*$/i,'').trim():artist;
+  const parts=label.split(/\\s+-\\s+(?:Letra|Lyrics?)\\s+-\\s+/i);
+  const title=(parts[0]||'').replace(/^\\s*(?:LETRA|LYRICS?)\\s*[:'“”"]*\\s*/i,'').replace(/^Letras? de\\s+/i,'').trim();
+  if(!title)continue;
+  const resultArtist=parts.length>1?parts.slice(1).join(' - ').replace(/\\s+-\\s+Musica\\.com.*$/i,'').trim():artist;
   const titleScore=matchScore(title,'',track,artist);
+  if(titleScore<80)continue;
   const score=matchScore(title,resultArtist,track,artist);
-  if(score<115&&titleScore<95)continue;
-  candidates.push({url:link.url,title,artist:resultArtist,score:Math.max(score,titleScore)});
+  candidates.push({url:link.url,title,artist:resultArtist,score:Math.max(score,titleScore),titleScore});
  }
- return [...new Map(candidates.sort((a,b)=>b.score-a.score).map(x=>[x.url,x])).values()].slice(0,12);
+ return [...new Map(candidates.sort((a,b)=>b.score-a.score||b.titleScore-a.titleScore).map(x=>[x.url,x])).values()].slice(0,12);
 }
 function musicaComArtistPageCandidates(raw,baseUrl,artist){
  return musicaComExtractLinks(raw,baseUrl).filter(x=>x.kind==='artist').map(link=>{
@@ -1239,9 +1259,11 @@ async function musicaComSearch(track,artist){
   for(const page of variants){
    lyricPageCount++;
    const meta=musicaComPageTitleAndArtist(page.body,item.title,item.artist||artist);
-   const verifiedScore=matchScore(meta.title,meta.artist||artist,track,artist);
-   const candidateScore=matchScore(item.title,item.artist||artist,track,artist);
-   if(verifiedScore<115&&candidateScore<115)continue;
+   const verifiedTitleScore=matchScore(meta.title,'',track,artist);
+   const candidateTitleScore=matchScore(item.title,'',track,artist);
+   if(Math.max(verifiedTitleScore,candidateTitleScore)<80)continue;
+   const pageArtistScore=meta.artist?artistNameMatchScore(meta.artist,artist):artistNameMatchScore(item.artist||artist,artist);
+   if(pageArtistScore<60)continue;
    const lyrics=extractMusicaComLyrics(page.body)||extractLyricsFromReaderText(page.body,meta.title)||extractLyricsFromReaderText(page.body,item.title);
    if(lyrics&&lyrics.length>=60){
     lyricContainerCount++;
