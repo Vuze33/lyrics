@@ -874,12 +874,11 @@ function extractMusicaComLyrics(html){
  }catch(_){return''}
 }
 async function musicaComFetchVariants(url,timeout=12000){
- const pages=[];
- const seen=new Set();
+ const pages=[],seen=new Set();
  const add=(body,source)=>{
   const text=String(body||'');
-  if(text.length<100)return;
-  const key=text.slice(0,500);
+  if(text.length<80)return;
+  const key=text.slice(0,800);
   if(seen.has(key))return;
   seen.add(key);
   pages.push({body:text,source,url});
@@ -889,25 +888,80 @@ async function musicaComFetchVariants(url,timeout=12000){
   add(direct,'direct');
  }catch(error){lyricDiag('Musica.com','Direct request failed',error)}
  try{
-  const proxy=await fetchText('https://r.jina.ai/'+url,{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':String(Math.max(10,Math.ceil(timeout/1000)))}},timeout);
-  add(proxy,'reader proxy');
- }catch(error){lyricDiag('Musica.com','Reader proxy request failed',error)}
+  const proxy=await fetchText('https://r.jina.ai/'+url,{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':String(Math.max(10,Math.ceil(timeout/1000))) }},timeout);
+  add(proxy,'reader HTML');
+ }catch(error){lyricDiag('Musica.com','Reader HTML proxy failed',error)}
+ try{
+  const markdown=await fetchText('https://r.jina.ai/'+url,{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':String(Math.max(10,Math.ceil(timeout/1000))) }},timeout);
+  add(markdown,'reader Markdown');
+ }catch(error){lyricDiag('Musica.com','Reader Markdown proxy failed',error)}
  return pages;
 }
 function musicaComExtractLinks(raw,baseUrl){
- const links=[],seen=new Set(),source=String(raw||'').replace(/&amp;/gi,'&');
- const add=(href,label)=>{
+ const links=[],seen=new Set(),source=String(raw||'').replace(/&amp;/gi,'&').replace(/&#38;/gi,'&');
+ const decodeValue=value=>{
+  let text=String(value||'').replace(/\\u0026/gi,'&').replace(/\\\//g,'/');
+  for(let i=0;i<2;i++){
+   try{const decoded=decodeURIComponent(text);if(decoded===text)break;text=decoded}catch(_){break}
+  }
+  return text;
+ };
+ const resolveMusicaUrl=value=>{
+  let candidate=decodeValue(value).trim().replace(/^['"]|['"]$/g,'');
+  if(!candidate)return null;
   try{
-   let value=String(href||'').replace(/&amp;/gi,'&').replace(/\\u0026/gi,'&').replace(/\\\//g,'/');
-   value=value.replace(/^https?:\/\/r\. jina\.ai\//i,'');
-   const url=new URL(value,baseUrl);
-   if(!/(^|\.)musica\.com$/i.test(url.hostname)||!/letras\.asp$/i.test(url.pathname))return;
-   if(!url.searchParams.has('letra')&&!url.searchParams.has('letras'))return;
-   const key=url.toString();
-   if(seen.has(key))return;
-   seen.add(key);
-   links.push({url:key,text:providerTextClean(descriptionToText(label||'')),id:url.searchParams.get('letra')||url.searchParams.get('letras'),kind:url.searchParams.has('letra')?'song':'artist'});
-  }catch(_){}
+   let url=new URL(candidate,baseUrl);
+   for(let depth=0;depth<3;depth++){
+    const host=url.hostname.toLowerCase();
+    if(host==='r.jina.ai'){
+     let path=url.pathname.replace(/^\/+/,'');
+     path=path.replace(/^(?:https?:\/)?\/?/i,'');
+     if(/^www?\.musica\.com|^musica\.com/i.test(path))candidate='https://'+path+url.search;
+     else if(/^https?%3a/i.test(path))candidate=decodeValue(path)+url.search;
+     else break;
+     url=new URL(candidate);
+     continue;
+    }
+    if(/(^|\.)google\./i.test(host)||/bing\.com$/i.test(host)||/duckduckgo\.com$/i.test(host)){
+     const params=url.searchParams;
+     const nested=params.get('q')||params.get('url')||params.get('uddg')||params.get('u');
+     if(nested&&/musica\.com|letras\.asp/i.test(decodeValue(nested))){
+      candidate=decodeValue(nested);
+      if(candidate.startsWith('/'))candidate='https://www.musica.com'+candidate;
+      url=new URL(candidate);
+      continue;
+     }
+    }
+    break;
+   }
+   if(!/(^|\.)musica\.com$/i.test(url.hostname)||!/\/letras\.asp$/i.test(url.pathname))return null;
+   const song=url.searchParams.get('letra');
+   const artist=url.searchParams.get('letras');
+   if(!song&&!artist){
+    const nested=url.searchParams.get('q')||url.searchParams.get('url');
+    if(nested){
+     const match=decodeValue(nested).match(/letras\.asp\?[^#]*?(letra|letras)=(\d+)/i);
+     if(match){
+      url=new URL('https://www.musica.com/letras.asp?'+match[1]+'='+match[2]);
+     }
+    }
+   }
+   if(!url.searchParams.has('letra')&&!url.searchParams.has('letras'))return null;
+   return url;
+  }catch(_){return null}
+ };
+ const add=(href,label)=>{
+  const url=resolveMusicaUrl(href);
+  if(!url)return;
+  const key=url.toString();
+  if(seen.has(key))return;
+  seen.add(key);
+  links.push({
+   url:key,
+   text:providerTextClean(descriptionToText(label||'')),
+   id:url.searchParams.get('letra')||url.searchParams.get('letras'),
+   kind:url.searchParams.has('letra')?'song':'artist'
+  });
  };
  try{
   const doc=new DOMParser().parseFromString(source,'text/html');
@@ -916,9 +970,9 @@ function musicaComExtractLinks(raw,baseUrl){
  const anchorRe=/<a\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi;
  let match;
  while((match=anchorRe.exec(source)))add(match[1]||match[2]||match[3],match[4]||'');
- const markdownRe=/\[([^\]]{1,400})\]\((https?:\/\/(?:www\.)?musica\.com\/letras\.asp\?[^)\s]+)\)/gi;
- while((match=markdownRe.exec(source)))add(match[2],match[1]);
- const plainRe=/(?:https?:\/\/(?:www\.)?musica\.com)?\/?letras\.asp\?[^"'<> \n)]*(?:letra|letras)=\d+[^"'<> \n)]*/gi;
+ const markdownRe=/\[([^\]]{1,500})\]\(([^)\s]+)\)/gi;
+ while((match=markdownRe.exec(source)))if(/musica\.com|r\.jina\.ai|google\.|bing\.com|duckduckgo\.com/i.test(match[2]))add(match[2],match[1]);
+ const plainRe=/(?:https?:\/\/[^"'<> \n)]*)?\/?letras\.asp\?[^"'<> \n)]*(?:letra|letras)=\d+[^"'<> \n)]*/gi;
  while((match=plainRe.exec(source)))add(match[0],'');
  return links;
 }
@@ -961,15 +1015,21 @@ function musicaComPageTitleAndArtist(page,fallbackTitle,fallbackArtist){
 async function musicaComIndexedSearchPages(track,artist){
  const queries=[
   'site:musica.com/letras.asp "'+track+'" "'+artist+'"',
-  'site:musica.com/letras.asp "'+artist+'"'
+  'site:musica.com/letras.asp?letra= "'+track+'"',
+  'site:musica.com/letras.asp?letras= "'+artist+'"'
  ];
  const pages=[];
+ const engines=[
+  'https://www.google.com/search?q=',
+  'https://www.bing.com/search?q=',
+  'https://html.duckduckgo.com/html/?q='
+ ];
  for(const query of queries){
-  for(const engine of ['https://www.google.com/search?q=','https://www.bing.com/search?q=']){
+  for(const engine of engines){
    const target=engine+encodeURIComponent(query);
    try{
-    const body=await fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},16000);
-    if(body&&body.length>100)pages.push({body,source:'search index',url:target});
+    const body=await fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},16000);
+    if(body&&body.length>80)pages.push({body,source:'search index',url:target});
    }catch(error){lyricDiag('Musica.com','Indexed search request failed',error)}
   }
  }
@@ -1036,7 +1096,7 @@ async function musicaComSearch(track,artist){
   result=await trySongPages(songCandidates);
   if(result)return result;
  }
- lyricDiag('Musica.com','No matching song page found','Direct search, indexed search, and artist song lists returned no usable matching lyrics');
+ lyricDiag('Musica.com','No matching song page found','No usable lyrics extracted after checking '+songCandidates.size+' song candidate(s) and '+artistCandidates.size+' artist page(s)');
  return null;
 }
 
