@@ -1420,8 +1420,9 @@ function renderAdditionalLyrics(results,checks=[]){
  }
  usable.forEach(item=>{
   const details=E('details','details');
-  details.appendChild(E('summary','',\`\${item.provider} · \${item.title} — \${item.artist}\${item.synced?' · Synced lyrics':''}\`));
-  const meta=E('div','muted',[item.album,item.language?\`Language: \${item.language}\`:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
+  if(item.provider==='Genius')details.open=true;
+  details.appendChild(E('summary','',`${item.provider} · ${item.title} — ${item.artist}${item.synced?' · Synced lyrics':''}`));
+  const meta=E('div','muted',[item.album,item.language?`Language: ${item.language}`:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
   const pre=E('pre','',item.lyrics);details.appendChild(pre);
   const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(normalizeCopyText(item.lyrics),cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
  });
@@ -1442,7 +1443,7 @@ async function searchAdditionalLyrics(track,artist){
  const checks=providers.map(([provider],i)=>({
   provider,
   found:i===0?geniusResults.length>0:!!value(i),
-  note:tasks[i].status==='rejected'?\`request failed · \${tasks[i].reason?.message||'unknown error'}\`:(lyricDiagnostics[provider]?\`\${lyricDiagnostics[provider].stage} · \${lyricDiagnostics[provider].error}\`:'No matching lyrics found')
+  note:tasks[i].status==='rejected'?`request failed · ${tasks[i].reason?.message||'unknown error'}`:(lyricDiagnostics[provider]?`${lyricDiagnostics[provider].stage} · ${lyricDiagnostics[provider].error}`:'No matching lyrics found')
  }));
  return{box:renderAdditionalLyrics(results,checks),lyrics:results.map(x=>x.lyrics).filter(Boolean),results,checks};
 }
