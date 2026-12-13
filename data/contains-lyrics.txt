@@ -1,1 +1,1 @@
-# Shared image URLs marked with Contains lyrics. One HTTPS image URL per line.
+# Shared Contains records: normalized song + artist key<TAB>HTTPS image URL.
