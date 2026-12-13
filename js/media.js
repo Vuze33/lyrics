@@ -107,6 +107,15 @@ function normalizeCopyText(value){
   .join('\n')
   .trim();
 }
+function normalizeAdditionalLyricsText(value){
+ const musical=/[\\u2669-\\u266f\\u{1D100}-\\u{1D1FF}\\u{1F3A4}-\\u{1F3B8}\\u{1F3BC}-\\u{1F3BF}\\uFE0F]/gu;
+ return String(value||'').replace(musical,'').replace(/[\\u200b\\ufeff]/g,'')
+  .split(/\\r?\\n/)
+  .map(line=>line.replace(/[ \\t]{2,}/g,' ').trim())
+  .join('\\n')
+  .replace(/\\n{3,}/g,'\\n\\n')
+  .trim();
+}
 function isLyricSectionHeading(line){
  const value=String(line||'').trim();
  return /^\[[^\]\r\n]+\]$/u.test(value)&&!/^\[\d{1,3}:\d{2}(?:\.\d{1,3})?\]$/u.test(value);
