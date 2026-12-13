@@ -22,7 +22,7 @@ const PIPED=[
  'https://pipedapi.darkness.services',
  'https://pipedapi.orangenet.cc'
 ];
-function firstWorkingSearch(bases,buildUrl,parseVideos,provider,query,limit){
+async function firstWorkingSearch(bases,buildUrl,parseVideos,provider,query,limit){
  const failures=[];
  for(let offset=0;offset<bases.length;offset+=3){
   const batch=bases.slice(offset,offset+3);
