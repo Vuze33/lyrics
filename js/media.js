@@ -621,76 +621,92 @@ function unboxingAlbumSearchNames(value){
  const base=unboxingAlbumBase(original);
  return [...new Set([base,original].filter(x=>x&&isUsableAlbumTitle(x,'',true)))];
 }
-function unboxingRelevance(video,album,artist){
+function unboxingRelevance(video,album,artist,track=''){
  const title=norm(video.title||''),author=norm(video.author||''),description=norm((video.description||'').slice(0,5000));
- const englishUnboxing=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i;
+ const unboxing=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i;
  const koreanUnboxing=/(?:언박싱|개봉기|앨범깡|앨범\s*개봉)/i;
- const foundLanguage=englishUnboxing.test(title)?'en':koreanUnboxing.test(title)?'ko':'';
- if(!foundLanguage)return 0;
- const albumWords=unboxingTokens(unboxingAlbumBase(album)||album),artistVariants=artistSearchNames(artist).map(unboxingTokens).filter(words=>words.length);
- if(!albumWords.length||!artistVariants.length)return 0;
+ if(!unboxing.test(video.title||'')&&!koreanUnboxing.test(video.title||''))return 0;
+ const albumWords=unboxingTokens(unboxingAlbumBase(album)||album);
+ const artistVariants=artistSearchNames(artist).map(unboxingTokens).filter(words=>words.length);
+ if(!artistVariants.length)return 0;
  const titleDesc=title+' '+description;
  const artistText=title+' '+author+' '+description;
  const titleDescTokens=new Set(titleDesc.split(/\s+/));
  const artistTokens=new Set(artistText.split(/\s+/));
  const titleTokens=new Set(title.split(/\s+/));
+ const artistRatio=Math.max(...artistVariants.map(words=>words.filter(word=>artistTokens.has(word)).length/words.length));
+ if(artistRatio<0.75)return 0;
+ if(!albumWords.length){
+  const trackWords=unboxingTokens(track);
+  const trackHits=trackWords.filter(word=>titleDescTokens.has(word)).length;
+  return 4+artistRatio*4+(trackWords.length?trackHits/trackWords.length:0)*2+Math.min(1,Number(video.views||0)/1000000);
+ }
  const albumHits=albumWords.filter(word=>titleDescTokens.has(word)).length;
  const albumRatio=albumHits/albumWords.length;
- const artistRatio=Math.max(...artistVariants.map(words=>words.filter(word=>artistTokens.has(word)).length/words.length));
  const titleAlbumHits=albumWords.filter(word=>titleTokens.has(word)).length;
  const titleAlbumRatio=titleAlbumHits/albumWords.length;
- if(albumRatio<0.7||artistRatio<0.75)return 0;
- if(titleAlbumRatio<0.5)return 0;
+ if(albumRatio<0.7||titleAlbumRatio<0.5)return 0;
  return albumRatio*4+artistRatio*4+titleAlbumRatio*2+(video.verified?1:0)+Math.min(1,Number(video.views||0)/1000000);
 }
-async function findUnboxings(albumRows,artist){
+async function findUnboxings(albumRows,artist,track=''){
  const artistNames=artistSearchNames(artist).slice(0,2);
- const albumInputs=[...new Set((albumRows||[]).map(a=>cleanAlbumTitle(a.album||a.title||'')).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,5);
- const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames))].slice(0,8);
- if(!albums.length||!artistNames.length)return null;
+ const albumInputs=[...new Set((albumRows||[]).map(item=>cleanAlbumTitle(item.album||item.title||'')).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,3);
+ const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames))].slice(0,6);
+ if(!albums.length)albums.push('');
+ if(!artistNames.length)return null;
  const found=new Map();
  for(const album of albums){
   for(const artistName of artistNames){
-   const collect=async(term,language)=>{
-    const query=[album,artistName,term].join(' ');
-    secondaryProgress('Searching YouTube album unboxings: '+query+'…');
+   for(const search of [{term:'unboxing',language:'en'},{term:'앨범깡',language:'ko'}]){
+    const query=[album,artistName,!album?track:'',search.term].filter(Boolean).join(' ');
+    secondaryProgress('Searching YouTube '+(search.language==='ko'?'Korean':'English')+' album unboxings…');
     try{
-     const vids=await ytCandidates(query,24,2);
-     for(const video of vids){
-      if(!video.id||found.has(video.id))continue;
-      // Reject known sub-720p results, but keep videos whose resolution could not be read.
+     const videos=await ytCandidates(query,24,2);
+     for(const video of videos){
+      if(!video.id)continue;
       const height=Number(video.maxHeight)||0;
       if(height>0&&height<720)continue;
-      const relevance=unboxingRelevance(video,album,artist);
+      const relevance=unboxingRelevance(video,album,artist,track);
       if(relevance<=0)continue;
-      const title=String(video.title||'');
-      const searchLanguage=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i.test(title)?'en':language;
-      found.set(video.id,{...video,albumQuery:album,searchQuery:query,searchLanguage,relevance});
+      const previous=found.get(video.id);
+      if(previous){
+       previous.searchLanguages=[...new Set([...(previous.searchLanguages||[]),search.language])];
+       if(relevance>previous.relevance){previous.relevance=relevance;previous.albumQuery=album||previous.albumQuery;previous.searchQuery=query}
+       continue;
+      }
+      found.set(video.id,{
+       ...video,
+       albumQuery:album,
+       searchQuery:query,
+       searchLanguage:search.language,
+       searchLanguages:[search.language],
+       relevance
+      });
      }
     }catch(_){}
-   };
-   const before=found.size;
-   await collect('unboxing','en');
-   // Try the common Korean album-unboxing term when English discovery finds no exact match.
-   if(found.size===before)await collect('앨범깡','ko');
+   }
   }
  }
  const results=[...found.values()];
  if(!results.length)return null;
  results.sort((a,b)=>b.relevance-a.relevance);
  const box=E('div');box.appendChild(H2('Album unboxings · YouTube'));
- results.slice(0,5).forEach(video=>{
+ results.slice(0,6).forEach(video=>{
   const card=E('div','video-card'),image=E('img');
   image.src=ok(video.thumb)||'https://i.ytimg.com/vi/'+video.id+'/hqdefault.jpg';
   image.loading='lazy';image.alt=video.title;card.appendChild(image);
   const body=E('div','video-main');
   body.appendChild(E('h3','',video.title));
   body.appendChild(E('div','muted',[
-   'Found for: '+video.searchQuery,
+   'Found for: '+(video.albumQuery||artist+' albums'),
    video.author||'Unknown channel',
    video.maxHeight?'up to '+video.maxHeight+'p':'',
    video.views?Number(video.views).toLocaleString()+' views':''
   ].filter(Boolean).join(' · ')));
+  const badges=E('div');
+  if(video.searchLanguages?.includes('en'))badges.appendChild(pill('English search'));
+  if(video.searchLanguages?.includes('ko'))badges.appendChild(pill('Korean search'));
+  body.appendChild(badges);
   body.appendChild(A('https://www.youtube.com/watch?v='+video.id,'Open unboxing video'));
   card.appendChild(body);box.appendChild(card);
  });
