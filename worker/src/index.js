@@ -245,7 +245,11 @@ export default {
     if (contentLength > 32_768) return json(request, env, { error: 'Request body is too large.' }, 413);
 
     try {
-      const body = await request.json();
+      const rawBody = await request.text();
+      if (new TextEncoder().encode(rawBody).byteLength > 32_768) {
+        return json(request, env, { error: 'Request body is too large.' }, 413);
+      }
+      const body = JSON.parse(rawBody);
       const action = body?.action;
       if (!['add', 'remove'].includes(action)) return json(request, env, { error: 'Action must be add or remove.' }, 400);
       const urls = Array.isArray(body?.urls) ? body.urls : [body?.url];
