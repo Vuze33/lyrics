@@ -2521,14 +2521,22 @@ async function cifraClubLyricsSearch(track,artist){
  let indexedError=null;
  try{
   const query='site:cifraclub.com.br "'+track+'" "'+artist+'"';
-  const urls=await indexedLyricPageUrls(
-   query,
-   'cifraclub.com.br',
-   url=>/\/letra\/?$/i.test(url.pathname),
-   10,
-   target=>fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},18000)
-  );
-  urls.forEach(url=>candidates.set(url.href,url));
+  const searches=[
+   target=>fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},18000),
+   null
+  ];
+  for(const fetchSearchPage of searches){
+   try{
+    const urls=await indexedLyricPageUrls(
+     query,
+     'cifraclub.com.br',
+     url=>/\/letra\/?$/i.test(url.pathname),
+     10,
+     fetchSearchPage
+    );
+    urls.forEach(url=>candidates.set(url.href,url));
+   }catch(error){indexedError=error}
+  }
  }catch(error){indexedError=error}
  let lastError=indexedError;
  for(const candidate of [...candidates.values()].slice(0,12)){
