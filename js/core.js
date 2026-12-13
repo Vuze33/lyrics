@@ -69,6 +69,8 @@ const ok=u=>/^https?:\/\//i.test(u||'')?u:'';
 const norm=s=>(s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const searchFold=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/\u0307/g,'').replace(/\s+/g,' ').trim();
 let marks=store.get('vbf_marks',{}),activeSearch={track:'',artist:'',albums:[],albumNames:[]},mbLast=0;
+const CONTAINS_API_URL='';
+let sharedMarkKeys=new Set(),sharedContainsLoaded=false,sharedContainsLoading=null;
 function activeMarkQueryKey(){return norm(activeSearch.track)+'::'+norm(activeSearch.artist)}
 function markStorageKey(key,queryKey=activeMarkQueryKey()){return JSON.stringify([queryKey,String(key||'').trim()])}
 function getSavedMark(key){
@@ -79,7 +81,76 @@ function getSavedMark(key){
  const legacy=marks[value];
  return legacy&&String(legacy.queryKey||'')===activeMarkQueryKey()?legacy:null;
 }
-function hasSavedMark(key){return!!getSavedMark(key)}
+function hasSavedMark(key){return sharedMarkKeys.has(markStorageKey(key))||!!getSavedMark(key)}
+function replaceSharedMarkKeys(records){
+ const next=new Set();
+ (Array.isArray(records)?records:[]).forEach(record=>{
+  const queryKey=String(record?.queryKey||'').trim();
+  const url=ok(record?.url||'');
+  if(queryKey&&url)next.add(markStorageKey(url,queryKey));
+ });
+ sharedMarkKeys=next;
+}
+function refreshContainsButtons(){
+ document.querySelectorAll('.star').forEach(button=>button._sync&&button._sync());
+}
+async function loadSharedContainsMarks(){
+ if(!CONTAINS_API_URL)return false;
+ if(sharedContainsLoaded)return true;
+ if(sharedContainsLoading)return sharedContainsLoading;
+ sharedContainsLoading=(async()=>{
+  const response=await fetch(CONTAINS_API_URL,{headers:{Accept:'application/json'},cache:'no-store'});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok||payload?.ok!==true||!Array.isArray(payload.records)){
+   throw new Error(payload?.error||'The shared Contains list could not be loaded.');
+  }
+  replaceSharedMarkKeys(payload.records);
+  sharedContainsLoaded=true;
+  refreshContainsButtons();
+  return true;
+ })();
+ try{return await sharedContainsLoading}
+ finally{sharedContainsLoading=null}
+}
+async function toggleSharedContainsMark(item,key){
+ await loadSharedContainsMarks();
+ if(!sharedContainsLoaded)throw new Error('The shared Contains list is not configured.');
+ const queryKey=activeMarkQueryKey();
+ const storageKey=markStorageKey(key,queryKey);
+ const removing=sharedMarkKeys.has(storageKey);
+ const previous=new Set(sharedMarkKeys);
+ if(removing)sharedMarkKeys.delete(storageKey);
+ else sharedMarkKeys.add(storageKey);
+ refreshContainsButtons();
+ try{
+  const response=await fetch(CONTAINS_API_URL,{
+   method:'POST',
+   headers:{'Content-Type':'application/json',Accept:'application/json'},
+   body:JSON.stringify({action:removing?'remove':'add',queryKey,url:key})
+  });
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok||payload?.ok!==true||!Array.isArray(payload.records)){
+   throw new Error(payload?.error||'The shared Contains list could not be updated.');
+  }
+  replaceSharedMarkKeys(payload.records);
+  delete marks[storageKey];
+  if(marks[key]&&String(marks[key].queryKey||'')===queryKey)delete marks[key];
+  store.set('vbf_marks',marks);
+  refreshContainsButtons();
+ }catch(error){
+  sharedMarkKeys=previous;
+  if(removing){
+   delete marks[storageKey];
+   if(marks[key]&&String(marks[key].queryKey||'')===queryKey)delete marks[key];
+  }else{
+   const savedAlbum=item.album||item.albumName||activeSearch.albumNames?.find(a=>norm(typeof a==='string'?a:(a?.album||a?.title||''))===norm(item.title))||'';
+   marks[storageKey]={...item,key,savedArtist:activeSearch.artist,savedAlbum,queryTrack:activeSearch.track,queryArtist:activeSearch.artist,queryKey,at:new Date().toISOString()};
+  }
+  store.set('vbf_marks',marks);
+  refreshContainsButtons();
+  throw error;
+ }
+}
 
 const status=t=>{if(runningSearch?.stopped)return;$('#status').textContent=t};
 function secondaryProgress(t){if(runningSearch?.stopped)return;const el=$('#secondaryStatus');if(el)el.textContent=t;else status(t)}
@@ -126,8 +197,13 @@ function starBtn(item){
   b.textContent=on?'★ Contains lyrics':'☆ Contains lyrics';
   b.closest('.card')?.classList.toggle('on',on);
  };
- b.onclick=()=>{
+ b.onclick=async()=>{
   if(!key)return;
+  if(CONTAINS_API_URL){
+   try{await toggleSharedContainsMark(item,key)}
+   catch(error){status('Shared Contains update failed: '+(error?.message||'request failed'))}
+   return;
+  }
   const storageKey=markStorageKey(key);
   if(hasSavedMark(key)){
    delete marks[storageKey];
