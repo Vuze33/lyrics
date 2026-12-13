@@ -2410,6 +2410,26 @@ async function parolesNetSearch(track,artist){
  return null;
 }
 
+async function fetchCifraClubPage(url,track){
+ const attempts=[
+  {name:'direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:7000},
+  {name:'Reader HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'15'}},timeout:18000},
+  {name:'Reader Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},timeout:18000},
+  {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000}
+ ];
+ const failures=[];
+ for(const attempt of attempts){
+  try{
+   const html=await fetchText(attempt.url,attempt.opts,attempt.timeout);
+   if(!html||html.trim().length<=100){failures.push(attempt.name+': empty response');continue}
+   const lyrics=extractCifraClubLyrics(html)||extractLyricsFromReaderText(html,track);
+   if(lyrics)return{html,lyrics};
+   failures.push(attempt.name+': no readable lyric block');
+  }catch(error){failures.push(attempt.name+': '+(error?.message||String(error)))}
+ }
+ throw new Error(failures.join(' | ').slice(0,240)||'No readable lyrics response was returned.');
+}
+
 function extractCifraClubLyrics(html){
  if(!html||typeof DOMParser==='undefined')return'';
  try{
@@ -2505,18 +2525,19 @@ async function cifraClubLyricsSearch(track,artist){
    query,
    'cifraclub.com.br',
    url=>/\/letra\/?$/i.test(url.pathname),
-   10
+   10,
+   target=>fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},18000)
   );
   urls.forEach(url=>candidates.set(url.href,url));
  }catch(error){indexedError=error}
  let lastError=indexedError;
  for(const candidate of [...candidates.values()].slice(0,12)){
   try{
-   const html=await fetchLyricsSourcePage(candidate.href);
-   const doc=new DOMParser().parseFromString(html,'text/html');
+   const page=await fetchCifraClubPage(candidate.href,track);
+   const doc=new DOMParser().parseFromString(page.html,'text/html');
    const meta=cifraClubPageMetadata(doc,candidate,track,artist);
    if(meta.titleScore<55||meta.artistScore<60)continue;
-   const lyrics=extractCifraClubLyrics(html);
+   const lyrics=page.lyrics;
    if(!lyrics)continue;
    delete lyricDiagnostics['CifraClub'];
    return{
