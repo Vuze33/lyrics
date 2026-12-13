@@ -34,6 +34,19 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000 in your browser.
 
+## Development checks
+
+Install the development tools and run the regression suite:
+
+```bash
+npm install
+npm test
+npm run lint
+npm run format
+```
+
+The project is served as static files; these tools are only used for local development and tests.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
