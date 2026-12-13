@@ -1924,8 +1924,13 @@ async function cifraClubArtistListingCandidates(artist,trackNames){
    const expectedSlug=lyricsSlug(artist);
    if(lyricsSlug(decodeURIComponent(parts[0]))!==expectedSlug)return;
    const songSlug=decodeURIComponent(parts[1]).replace(/-/g,' ');
+   const songKey=norm(songSlug);
+   const matchesTrack=trackNames.some(name=>{
+    const titleKey=norm(name);
+    return titleKey&&(songKey===titleKey||songKey.startsWith(titleKey+' '));
+   });
    const score=Math.max(0,...trackNames.map(name=>matchScore(songSlug,'',name,'')));
-   if(score<80)return;
+   if(!matchesTrack&&score<80)return;
    const path='/'+parts[0]+'/'+parts[1]+'/letra/';
    const candidate=new URL(path,url.origin);
    candidate.search='';
