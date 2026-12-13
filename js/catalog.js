@@ -880,7 +880,7 @@ async function dcardSearchPageUrls(query,limit=8,artist=''){
   'https://www.dcard.tw/search?'+new URLSearchParams({query:searchText})
  ];
  const artistName=artistSearchNames(artist)[0]||'';
- const forumSlug=norm(artistName).replace(/\\s+/g,'-');
+ const forumSlug=norm(artistName).replace(/\s+/g,'-');
  if(artistName&&forumSlug&&!forumSlug.includes(' ')){
   targets.push('https://www.dcard.tw/topics/'+encodeURIComponent(artistName)+'?'+new URLSearchParams({forums:forumSlug}));
  }
