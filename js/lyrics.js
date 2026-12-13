@@ -364,7 +364,7 @@ async function musicaComIndexedSearch(track,artist){
     for(const page of pages){
      const meta=musicaComPageTitleAndArtist(page.body,track,artist);
      if(matchScore(meta.title,meta.artist||artist,track,artist)<145)continue;
-     const lyrics=extractMusicaComLyrics(page.body)||extractLyricsFromReaderText(page.body,meta.title)||extractLyricsFromReaderText(page.body,track);
+     const lyrics=normalizeCopyText(extractMusicaComLyrics(page.body)||extractLyricsFromReaderText(page.body,meta.title)||extractLyricsFromReaderText(page.body,track));
      if(lyrics&&lyrics.length>=60)return{provider:'Musica.com',title:meta.title||track,artist:meta.artist||artist,url:url.href,lyrics,synced:false};
     }
    }catch(error){lastError=error}
@@ -835,7 +835,7 @@ async function musicaComSearch(track,artist){
    if(Math.max(verifiedTitleScore,candidateTitleScore)<80)continue;
    const pageArtistScore=meta.artist?artistNameMatchScore(meta.artist,artist):artistNameMatchScore(item.artist||artist,artist);
    if(pageArtistScore<60)continue;
-   const lyrics=extractMusicaComLyrics(page.body)||extractLyricsFromReaderText(page.body,meta.title)||extractLyricsFromReaderText(page.body,item.title);
+   const lyrics=normalizeCopyText(extractMusicaComLyrics(page.body)||extractLyricsFromReaderText(page.body,meta.title)||extractLyricsFromReaderText(page.body,item.title));
    if(lyrics&&lyrics.length>=60){
     lyricContainerCount++;
     return{provider:'Musica.com',title:meta.title||item.title,artist:meta.artist||item.artist||artist,url:item.url,lyrics,synced:false};
