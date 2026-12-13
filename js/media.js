@@ -839,10 +839,7 @@ async function findUnboxings(albumRows,artist,track=''){
  const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames).map(normalizeSearchAlbum)
   .filter(name=>isUsableAlbumTitle(name,track,false)&&!isTrackTitle(name)))].slice(0,4);
  const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));
- if(!artistNames.length){
-  box.appendChild(E('div','muted','YouTube unboxing search was skipped because no artist name was available.'));
-  return box;
- }
+ if(!artistNames.length)return null;
  const searchTerms=[
   {term:'unboxing',language:'en'},
   {term:'album unboxing',language:'en'},
@@ -911,10 +908,6 @@ async function findUnboxings(albumRows,artist,track=''){
    body.appendChild(A('https://www.youtube.com/watch?v='+video.id,'Open unboxing video'));
    card.appendChild(body);box.appendChild(card);
   });
- }else{
-  box.appendChild(E('div','muted','The YouTube unboxing search ran, but the available search providers returned no matching videos.'));
-  if(failures.length)box.appendChild(E('div','note','Search provider errors: '+failures.slice(0,3).join(' · ')));
-  box.appendChild(E('div','muted','Queries tried: '+plans.map(plan=>plan.query).join(' | ')));
  }
- return box;
+ return results.length?box:null;
 }

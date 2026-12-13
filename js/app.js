@@ -245,7 +245,7 @@ async function run(){
     })
    ]);
    assertSearchActive(session);
-   youtubeSlot.appendChild(originalYoutube.box);
+   if((originalYoutube.videoTitles||[]).length)youtubeSlot.appendChild(originalYoutube.box);
 
    const originalMb=originalMbResult?.error?{...originalMbResult,all:[],coverArtReleases:[],coverArtGroups:[]}:originalMbResult;
    const originalReleaseMap=new Map();
@@ -254,23 +254,18 @@ async function run(){
    });
    const originalReleases=[...originalReleaseMap.values()].filter(release=>!isCompilationArtworkTarget(release)&&(!release.primaryType||/^(album|ep)$/i.test(release.primaryType)));
    const originalGroups=[...(originalMb?.coverArtGroups||[])].filter(group=>!isCompilationArtworkTarget(group)&&/^(album|ep)$/i.test(group.primaryType||'Album')).slice(0,6);
-   const originalSection=E('section');
-   originalSection.appendChild(H2(coverHeading+' · MusicBrainz booklet scans'));
    let originalCaa={items:[],failed:0,checked:0};
    try{originalCaa=await caaScan(originalReleases,originalGroups)}
-   catch(error){
-    if(session.stopped)throw error;
-    originalSection.appendChild(E('div','note','Original-recording booklet lookup failed: '+(error.message||'request failed')));
-   }
+   catch(error){if(session.stopped)throw error}
    assertSearchActive(session);
    const originalItems=originalCaa.items||[];
    if(originalItems.length){
+    const originalSection=E('section');
+    originalSection.appendChild(H2(coverHeading+' · MusicBrainz booklet scans'));
     const grid=E('div','grid');originalItems.forEach(item=>grid.appendChild(bookletCard(item,true)));
     originalSection.appendChild(grid);
-   }else if(!originalSection.querySelector('.note')){
-    originalSection.appendChild(E('div','empty','No MusicBrainz booklet scans were found for the original recording.'));
+    bookletSlot.appendChild(originalSection);
    }
-   bookletSlot.appendChild(originalSection);
   }
 
   progress.textContent='';

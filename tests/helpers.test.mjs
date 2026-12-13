@@ -419,6 +419,35 @@ describe('text and matching helpers', () => {
     expect(result).not.toBeNull();
   });
 
+  it('returns no section when the unboxing providers find no matching videos', async () => {
+    const { sandbox, helpers } = createHarness();
+    const queries = [];
+    sandbox.ytCandidates = async query => {
+      queries.push(query);
+      return [];
+    };
+    const result = await helpers.findUnboxings([], 'Milli Vanilli', 'Girl You Know It\'s True');
+    expect(queries).toContain("Girl You Know It's True Milli Vanilli unboxing");
+    expect(result).toBeNull();
+  });
+
+  it('searches YouTube for a cover track using the original song title and original artist', async () => {
+    const { sandbox, helpers } = createHarness();
+    const queries = [];
+    sandbox.ytCandidates = async query => {
+      queries.push(query);
+      return [];
+    };
+    const result = await helpers.renderYoutubeLyrics(
+      "Girl You Know It's True",
+      'Numarx',
+      'en',
+      'Cover track detected — searching with original recording: Numarx · YouTube lyrics'
+    );
+    expect(queries).toContain("Girl You Know It's True Numarx");
+    expect(result.videoTitles).toEqual([]);
+  });
+
   it('prefers cleaned album metadata over the searched track title for unboxings', async () => {
     const { sandbox, helpers } = createHarness();
     const queries = [];
