@@ -12,6 +12,8 @@ async function run(){
  button.disabled=false;button.textContent='Stop search';button.classList.add('stop');
  const out=$('#out');out.replaceChildren();activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};
  try{
+  await loadSharedContainsLyrics();
+  assertSearchActive(session);
   status('Resolving artist name and aliases…');
   activeSearch.artistIdentity=await resolveArtistIdentity(queryArtist).catch(error=>{if(session.stopped)throw error;return{id:'',canonical:artist,names:[artist],aliases:[]}});
   assertSearchActive(session);

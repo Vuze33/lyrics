@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <title>Lyrics</title>
-<link rel="stylesheet" href="css/main.css?v=20261213.46">
+<link rel="stylesheet" href="css/main.css?v=20261213.47">
 </head>
 <body>
 <main>
@@ -30,15 +30,30 @@
 <button class="go" id="go" type="button">Search</button>
 </div>
 <div id="status" class="muted" role="status" aria-live="polite"></div>
+<div class="github-sync-row">
+<button id="githubSyncToggle" type="button" class="secondary">GitHub sync</button>
+<span id="githubSyncStatus" class="muted" role="status" aria-live="polite">Loading shared Contains lyrics links…</span>
+</div>
+<section id="githubSyncPanel" class="note github-sync-panel" hidden>
+<p>Shared Contains lyrics links are stored one HTTPS image URL per line in <code>data/contains-lyrics.txt</code>.</p>
+<label for="githubSyncToken">Fine-grained GitHub personal access token (this tab only)</label>
+<input id="githubSyncToken" type="password" autocomplete="off" placeholder="github_pat_…" spellcheck="false">
+<div class="subrow">
+<button id="githubSyncConnect" type="button">Connect and sync saved links</button>
+<button id="githubSyncDisconnect" type="button" class="secondary">Disconnect</button>
+</div>
+<p class="muted">Create a fine-grained token restricted to this repository, with Contents: Read and write only. The token is kept in this tab’s session storage, never in the repository or local saved-link file. It is cleared when the tab session ends.</p>
+<p><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a fine-grained token on GitHub</a></p>
+</section>
 <div id="compareMount"></div>
 <div id="out"></div>
 <button id="cacheVersion" type="button" aria-label="Asset cache version" title="Click to copy cache version"></button>
 </main>
-<script src="js/core.js?v=20261213.46"></script>
-<script src="js/catalog.js?v=20261213.46"></script>
-<script src="js/lyrics.js?v=20261213.46"></script>
-<script src="js/media.js?v=20261213.46"></script>
-<script src="js/compare.js?v=20261213.46"></script>
-<script src="js/app.js?v=20261213.46"></script>
+<script src="js/core.js?v=20261213.47"></script>
+<script src="js/catalog.js?v=20261213.47"></script>
+<script src="js/lyrics.js?v=20261213.47"></script>
+<script src="js/media.js?v=20261213.47"></script>
+<script src="js/compare.js?v=20261213.47"></script>
+<script src="js/app.js?v=20261213.47"></script>
 </body>
 </html>

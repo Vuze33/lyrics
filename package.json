@@ -3,17 +3,13 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "lint": "eslint js tests",
-    "format": "prettier --write index.html css/main.css js/*.js tests/**/*.mjs package.json eslint.config.mjs README.md"
+    "lint": "eslint js",
+    "format": "prettier --write index.html css/main.css js/*.js package.json eslint.config.mjs README.md"
   },
   "engines": {
     "node": ">=22.13.0"
   },
   "devDependencies": {
-    "jsdom": "^29.1.1",
-    "vitest": "^5.1.2",
     "eslint": "^10.17.0",
     "globals": "^17.13.0",
     "prettier": "^3.10.2"

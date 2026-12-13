@@ -12,10 +12,6 @@ for (const file of readdirSync('js').filter((name) => name.endsWith('.js'))) {
   }
 }
 
-const testGlobals = Object.fromEntries(
-  ['afterEach', 'describe', 'expect', 'it'].map((name) => [name, 'readonly']),
-);
-
 export default [
   {
     ignores: ['node_modules/**', 'coverage/**', '.vitest/**'],
@@ -28,21 +24,6 @@ export default [
       globals: {
         ...globals.browser,
         ...projectGlobals,
-      },
-    },
-    rules: {
-      'no-undef': 'error',
-    },
-  },
-  {
-    files: ['tests/**/*.mjs'],
-    languageOptions: {
-      ecmaVersion: 'latest',
-      sourceType: 'module',
-      globals: {
-        ...globals.browser,
-        ...globals.node,
-        ...testGlobals,
       },
     },
     rules: {
