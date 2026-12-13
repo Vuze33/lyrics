@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, ytCandidates' +
+      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings' +
     '};',
     context
   );
@@ -197,6 +197,26 @@ describe('text and matching helpers', () => {
     expect(lyric.usable).toBe(true);
     expect(ordinary.lyricsVideo).toBe(false);
     expect(ordinary.usable).toBe(true);
+  });
+
+  it('searches for unboxings using the entered title even without album metadata', async () => {
+    const { sandbox, helpers } = createHarness();
+    const queries = [];
+    sandbox.ytCandidates = async query => {
+      queries.push(query);
+      return [{
+        id: 'rMcio-zIEyM',
+        title: 'ITZY Girls Will Be Girls Unboxing',
+        author: 'Example channel',
+        description: '',
+        maxHeight: 1080,
+        views: 10000
+      }];
+    };
+
+    const result = await helpers.findUnboxings([], 'ITZY', 'Girls Will Be Girls');
+    expect(queries).toContain('Girls Will Be Girls ITZY unboxing');
+    expect(result).not.toBeNull();
   });
 
   it('fetches detail pages only for the requested top candidates', async () => {
