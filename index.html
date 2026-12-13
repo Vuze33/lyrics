@@ -9,10 +9,10 @@
 @media(prefers-color-scheme:dark){:root{--bg:#14181d;--card:#1d2329;--ink:#e8ecf1;--muted:#9aa5b1;--line:#333c46;--accent:#7db4e6;--star:#f0a35c;--good:#5dd39e;--warn:#e5b84b}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Georgia,"Times New Roman",serif}
 main{max-width:1180px;margin:0 auto;padding:24px 16px 60px}h1{font-size:27px;margin:0 0 4px}h2{font-size:19px;margin:28px 0 10px}h3{font-size:15px;margin:0;overflow-wrap:anywhere}
-.muted{color:var(--muted);font-size:13px}.bar{display:grid;grid-template-columns:2fr 2fr auto;gap:10px;margin:16px 0 8px}
-input,button{font:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);min-width:0}
+.muted{color:var(--muted);font-size:13px}.bar{display:grid;grid-template-columns:2fr 2fr 1.15fr auto;gap:10px;margin:16px 0 8px}
+input,select,button{font:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);min-width:0}
 button{cursor:pointer}button.go{background:#1DB954;color:#fff;border-color:#1DB954;font-weight:700}button.go:hover{background:#1ed760;border-color:#1ed760}button.go.stop{background:#c62828;color:#fff;border-color:#c62828;font-weight:700}button.go.stop:hover{background:#b71c1c;border-color:#b71c1c}button:disabled{opacity:.55;cursor:wait}
-button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 h1 a{color:inherit;text-decoration:none;cursor:pointer}h1 a:hover{color:var(--accent)}
 a{color:var(--accent);overflow-wrap:anywhere}#status{margin:12px 0;min-height:22px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(245px,1fr));gap:12px}.card{background:var(--card);border:1px solid var(--line);border-radius:7px;padding:11px;display:flex;flex-direction:column;gap:7px;min-width:0}
@@ -75,6 +75,18 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 <div class="bar">
 <input id="track" placeholder="Track name" autocomplete="off">
 <input id="artist" placeholder="Artist name" autocomplete="off">
+<select id="language" aria-label="Lyrics language">
+<option value="en" selected>English</option>
+<option value="fr">French</option>
+<option value="hi">Hindi</option>
+<option value="id">Indonesian</option>
+<option value="ko">Korean</option>
+<option value="pt">Portuguese</option>
+<option value="es">Spanish</option>
+<option value="de">German</option>
+<option value="it">Italian</option>
+<option value="tr">Turkish</option>
+</select>
 <button class="go" id="go">Search</button>
 </div>
 <div id="status" class="muted" role="status" aria-live="polite"></div>
@@ -915,33 +927,6 @@ function providerTextClean(value){
   .split('\n').map(x=>x.replace(/\u00a0/g,' ').trim()).filter(Boolean).join('\n').trim();
 }
 function hasHindiText(value){return /[\u0900-\u097F]/u.test(String(value||''))}
-function hindiRomanizedScore(value){
- const words=String(value||'').toLowerCase().match(/[a-z]+/g)||[];
- if(words.length<16)return 0;
- const tokens=new Set(words);
- const strong=['nahi','nahin','kyun','kyu','tum','tera','teri','mere','meri','hum','hain','hoon','hai','hoga','kya','mujhe','tujhe','aankhon','pyaar','pyar','ishq','zindagi','jaan','khuda','rab','sajna','sanam','yaara','raha','rahi','chahiye','kaise','tere','tumhe','tumko','humko','lagta','lagti','dil','mera','tumhara','aaja','aao','kaun','kahan','kiske','kabhi','khwab','sapna','sapne','chale','jaane','gaya','gayi','hai'];
- const medium=['main','mein','tu','toh','aur','par','se','ko','ka','ki','ke','bhi','jo','woh','yeh','teri','tera','mera','mere','raat','din','ishq','pyaar','dil','zara','pal','saath','baatein','aankh','aankhen'];
- let score=0;
- strong.forEach(word=>{if(tokens.has(word))score+=['hai','tum','hum','tera','teri','mere','meri','mujhe','tujhe','nahi','nahin','kyun','kyu','pyaar','pyar','ishq','zindagi','khuda','jaan','dil'].includes(word)?2:1});
- medium.forEach(word=>{if(tokens.has(word))score+=0.35});
- return score;
-}
-function detectLyricsLanguage(value){
- if(hasKoreanText(value))return'Korean';
- if(hasHindiText(value)||hindiRomanizedScore(value)>=6)return'Hindi';
- if(frenchLanguageScore(value)>=6)return'French';
- const words=norm(value).split(/\s+/).filter(Boolean);
- if(words.length<20)return'';
- const counts={es:0,pt:0};
- const esWords=['ella','ellas','ellos','eres','estoy','estas','estan','pero','muy','dime','hice','hiciste','mujer','corazon','enamoro','enamore','alegria','novia','ayer','abandono','amigo','injusto','fui','carinoso','conozco','detallista','obsequiaste','regale','besito','despedirse','culpen','ilusionado','ganar','perder','lloraras','quiero','puedo','nunca','siempre','tambien','aqui','ustedes','nosotros'];
- const ptWords=['nao','voce','voces','meu','minha','seu','sua','nosso','nossa','pra','pro','estou','entao','tambem','muito','muita','comigo','gente','coracao','cancao','saudade','paixao','garota','menina','obrigado','obrigada','estao'];
- const freq={};words.forEach(word=>freq[word]=(freq[word]||0)+1);
- esWords.forEach(word=>{if(freq[word])counts.es+=Math.min(freq[word],3)*(word.length>4?2:1)});
- ptWords.forEach(word=>{if(freq[word])counts.pt+=Math.min(freq[word],3)*(word.length>4?2:1)});
- if(counts.es>=3&&counts.es>=counts.pt+2)return'es';
- if(counts.pt>=3&&counts.pt>=counts.es+2)return'pt';
- return'';
-}
 function textFromLyricsNode(node){
  const clone=node.cloneNode(true);
  clone.querySelectorAll('script,style,noscript,button,form,nav,aside,iframe,svg').forEach(x=>x.remove());
@@ -1161,7 +1146,7 @@ async function letrasComIndexedSearch(track,artist){
    const artistScore=artistNameMatchScore(pageArtist,artist);
    if(titleScore<55||artistScore<70)continue;
    const lyrics=extractLetrasComLyrics(page)||extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
-   if(lyrics)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url:url.href,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
+   if(lyrics)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url:url.href,lyrics,synced:false};
   }catch(error){lastError=error}
  }
  if(lastError)lyricDiag('Letras.com','Indexed search fallback could not read a matching page',lastError);
@@ -1183,7 +1168,7 @@ async function musicaComIndexedSearch(track,artist){
      const meta=musicaComPageTitleAndArtist(page.body,track,artist);
      if(matchScore(meta.title,meta.artist||artist,track,artist)<145)continue;
      const lyrics=extractMusicaComLyrics(page.body)||extractLyricsFromReaderText(page.body,meta.title)||extractLyricsFromReaderText(page.body,track);
-     if(lyrics&&lyrics.length>=60)return{provider:'Musica.com',title:meta.title||track,artist:meta.artist||artist,url:url.href,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
+     if(lyrics&&lyrics.length>=60)return{provider:'Musica.com',title:meta.title||track,artist:meta.artist||artist,url:url.href,lyrics,synced:false};
     }
    }catch(error){lastError=error}
   }
@@ -1249,7 +1234,7 @@ async function letrasMusDirectSlugSearch(track,artist){
  const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,title)||extractLyricsFromReaderText(page,track);
  if(!lyrics||lyrics.length<60)throw new Error('Direct artist/title page contained no lyric text');
  if(matchScore(title,pageArtist,track,artist)<120)throw new Error('Direct page title/artist did not match the requested song');
- return{provider:'Letras.mus.br',title,artist:pageArtist,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
+ return{provider:'Letras.mus.br',title,artist:pageArtist,url,lyrics,synced:false};
 }
 async function letrasMusIndexedSearch(track,artist){
  const queries=[
@@ -1271,7 +1256,7 @@ async function letrasMusIndexedSearch(track,artist){
     const pageArtist=parts.length>1?parts.slice(1).join(' - ').replace(/\s+-\s+Letras\.mus\.br.*$/i,'').trim():decodeURIComponent(urlParts[0]||'').replace(/-/g,' ');
     if(matchScore(pageTitle,pageArtist,track,artist)<120)continue;
     const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
-    if(lyrics&&lyrics.length>=60)return{provider:'Letras.mus.br',title:pageTitle,artist:pageArtist,url:url.href,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
+    if(lyrics&&lyrics.length>=60)return{provider:'Letras.mus.br',title:pageTitle,artist:pageArtist,url:url.href,lyrics,synced:false};
    }catch(error){lastError=error}
   }
  }
@@ -1327,13 +1312,13 @@ async function letrasMusSearchForArtist(track,artist,searchArtist){
        try{
         const api=await fetchJSON(apiUrl,{headers:{Accept:'application/json',Referer:url,'X-Requested-With':'XMLHttpRequest'}},10000);
         const synced=parseLetrasSubtitle(api?.Original?.Subtitle);
-        if(synced)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics:synced,synced:true,language:detectLyricsLanguage(synced)};
+        if(synced)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics:synced,synced:true};
        }catch(_){}
       }
      }catch(_){}
     }
     const lyrics=extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,doc.txt)||extractLyricsFromReaderText(page,track);
-    if(lyrics)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
+    if(lyrics)return{provider:'Letras.mus.br',title:doc.txt,artist:doc.art,url,lyrics,synced:false};
    }catch(error){lyricDiag('Letras.mus.br','Lyric page or parser failed',error)}
   }
   if(!ranked.length)lyricDiag('Letras.mus.br','Solr returned no song candidates','No matching song documents were returned');
@@ -1371,7 +1356,7 @@ async function letrasComSearch(track,artist){
    const lyrics=extractLetrasComLyrics(page)||extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
    const titleScore=matchScore(pageTitle,'',track,artist);
    const artistScore=artistNameMatchScore(pageArtist,artist);
-   if(lyrics&&titleScore>=55&&artistScore>=70)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
+   if(lyrics&&titleScore>=55&&artistScore>=70)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url,lyrics,synced:false};
    directFailure='Direct URL was readable, but no usable lyric block matched. Page heading: '+(heading||'(empty)').slice(0,90);
   }catch(error){directFailure=error?.message||String(error)}
  }
@@ -1648,7 +1633,7 @@ async function musicaComSearch(track,artist){
    const lyrics=extractMusicaComLyrics(page.body)||extractLyricsFromReaderText(page.body,meta.title)||extractLyricsFromReaderText(page.body,item.title);
    if(lyrics&&lyrics.length>=60){
     lyricContainerCount++;
-    return{provider:'Musica.com',title:meta.title||item.title,artist:meta.artist||item.artist||artist,url:item.url,lyrics,synced:false,language:detectLyricsLanguage(lyrics)};
+    return{provider:'Musica.com',title:meta.title||item.title,artist:meta.artist||item.artist||artist,url:item.url,lyrics,synced:false};
    }
    if(/id=["']letra["']/i.test(page.body))lyricContainerCount++;
   }
@@ -1829,8 +1814,7 @@ async function geniusLyricsSearch(track,artist){
     album:meta.album?.name||'',
     url,
     lyrics,
-    synced:false,
-    language:detectLyricsLanguage(lyrics)
+    synced:false
    });
    break;
   }catch(error){lastError=error}
@@ -2601,22 +2585,9 @@ function isLyricSectionHeading(line){
 function stripLyricSectionHeadings(value){
  return normalizeCopyText(value);
 }
-function inferYoutubeLyricsLocale(value,track='',artist=''){
- const sample=String(value||'');
- if(/[\uAC00-\uD7AF]/u.test(sample))return'ko';
- if(/[ğüşöçıİĞÜŞÖÇ]/u.test(sample))return'tr';
- if(/[ñÑ¿¡]/u.test(sample))return'es';
- if(/[ãõÃÕ]/u.test(sample))return'pt';
- if(indonesianLanguageScore(sample)>=4)return'id';
- if(/[äöüßÄÖÜ]/u.test(sample))return'de';
- if(/[œæŒÆéèêëàâùûôîïçÉÈÊËÀÂÙÛÔÎÏÇ]/u.test(sample))return'fr';
- if(/[\u3040-\u30ff]/u.test(sample))return'ja';
- if(/[\u0370-\u03ff]/u.test(sample))return'el';
- return'en';
-}
-function sentenceCaseYoutubeLyrics(value,track='',artist=''){
+function sentenceCaseYoutubeLyrics(value,track='',artist='',language='en'){
  const text=stripLyricSectionHeadings(value);if(!text)return'';
- const locale=inferYoutubeLyricsLocale(text,track,artist);
+ const locale=language||'en';
  return text.split('\n').map(line=>{
   let lower=line.toLocaleLowerCase(locale);
   lower=lower.replace(/^(\s*[\p{P}\p{S}]*)(\p{Ll})/u,(_,prefix,ch)=>prefix+ch.toLocaleUpperCase(locale));
@@ -2770,7 +2741,7 @@ function youtubeSourceRank(v,artist,track){
  const titleHasTrack=!!trackName&&(title.includes(trackName)||(trackTokens.length>1&&trackTokens.every(token=>title.includes(token))));
  return{score,label,officialLyric,artistChannel,artistTopic,usable:!junk.test(v.title||'')&&titleHasTrack};
 }
-async function renderYoutubeLyrics(track,artist){
+async function renderYoutubeLyrics(track,artist,language='en'){
  const box=E('div');box.appendChild(H2('YouTube · official videos prioritized'));
  const exactQuery=`${track} ${artist}`;const searchLink='https://www.youtube.com/results?search_query='+encodeURIComponent(exactQuery);
  try{
@@ -2813,7 +2784,7 @@ async function renderYoutubeLyrics(track,artist){
    if(v._lyrics){const lyricLabel=v._lyricsSource==='Pinned comment'?'Lyrics found in pinned comment':v._lyricsSource==='Most liked comment'?'Lyrics found in most-liked comment':'Lyrics found in description';badges.appendChild(pill(lyricLabel,'good'));found=true}
    body.appendChild(badges);
    const acts=E('div','acts');acts.appendChild(A('https://www.youtube.com/watch?v='+v.id,'Open YouTube video'));
-   if(v._lyrics){const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(sentenceCaseYoutubeLyrics(v._lyrics,track,artist),cp);acts.appendChild(cp)}
+   if(v._lyrics){const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(sentenceCaseYoutubeLyrics(v._lyrics,track,artist,language),cp);acts.appendChild(cp)}
    body.appendChild(acts);
    if(v._lyrics){const sourceLabel=v._lyricsSource==='Pinned comment'?`Lyrics from pinned comment${v._commentAuthor?' · '+v._commentAuthor:''}`:v._lyricsSource==='Most liked comment'?`Lyrics from most-liked comment${v._commentAuthor?' · '+v._commentAuthor:''}`:'Lyrics from video description';const label=E('div','muted',sourceLabel);const pre=E('pre','description-lyrics');pre.textContent=normalizeCopyText(v._lyrics);body.append(label,pre)}
    const fullDescription=descriptionToText(v.description);
@@ -2893,9 +2864,13 @@ const COLLECTOR_SOURCES={
  Indonesian:[['Pophariini','pophariini.com']],
  Korean:[['Korean Pressing LPs','koreanpressinglps.wordpress.com'],['Japan Korea Vinyl Records','japankoreavinylrecords.wordpress.com'],['Korean Vinyl Records','koreanvinyl.wordpress.com']]
 };
+const COLLECTOR_LANGUAGE_KEYS={fr:'French',pt:'Portuguese',es:'Spanish',hi:'Hindi / Indian',tr:'Turkish',id:'Indonesian',ko:'Korean'};
 
-async function findCollectorSourceMatches(track,artist){
- const sourceRows=Object.entries(COLLECTOR_SOURCES).flatMap(([language,sites])=>sites.map(([name,domain])=>({language,name,domain})));
+async function findCollectorSourceMatches(track,artist,language){
+ const sourceLanguage=COLLECTOR_LANGUAGE_KEYS[language];
+ const sites=sourceLanguage?COLLECTOR_SOURCES[sourceLanguage]||[]:[];
+ const sourceRows=sites.map(([name,domain])=>({language:sourceLanguage,name,domain}));
+ if(!sourceRows.length)return[];
  const domains=[...new Set(sourceRows.map(x=>x.domain))];
  const domainExpr=domains.map(d=>`site:${d}`).join(' OR ');
  const artistExpr='('+artistSearchNames(artist).slice(0,4).map(name=>'"'+name.replace(/"/g,'')+'"').join(' OR ')+')';
@@ -2911,71 +2886,7 @@ async function findCollectorSourceMatches(track,artist){
 }
 function collectorSourcesBox(matches){if(!Array.isArray(matches)||!matches.length)return null;const box=E('details','details');box.appendChild(E('summary','',`More vinyl collector sources (${matches.length} matches)`));const note=E('div','muted','Only indexed pages matching this track and artist are shown.');box.appendChild(note);matches.forEach(m=>{const row=E('div','subrow');row.appendChild(A(m.url,m.title||m.name));row.appendChild(pill(m.name+' · '+m.language));box.appendChild(row)});return box}
 
-function isKoreanQuery(track,artist){return /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/.test(`${track} ${artist}`)}
 function hasKoreanText(text){return /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/u.test(String(text||''))}
-function indonesianLanguageScore(text){
- const words=norm(text).split(/\s+/).filter(Boolean);if(!words.length)return 0;
- const set=new Set(words);
- const strong=['yang','dan','dengan','untuk','tidak','bukan','sudah','belum','karena','kalau','ketika','tetapi','tapi','hanya','semua','dalam','bisa','akan','ada','aku','kamu','kau','kita','mereka','engkau','dirimu','saya','kami','kalian','jangan','ingin','selalu','masih','pernah','menjadi','kepada','dari','pada','lagi','saja','sampai','tetap','mungkin','tak','gak','enggak','nggak','ku','mu','lah'];
- const medium=['cinta','hati','rindu','sayang','hidup','dunia','malam','pagi','jalan','jiwa','rasa','kasih','bersama','percaya','mengerti','mengapa','tanpa','seperti','dapat','terlalu'];
- let score=0;
- strong.forEach(w=>{if(set.has(w))score+=(['yang','dan','dengan','untuk','tidak','bukan','sudah','belum','karena','kalau','ketika','tetapi','aku','kamu','kita','saya','kami','mereka'].includes(w)?2:1)});
- medium.forEach(w=>{if(set.has(w))score+=0.5});
- return score;
-}
-function indonesianQueryScore(track){
- const words=new Set(norm(track).split(/\s+/).filter(Boolean));
- const veryStrong=['aku','kamu','kau','kita','jangan','cinta','hati','rindu','sayang','tak','tidak','untuk','dengan','bukan','sudah','belum','terlalu','ingin','selalu','masih','engkau','dirimu','hanya','pergi','pulang','kembali','kasih','rasa','tanpa','menunggu','bahagia','terakhir','luka'];
- const common=['yang','dan','ku','mu','dalam','hidup','dunia','jalan','indah','sendiri','datang','janji','kenangan'];
- let score=0;veryStrong.forEach(w=>{if(words.has(w))score+=2});common.forEach(w=>{if(words.has(w))score+=0.5});
- return score;
-}
-function frenchLanguageScore(value){
- const source=String(value||''),words=norm(source).split(/\s+/).filter(Boolean);
- if(words.length<12)return 0;
- // Shared terms such as "on", "me" and "plus" are deliberately low-weight.
- const strong=['je','tu','nous','vous','ils','elles','est','sont','pas','dans','pour','avec','mais','comme','qui','que','quoi','mon','ma','mes','ton','ta','tes','son','sa','ses','cette','ces','alors','encore','toujours','jamais','rien','tres','meme','etre','avoir','fait','fais','elle','aussi','notre','votre','leur','leurs','moi','toi','parce','quand','comment','pourquoi','chez','sans','depuis','apres','avant','ou','dont','quelle','quelles','celui','celle','ceux','celles','voila'];
- const medium=['de','des','le','la','les','une','un','du','au','aux','en','me','te','se','lui','ici','bien','plus','vie','amour','jour','nuit','coeur','monde','et','tout','tous','toute','toutes'];
- const freq={};words.forEach(word=>freq[word]=(freq[word]||0)+1);
- let score=0;
- strong.forEach(word=>{if(freq[word])score+=Math.min(freq[word],3)*1.8});
- medium.forEach(word=>{if(freq[word])score+=Math.min(freq[word],3)*0.3});
- const contractions=(source.match(/\b(?:j|l|d|qu|n|c|s|t|m|lorsqu|puisqu)['’][\p{L}]+/giu)||[]).length;
- score+=Math.min(5,contractions)*1.1;
- const accents=(source.match(/[àâäçéèêëîïôöùûüÿœæ]/gi)||[]).length;
- if(accents>=3)score+=2;
- else if(accents>=1)score+=0.6;
- return score;
-}
-function frenchLanguageMarkerCount(value){
- const words=norm(value).split(/\s+/).filter(Boolean);
- const markers=new Set(['je','tu','nous','vous','ils','elles','est','sont','pas','dans','pour','avec','mais','comme','qui','que','quoi','mon','ma','mes','ton','ta','tes','son','sa','ses','cette','ces','alors','encore','toujours','jamais','rien','tres','meme','etre','avoir','fait','fais','elle','aussi','notre','votre','leur','leurs','moi','toi','parce','quand','comment','pourquoi','chez','sans','depuis','apres','avant','ou','dont','quelle','quelles','celui','celle','ceux','celles','voila']);
- return new Set(words.filter(word=>markers.has(word))).size;
-}
-function englishLanguageScore(value){
- const words=String(value||'').toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g)||[];
- if(words.length<12)return 0;
- const tokens=new Set(words);
- const common=['the','you','and','to','i','me','my','we','your','is','it','in','of','on','for','that','this','are','do','don','not','with','love','know','when','what','be','all','can','will','oh','baby','never','but','have','was','so','he','she','they','just','like'];
- return common.filter(word=>tokens.has(word)).length;
-}
-function detectTrackLanguage(track,artist,lyricsText){
- const lyrics=String(lyricsText||'');
- if(hasKoreanText(lyrics))return'ko';
- if(hasHindiText(lyrics)||hindiRomanizedScore(lyrics)>=6)return'hi';
- if(indonesianLanguageScore(lyrics)>=4)return'id';
- const frenchScore=frenchLanguageScore(lyrics),englishScore=englishLanguageScore(lyrics);
- const frenchMarkers=frenchLanguageMarkerCount(lyrics);
- if(frenchScore>=7&&frenchMarkers>=3&&frenchScore>=englishScore+2)return'fr';
- if(englishScore>=5)return'en';
- if(frenchScore>=8&&frenchMarkers>=4)return'fr';
- if(isKoreanQuery(track,artist))return'ko';
- if(hasHindiText(track+' '+artist))return'hi';
- if(indonesianQueryScore(track)>=1.5)return'id';
- return'unknown';
-}
-
-
 const IRAMA_KNOWN_MATCHES=[
  {track:'salahkan aku',artist:'nadila',title:'Salahkan Aku — Nadila',url:'https://www.iramanusantara.org/en/release/4059',context:'Catalog MSC-8083 · Cassette'}
 ];
@@ -3468,6 +3379,8 @@ $('#compareMount').appendChild(createCompareWidget());
 
 async function run(){
  const track=$('#track').value.trim(),artist=$('#artist').value.trim();
+ const language=$('#language').value;
+ const languageLabel=$('#language').selectedOptions[0]?.textContent||language;
  const queryTrack=searchFold(track),queryArtist=searchFold(artist);
  if(!track||!artist){status('Enter both a track name and an artist name.');return}
  if(runningSearch&&!runningSearch.stopped)return;
@@ -3508,7 +3421,7 @@ async function run(){
 
   // This track + artist lyric search is intentionally unconditional for every language.
   status('Searching YouTube descriptions and comments…');
-  const ytResult=await renderYoutubeLyrics(queryTrack,queryArtist).catch(error=>{if(session.stopped)throw error;return{error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}});
+  const ytResult=await renderYoutubeLyrics(queryTrack,queryArtist,language).catch(error=>{if(session.stopped)throw error;return{error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}});
   assertSearchActive(session);
   youtubeSlot.appendChild(ytResult.box);
   // Start SecondHandSongs only after the regular YouTube lyric search; finish it after the other searches.
@@ -3517,41 +3430,23 @@ async function run(){
    return null;
   });
   let lyricsFound=lyrics.found||!!ytResult.found||!!additionalLyrics.lyrics?.length;
-  const lyricMaterial=[selectedLyric?.plainLyrics,selectedLyric?.syncedLyrics,...(ytResult.lyricsTexts||[]),...(additionalLyrics.lyrics||[])].filter(Boolean).join('\n');
-  const detectedLanguage=detectTrackLanguage(track,artist,lyricMaterial);
-  const indonesian=detectedLanguage==='id';
-  const korean=detectedLanguage==='ko';
-  const hindi=detectedLanguage==='hi';
-  const french=detectedLanguage==='fr';
-  const koreanArtistCountryMatch=isKoreanBasedArtist(activeSearch.artistIdentity);
+  const koreanArtistCountryMatch=language==='ko'&&isKoreanBasedArtist(activeSearch.artistIdentity);
   const koreanArtistName=koreanArtistCountryMatch?musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist):queryArtist;
-  const koreanArtistAliasAvailable=koreanArtistCountryMatch&&hasKoreanText(koreanArtistName);
-  const koreanCatalogFallback=!korean&&koreanArtistAliasAvailable&&(detectedLanguage==='unknown'||detectedLanguage==='en');
-  if(hindi||korean||french||koreanCatalogFallback){
-   status(hindi
-    ?'Adding HindiTracks to the regular Genius/Letras lyric results…'
-    :korean
-     ?'Adding Genie and Bugs using the MusicBrainz Korean artist name…'
-     :french
-      ?'Adding Paroles.net for French lyrics…'
-      :'Checking the Korean Bugs catalogue using the MusicBrainz Hangul artist alias…');
-   let regionalResults=[];
-   if(korean)regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,'ko',koreanArtistName,ytResult.videoTitles||[]);
-   else if(koreanCatalogFallback){
-    const bugsResult=await bugsLyricsSearch(queryTrack,koreanArtistName,ytResult.videoTitles||[]).catch(error=>{
-     if(session.stopped)throw error;
-     lyricDiag('Bugs','Korean artist-alias fallback failed',error);
-     return null;
-    });
-    if(bugsResult&&hasKoreanText(bugsResult.lyrics))regionalResults=[bugsResult];
-   }else regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,detectedLanguage,koreanArtistName);
-   assertSearchActive(session);
+  const regionalStatus={
+   hi:'Adding HindiTracks to the regular Genius/Letras lyric results…',
+   ko:'Adding Genie and Bugs using the MusicBrainz Korean artist name…',
+   fr:'Adding Paroles.net for French lyrics…'
+  };
+  if(regionalStatus[language])status(regionalStatus[language]);
+  const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]);
+  assertSearchActive(session);
+  if(regionalResults.length){
    const combinedLyricsBox=renderAdditionalLyrics([...(additionalLyrics.results||[]),...regionalResults],additionalLyrics.checks||[]);
    additionalLyricsSlot.replaceChildren();
    if(combinedLyricsBox)additionalLyricsSlot.appendChild(combinedLyricsBox);
    else additionalLyricsSlot.remove();
-   lyricsFound=lyricsFound||regionalResults.some(item=>!!item.lyrics);
   }
+  lyricsFound=lyricsFound||regionalResults.some(item=>!!item.lyrics);
 
   const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and editions'));
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing booklet scan lookup…';
@@ -3629,19 +3524,24 @@ async function run(){
    const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid);bookletSlot.appendChild(art);
   }
 
-  if(activeSearch.albums.length&&(detectedLanguage==='en'||detectedLanguage==='ko')){
-   secondaryProgress('Booklet scan finished. Searching YouTube with album + artist for English/Korean unboxings…');
+  if(activeSearch.albums.length&&(language==='en'||language==='ko')){
+   secondaryProgress('Booklet scan finished. Searching YouTube with album + artist for '+languageLabel+' unboxings…');
    try{const unboxings=await findUnboxings(activeSearch.albums,queryArtist);assertSearchActive(session);appendExtra(unboxings)}catch(e){if(session.stopped)throw e}
   }else if(activeSearch.albums.length){
-   secondaryProgress('Skipping English/Korean YouTube unboxings — detected track language: '+detectedLanguage+'.');
+   secondaryProgress('Skipping English/Korean YouTube unboxings — selected language: '+languageLabel+'.');
   }
-  if(indonesian){
-   secondaryProgress('Indonesian detected — searching Irama Nusantara…');
+  if(language==='id'){
+   secondaryProgress('Indonesian selected — searching Irama Nusantara…');
    try{const iramaResults=await findIramaNusantara(queryTrack,queryArtist);assertSearchActive(session);appendExtra(iramaBox(iramaResults,track,artist))}
    catch(e){if(session.stopped)throw e;appendExtra(iramaBox([],track,artist))}
   }
-  secondaryProgress('Checking regional collector archives for exact matches…');
-  try{const collectorMatches=await findCollectorSourceMatches(queryTrack,queryArtist);assertSearchActive(session);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){if(session.stopped)throw e}
+  const collectorLanguage=COLLECTOR_LANGUAGE_KEYS[language];
+  if(collectorLanguage){
+   secondaryProgress('Checking '+collectorLanguage+' collector archives for exact matches…');
+   try{const collectorMatches=await findCollectorSourceMatches(queryTrack,queryArtist,language);assertSearchActive(session);appendExtra(collectorSourcesBox(collectorMatches))}catch(e){if(session.stopped)throw e}
+  }else{
+   secondaryProgress('No regional collector archive list is configured for '+languageLabel+'.');
+  }
 
   secondaryProgress('Finishing SecondHandSongs original-version and songwriting lookup…');
   const shsBox=await secondHandPromise;
