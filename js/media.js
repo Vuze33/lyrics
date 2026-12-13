@@ -135,35 +135,6 @@ async function ytDetail(base,provider,v){
  const d=await fetchJSON(base+'/streams/'+encodeURIComponent(id),{},10000);
  return{id,title:d.title||v.title,author:d.uploader||v.uploader||v.uploaderName,verified:!!(d.uploaderVerified||d.uploaderVerifiedBadge||v.uploaderVerified),description:descriptionToText(d.description,d.descriptionHtml,v.description,v.descriptionHtml),views:d.views||v.views||0,thumb:d.thumbnailUrl||v.thumbnail||'',maxHeight:maxVideoHeight(d,'piped'),base,provider};
 }
-async function detailSet(sr){
- const rows=await Promise.all(sr.videos.map(async v=>{try{return await ytDetail(sr.base,sr.provider,v)}catch(e){return searchVideoFallback(v,sr.provider,sr.base)}}));
- return rows.filter(x=>x&&x.id);
-}
-async function ytCandidates(query,limit=8,detailLimit=4){
- const searches=await Promise.allSettled([invidiousSearch(query,limit),pipedSearch(query,limit)]);
- const available=searches.filter(x=>x.status==='fulfilled').map(x=>x.value);
- const byId=new Map();
- for(const source of available){
-  for(const video of source.videos){
-   const row={...video,_provider:source.provider,_base:source.base};
-   const id=row.videoId||row.id;
-   if(!id)continue;
-   const old=byId.get(id);
-   if(!old||String(row.title||'').length>String(old.title||'').length)byId.set(id,row);
-  }
- }
- const queryTokens=norm(query).split(/\s+/).filter(token=>token.length>1);
- const candidates=[...byId.values()];
- const titleScore=video=>queryTokens.reduce((score,token)=>score+(norm(video.title).includes(token)?1:0),0);
- candidates.sort((a,b)=>titleScore(b)-titleScore(a)||Number(b.viewCount||b.views||0)-Number(a.viewCount||a.views||0));
- const count=Math.max(0,Math.min(4,Number(detailLimit)||0));
- const detailed=await Promise.all(candidates.slice(0,count).map(async video=>{
-  try{return await ytDetail(video._base,video._provider,video)}
-  catch(_){return searchVideoFallback(video,video._provider,video._base)}
- }));
- const detailedById=new Map(detailed.filter(x=>x?.id).map(video=>[video.id,video]));
- return candidates.map(video=>detailedById.get(video.videoId||video.id)||searchVideoFallback(video,video._provider,video._base)).filter(video=>video?.id);
-}
 function commentTextOf(c){return descriptionToText(c?.commentText,c?.content,c?.text,c?.contentHtml,c?.comment?.text)||''}
 function normalizePublicComment(c){
  const text=commentTextOf(c);if(!text)return null;
