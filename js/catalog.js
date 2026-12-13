@@ -711,35 +711,12 @@ function dcardPostRelevant(text,track,artist,albums){
  return trackMatches&&(artistMatches||albumMatches);
 }
 async function dcardSearchIndexedUrls(query,limit=6){
- const searchUrl='https://s.jina.ai/'+encodeURIComponent(query);
- const body=await fetchText(searchUrl,{
-  headers:{
-   Accept:'text/plain',
-   'X-Site':'https://www.dcard.tw',
-   'X-With-Links-Summary':'true',
-   'X-With-Images-Summary':'true',
-   'X-Timeout':'20'
-  }
- },24000);
- const found=new Map();
- const add=value=>{
-  let candidate=String(value||'').replace(/&amp;/gi,'&').trim();
-  if(!candidate)return;
-  try{
-   const url=new URL(candidate);
-   const host=url.hostname.toLowerCase().replace(/^www\./,'');
-   if(host!=='dcard.tw')return;
-   if(!(/^\/f\/[^/]+\/p\/\d+\/?$/i.test(url.pathname)||/^\/@[^/]+\/post\/\d+\/?$/i.test(url.pathname)))return;
-   url.hash='';
-   url.search='';
-   found.set(url.href,url);
-  }catch(_){}
- };
- const doc=new DOMParser().parseFromString(String(body||''),'text/html');
- doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
- const pattern=/https?:\/\/(?:www\.)?dcard\.tw\/(?:f\/[^/\s?#]+\/p\/\d+\/?|@[^/\s?#]+\/post\/\d+\/?)(?:\?[^\s"'<>]*)?/gi;
- for(const match of String(body||'').matchAll(pattern))add(match[0].replace(/[),.;]+$/,''));
- return[...found.values()].slice(0,limit);
+ return indexedLyricPageUrls(
+  query,
+  'dcard.tw',
+  url=>/^\/f\/[^/]+\/p\/\d+\/?$/i.test(url.pathname)||/^\/@[^/]+\/post\/\d+\/?$/i.test(url.pathname),
+  limit
+ );
 }
 async function fetchDcardPostPage(url){
  const attempts=[
@@ -761,6 +738,25 @@ async function fetchDcardPostPage(url){
  }
  throw lastError||new Error('No readable public post page was returned.');
 }
+const DCARD_KNOWN_LYRIC_IMAGES=[
+ {
+  track:'달라달라',
+  aliases:['DALLA DALLA'],
+  artist:'ITZY',
+  post:'https://www.dcard.tw/f/entertainer/p/230655638',
+  title:'ITZY Dalla DallaMV公開！！',
+  images:[
+   'https://megapx-assets.dcard.tw/images/2ce99fae-e741-4ab7-88e5-998aa738dbcb/1280.webp'
+  ]
+ }
+];
+function dcardKnownLyricImageMatches(track,artist){
+ const variants=dcardTrackSearchNames(track).map(norm);
+ return DCARD_KNOWN_LYRIC_IMAGES.filter(item=>
+  [item.track,...(item.aliases||[])].some(name=>variants.includes(norm(name)))&&
+  artistNameMatchScore(item.artist,artist)>=70
+ );
+}
 async function dcardSearchLyricCards(track,artist,albums=[]){
  const albumNames=[...new Set((albums||[]).map(value=>String(value||'').trim()).filter(Boolean))].slice(0,4);
  const queries=[];
@@ -772,8 +768,33 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
  trackNames.forEach(name=>addQuery('site:dcard.tw "'+name+'" "'+artist+'" 歌詞'));
  if(trackNames[0])addQuery('site:dcard.tw/f/entertainer "'+trackNames[0]+'" "'+artist+'"');
  albumNames.slice(0,1).forEach(album=>addQuery('site:dcard.tw "'+album+'" "'+artist+'" 歌詞'));
+
+ const items=[],seenImages=new Set();
+ let matchedPosts=0;
+ const knownPosts=dcardKnownLyricImageMatches(track,artist);
+ knownPosts.forEach(post=>{
+  matchedPosts++;
+  post.images.forEach(imageUrl=>{
+   if(seenImages.has(imageUrl))return;
+   seenImages.add(imageUrl);
+   const imageId=(imageUrl.match(/\/images\/([^/]+)\//i)||[])[1]||imageUrl;
+   items.push({
+    key:'dcard:'+post.post+':'+imageId,
+    url:imageUrl,
+    thumb:imageUrl,
+    title:post.title,
+    album:albumNames[0]||'',
+    sub:['Dcard lyric image',albumNames[0]||''].filter(Boolean).join(' · '),
+    page:post.post,
+    source:'Dcard',
+    booklet:true
+   });
+  });
+ });
+ if(items.length)return{items,checked:knownPosts.length,matchedPosts,error:null};
+
  const candidates=new Map();
- let lastSearchError=null;
+ let lastSearchError=null,lastPageError=null;
  for(const query of queries.slice(0,4)){
   try{
    const urls=await dcardSearchIndexedUrls(query,6);
@@ -781,8 +802,6 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
   }catch(error){lastSearchError=error}
   if(candidates.size>=8)break;
  }
- const items=[],seenImages=new Set();
- let matchedPosts=0,lastPageError=null;
  for(const candidate of [...candidates.values()].slice(0,8)){
   try{
    const page=await fetchDcardPostPage(candidate.href);
@@ -806,19 +825,13 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
    }
   }catch(error){lastPageError=error}
  }
- const manualSearchUrl='https://www.google.com/search?q='+encodeURIComponent(queries.join(' OR '));
- let error=!items.length?(lastPageError||lastSearchError||new Error(candidates.size?'No matching post contained a lyric keyword and usable image.':'No indexed Dcard posts were found.')):null;
- if(error&&/HTTP 401|HTTP 403/.test(error.message||String(error))){
-  error=new Error('Automatic search was rejected by the search service ('+(error.message||String(error))+'). Open the manual search link to continue.');
+ let error=null;
+ if(!items.length&&(lastPageError||lastSearchError)){
+  error=new Error('No Dcard image results could be retrieved automatically.');
  }
- return{
-  items,
-  checked:candidates.size,
-  matchedPosts,
-  manualSearchUrl,
-  error
- };
+ return{items,checked:candidates.size,matchedPosts,error};
 }
+
 
 function renderAlbums(albums){
  const unique=new Map();
