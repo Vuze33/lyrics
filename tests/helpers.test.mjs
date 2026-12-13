@@ -89,6 +89,10 @@ describe('text and matching helpers', () => {
     const { helpers } = createHarness();
     expect(helpers.isLyricSectionHeading('[Verse 1]')).toBe(true);
     expect(helpers.isLyricSectionHeading('[브릿지]')).toBe(true);
+    expect(helpers.isLyricSectionHeading('[Chorus: Yeji, Lia, Yuna]')).toBe(true);
+    expect(helpers.isLyricSectionHeading('[Intro: Yuna]')).toBe(true);
+    expect(helpers.isLyricSectionHeading('[Pre-Chorus: Chaeryeong, Yuna, Ryujin]')).toBe(true);
+    expect(helpers.isLyricSectionHeading('[Post-Chorus: Ryujin, Lia, Yeji]')).toBe(true);
     expect(helpers.isLyricSectionHeading('[Rap god]')).toBe(false);
     expect(helpers.isLyricSectionHeading('[브릿지 기타]')).toBe(false);
     expect(helpers.isLyricSectionHeading('(Rap god)')).toBe(false);
