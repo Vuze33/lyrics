@@ -390,7 +390,7 @@ describe('Dcard lyric-card discovery', () => {
   it('matches lyric books and lyric paper in Dcard album posts', () => {
     const { helpers } = createHarness();
     expect(helpers.dcardPostRelevant(
-      '# ITZY album unboxing\\n裡面有一本小小的歌詞本',
+      '# ITZY album unboxing\n裡面有一本小小的歌詞本',
       '달라달라',
       'ITZY',
       []
