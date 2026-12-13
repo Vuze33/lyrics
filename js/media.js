@@ -248,9 +248,9 @@ function youtubeSourceRank(v,artist,track,language='en'){
  const junk=/\b(?:karaoke|instrumental|cover|reaction|reacts|review|tutorial|meaning explained|nightcore|slowed(?:\s*\+\s*reverb)?|reverb|sped up|speed up|8d audio|fan made|fanmade|dance challenge|shorts)\b/i;
  const trackVariants=[String(track||'')];
  const original=String(track||'');
- const stripped=original.replace(/[\\(\\[][^)\\]]+[)\\]]/g,' ').replace(/\\s+/g,' ').trim();
+ const stripped=original.replace(/[\(\[][^)\]]+[\)\]]/g,' ').replace(/\s+/g,' ').trim();
  if(stripped&&norm(stripped)!==trackName)trackVariants.push(stripped);
- for(const match of original.matchAll(/[\\(\\[]\\s*([^\\)\\]]+?)\\s*[)\\]]/g))trackVariants.push(match[1]);
+ for(const match of original.matchAll(/[\(\[]\s*([^\)\]]+?)\s*[\)\]]/g))trackVariants.push(match[1]);
  const titleHasTrack=trackVariants.some(value=>{
   const key=norm(value),tokens=key.split(' ').filter(token=>token.length>1);
   return !!key&&(title.includes(key)||(tokens.length>1&&tokens.every(token=>title.includes(token))));
