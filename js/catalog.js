@@ -620,7 +620,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
   recordings:recordingCount,total:all.length,all,vinyl:all.filter(x=>x.vinyl),
   unboxingAlbums:[...unboxingMap.values()],coverArtGroups:[...coverArtGroups.values()],
   coverArtReleases:[...coverArtReleases.values()],collaborators:[...recordingCollaborators.values()],
-  diagnostics:{targetTitle,artistId,artistName:artistMatch?.name||'',artistLookupGroupCount,artistLookupSample,artistBrowsePages,browseResultCount,browseSample,browseResponseKeys,recordingCount,groupSearchResults,releaseSearchResults,artistPageMatches,matchedGroups:[...groupMap.values()].map(g=>({id:g.gid,title:g.album,type:g.primaryType})).slice(0,12),groupCount:coverArtGroups.size,releaseCount:coverArtReleases.size,searchErrors:errors.slice(0,8).map(e=>e.message||String(e))},
+
   error:!hasData&&errors.length?new Error('MusicBrainz did not return usable album or release data: '+errors.slice(0,2).map(e=>e.message||String(e)).join('; ')):null
  };
 }
