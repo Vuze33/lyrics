@@ -971,17 +971,17 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
   try{
    const page=await fetchDcardPostPage(candidate.href);
    readablePosts++;
-   const combined=page.title+'\\n'+page.text;
+   const combined=page.title+'\n'+page.text;
    if(!dcardPostRelevant(combined,track,artist,albumNames))continue;
    matchedPosts++;
    const rankedImages=page.images
-    .map((url,index)=>({url,index,score:/\\/(?:1280|original)\\.(?:webp|jpe?g|png)$/i.test(url)?3:/\\/(?:1200|1024|960)\\./i.test(url)?2:1}))
+    .map((url,index)=>({url,index,score:/\/(?:1280|original)\.(?:webp|jpe?g|png)$/i.test(url)?3:/\/(?:1200|1024|960)\./i.test(url)?2:1}))
     .sort((a,b)=>b.score-a.score||a.index-b.index);
    for(const entry of rankedImages.slice(0,8)){
     const imageUrl=entry.url;
     if(seenImages.has(imageUrl))continue;
     seenImages.add(imageUrl);
-    const imageId=(imageUrl.match(/\\/images\\/([^/]+)\\//i)||[])[1]||imageUrl;
+    const imageId=(imageUrl.match(/\/images\/([^/]+)\//i)||[])[1]||imageUrl;
     items.push({
      key:'dcard:'+candidate.href+':'+imageId,
      url:imageUrl,
@@ -996,7 +996,7 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
    }
   }catch(_){fetchFailures++}
  }
- const error=!candidates.size&&searchFailures===queries.length?lastSearchError:null;
+ const error=!candidates.size&&queries.length>0&&searchFailures===queries.length?lastSearchError:null;
  return{items,checked:candidates.size,readablePosts,matchedPosts,fetchFailures,queryCount:queries.length,error};
 }
 function renderAlbums(albums){
