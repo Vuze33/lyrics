@@ -243,6 +243,26 @@ describe('text and matching helpers', () => {
     expect(queries.some(query => query.includes('ITZY - Girls Will Be Girls itzy'))).toBe(false);
   });
 
+  it('strips decorative glyphs before artist-prefixed album metadata', async () => {
+    const { sandbox, helpers } = createHarness();
+    const queries = [];
+    sandbox.ytCandidates = async query => {
+      queries.push(query);
+      return [];
+    };
+    await helpers.findUnboxings(
+      [
+        { album: '달라달라 (dalla dalla)' },
+        { album: '𖡎 ITZY - Girls Will Be Girls' }
+      ],
+      'ITZY',
+      '달라달라 (dalla dalla)'
+    );
+    expect(queries[0]).toBe('Girls Will Be Girls ITZY unboxing');
+    expect(queries.some(query => query.includes('달라달라'))).toBe(false);
+    expect(queries.some(query => query.includes('𖡎'))).toBe(false);
+  });
+
   it('prioritizes the LRCLIB album and excludes a track-title pseudo-album', async () => {
     const { sandbox, helpers } = createHarness();
     const queries = [];
