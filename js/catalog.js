@@ -930,6 +930,7 @@ async function dcardSearchIndexedUrls(query,limit=6,artist=''){
  }catch(error){
   throw directError||error;
  }
+}
 async function fetchDcardPostPage(url){
  const postId=String(url||'').match(/\/p\/(\d+)/i)?.[1]||String(url||'').match(/\/post\/(\d+)/i)?.[1]||'';
  const apiAttempts=postId?[
