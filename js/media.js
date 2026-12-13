@@ -424,9 +424,6 @@ async function findCollectorSourceMatches(track,artist,language){
 function collectorSourcesBox(matches){if(!Array.isArray(matches)||!matches.length)return null;const box=E('details','details');box.appendChild(E('summary','',`More vinyl collector sources (${matches.length} matches)`));const note=E('div','muted','Only indexed pages matching this track and artist are shown.');box.appendChild(note);matches.forEach(m=>{const row=E('div','subrow');row.appendChild(A(m.url,m.title||m.name));row.appendChild(pill(m.name+' · '+m.language));box.appendChild(row)});return box}
 
 function hasKoreanText(text){return /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/u.test(String(text||''))}
-const IRAMA_KNOWN_MATCHES=[
- {track:'salahkan aku',artist:'nadila',title:'Salahkan Aku — Nadila',url:'https://www.iramanusantara.org/en/release/4059',context:'Catalog MSC-8083 · Cassette'}
-];
 const iramaImageCache=new Map();
 function iramaImageSource(value){
  let raw=String(value||'').trim().replace(/&amp;/g,'&').replace(/[),.;]+$/,'');
@@ -497,8 +494,6 @@ function iramaFilteredSearchUrl(track){
 }
 async function findIramaNusantara(track,artist){
  const qt=norm(track),qa=norm(artist),artistNames=artistSearchNames(artist).slice(0,4);
- const known=IRAMA_KNOWN_MATCHES.find(x=>norm(x.track)===qt&&artistNames.some(name=>norm(x.artist)===norm(name)));
- if(known)return[await enrichIramaResult({...known,score:100,verifiedMatch:true})];
  const queryList=artistNames.flatMap(searchArtist=>[
   `site:iramanusantara.org/en/release "${track}" "${searchArtist}"`,
   `site:iramanusantara.org/release "${track}" "${searchArtist}"`,
