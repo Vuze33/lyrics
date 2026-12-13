@@ -642,14 +642,11 @@ function unboxingRelevance(video,album,artist,track=''){
 async function findUnboxings(albumRows,artist,track=''){
  const artistNames=artistSearchNames(artist).slice(0,2);
  const normalizeSearchAlbum=value=>{
-  let title=cleanAlbumTitle(value).replace(/^[^\\p{L}\\p{N}]+/u,'').trim();
+  let title=cleanAlbumTitle(value).replace(/^[^\p{L}\p{N}]+/u,'').trim();
   for(const name of artistNames){
-   const escaped=name.replace(/[.*+?^()|[\\]\\\\]/g,'\\\\ const searchedTitle=cleanAlbumTitle(track);
- const albumInputs=[...new Set([
-  ...(searchedTitle&&isUsableAlbumTitle(searchedTitle,'',true)?[searchedTitle]:[]),
-  ...(albumRows||[]).map(item=>cleanAlbumTitle(item.album||item.title||'')).filter(name=>isUsableAlbumTitle(name,'',true))
- ])];');
-   title=title.replace(new RegExp('^'+escaped+'(?:\\\\s*[-–—:|]\\\\s*|\\\\s+)','i'),'').trim();
+   const prefixes=[name+' - ',name+' – ',name+' — ',name+': ',name+' '];
+   const prefix=prefixes.find(item=>title.toLocaleLowerCase().startsWith(item.toLocaleLowerCase()));
+   if(prefix){title=title.slice(prefix.length).trim();break}
   }
   return title;
  };
