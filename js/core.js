@@ -105,28 +105,6 @@ async function fetchText(url,opts={},timeout=12000){
  }
 }
 async function fetchJSON(url,opts={},timeout=12000){const raw=await fetchText(url,opts,timeout);try{return JSON.parse(raw)}catch(e){throw new Error('The source returned a non-JSON response.')}}
-function savedForSearch(artist,albumNames){
- const artistKey=norm(artist),trackKey=norm(activeSearch.track||'');
- const queryKey=trackKey&&artistKey?trackKey+'::'+artistKey:'';
- const wanted=new Set((albumNames||[]).map(x=>norm(typeof x==='string'?x:(x?.album||x?.title||''))).filter(Boolean));
- if(!artistKey)return[];
- return Object.values(marks).filter(m=>{
-  const savedArtist=m.savedArtist||m.queryArtist||m.artist||m.artistName||'';
-  const savedAlbum=norm(m.savedAlbum||m.album||m.albumName||'');
-  const sameQuery=!!queryKey&&m.queryKey===queryKey;
-  const sameAlbum=!!wanted.size&&!!savedAlbum&&wanted.has(savedAlbum);
-  return sameQuery||(artistNameMatchScore(savedArtist,artist)>=82&&sameAlbum);
- });
-}
-function savedExport(){const a=document.createElement('a');const u=URL.createObjectURL(new Blob([JSON.stringify(Object.values(marks),null,2)],{type:'application/json'}));a.href=u;a.download='marked_lyrics_booklets.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
-function renderMatchingSaved(){
- const items=savedForSearch(activeSearch.artist,activeSearch.albumNames||[]);
- if(!items.length)return null;
- const box=E('section');box.id='matchingSaved';box.appendChild(H2(`Previously saved for this artist + album (${items.length})`));
- const grid=E('div','grid');items.sort((a,b)=>(b.at||'').localeCompare(a.at||'')).forEach(item=>grid.appendChild(bookletCard(item,true)));box.appendChild(grid);
- const tools=E('div','subrow');const exp=E('button','','Export saved');exp.onclick=savedExport;const imp=E('button','','Import saved');const file=E('input');file.type='file';file.accept='.json';file.hidden=true;imp.onclick=()=>file.click();file.onchange=async e=>{try{const f=e.target.files?.[0];if(!f)return;const list=JSON.parse(await f.text());if(!Array.isArray(list))throw new Error('bad');list.forEach(i=>{if(i&&ok(i.key))marks[i.key]=i});store.set('vbf_marks',marks);refreshMatchingSaved()}catch(err){alert('Not a valid saved-booklet export.')}finally{e.target.value=''}};tools.append(exp,imp,file);box.appendChild(tools);return box;
-}
-function refreshMatchingSaved(){const out=$('#out'),target=$('#bookletResultsSlot')||out,old=$('#matchingSaved');if(!out||!target)return;const box=renderMatchingSaved();if(old)old.remove();if(box)target.prepend(box)}
 function starBtn(item){
  const b=E('button','star');
  const key=String(item.key||item.url||'').trim();
@@ -150,15 +128,13 @@ function starBtn(item){
    marks[key]={...item,key,savedArtist:activeSearch.artist,savedAlbum,queryTrack:activeSearch.track,queryArtist:activeSearch.artist,queryKey:norm(activeSearch.track)+'::'+norm(activeSearch.artist),at:new Date().toISOString()};
   }
   store.set('vbf_marks',marks);
-  refreshMatchingSaved();
   document.querySelectorAll('.star').forEach(x=>x._sync&&x._sync());
   if(token){
    syncGitHubContainsLink(key,!wasSaved).then(success=>{
     if(!success&&wasSaved&&previousMark){
      marks[key]=previousMark;
      store.set('vbf_marks',marks);
-     refreshMatchingSaved();
-     document.querySelectorAll('.star').forEach(x=>x._sync&&x._sync());
+        document.querySelectorAll('.star').forEach(x=>x._sync&&x._sync());
     }
    });
   }else if(!wasSaved){

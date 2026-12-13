@@ -105,7 +105,6 @@ async function run(){
   (mbData.all||[]).forEach(r=>addMatchAlbum(r.album||r.title));
   albumRows.forEach(r=>addMatchAlbum(r.album));
   activeSearch.albumNames=albumNames;
-  const savedBox=renderMatchingSaved();if(savedBox)bookletSlot.appendChild(savedBox);
   if(mbData.error)appendExtra(E('div','note','MusicBrainz album search was unavailable: MusicBrainz did not return usable album or release data.'));
 
   const byGroup=new Map();
@@ -166,8 +165,32 @@ async function run(){
   let caaResult={items:[],failed:0,checked:0};
   try{caaResult=await caaScan(rels,artGroups)}catch(error){if(session.stopped)throw error;secondaryProgress('Booklet scan lookup could not be completed: '+error.message)}
   assertSearchActive(session);
-  const imgs=caaResult.items||[];
-  const sorted=[...imgs].sort((a,b)=>(!!marks[b.key]-!!marks[a.key])||(Number(b.booklet)-Number(a.booklet)));
+  const mergedBooklets=new Map();
+  (caaResult.items||[]).forEach(item=>{
+   const key=String(item.key||item.url||'').trim();
+   if(key)mergedBooklets.set(key,{...item,key});
+  });
+  // Keep marked booklet links visible inside this single CAA section, even if CAA drops them later.
+  const savedBooklets=[
+   ...Object.values(marks).filter(item=>item?.booklet===true&&item?.key&&item?.url),
+   ...[...sharedContainsUrls].map(url=>marks[url]||({key:url,url,thumb:url,title:'Saved booklet',sub:'Contains lyrics · shared GitHub list',booklet:true,shared:true}))
+  ];
+  savedBooklets.forEach(item=>{
+   const key=String(item.key||item.url||'').trim();
+   if(!key)return;
+   if(!mergedBooklets.has(key)){
+    mergedBooklets.set(key,{
+     ...item,key,url:ok(item.url)||key,thumb:ok(item.thumb)||key,
+     title:item.title||'Saved booklet',
+     sub:item.sub||'Contains lyrics · saved link'
+    });
+   }
+  });
+  const sorted=[...mergedBooklets.values()].sort((a,b)=>
+   (Number(!!marks[b.key])-Number(!!marks[a.key]))||
+   (Number(!!b.booklet)-Number(!!a.booklet))||
+   String(a.title||'').localeCompare(String(b.title||''))
+  );
   if(sorted.length){
    const art=E('div');art.appendChild(H2(`Booklet scans · Cover Art Archive (${sorted.length})`));
    const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid);bookletSlot.appendChild(art);
