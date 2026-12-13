@@ -85,18 +85,23 @@ describe('text and matching helpers', () => {
     expect(helpers.isUsableAlbumTitle('EP', '', true)).toBe(false);
   });
 
-  it('removes only exact square-bracket section headings', () => {
+  it('removes every standalone square-bracketed line but preserves round-bracketed lyrics', () => {
     const { helpers } = createHarness();
-    expect(helpers.isLyricSectionHeading('[Verse 1]')).toBe(true);
-    expect(helpers.isLyricSectionHeading('[브릿지]')).toBe(true);
-    expect(helpers.isLyricSectionHeading('[Chorus: Yeji, Lia, Yuna]')).toBe(true);
-    expect(helpers.isLyricSectionHeading('[Intro: Yuna]')).toBe(true);
-    expect(helpers.isLyricSectionHeading('[Pre-Chorus: Chaeryeong, Yuna, Ryujin]')).toBe(true);
-    expect(helpers.isLyricSectionHeading('[Post-Chorus: Ryujin, Lia, Yeji]')).toBe(true);
-    expect(helpers.isLyricSectionHeading('[Rap god]')).toBe(false);
-    expect(helpers.isLyricSectionHeading('[브릿지 기타]')).toBe(false);
+    for (const line of [
+      '[Verse 1]',
+      '[브릿지]',
+      '[Chorus: Yeji, Lia, Yuna]',
+      '[Intro: Yuna]',
+      '[Pre-Chorus: Chaeryeong, Yuna, Ryujin]',
+      '[Post-Chorus: Ryujin, Lia, Yeji]',
+      '[Rap god]',
+      '[Kita bersama]'
+    ]) {
+      expect(helpers.isLyricSectionHeading(line), line).toBe(true);
+    }
     expect(helpers.isLyricSectionHeading('(Rap god)')).toBe(false);
     expect(helpers.isLyricSectionHeading('(Kita bersama)')).toBe(false);
+    expect(helpers.isLyricSectionHeading('[not a whole line] trailing words')).toBe(false);
   });
 
   it('preserves stanza gaps and joiners in lyric text', () => {
