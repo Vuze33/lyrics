@@ -268,6 +268,39 @@ describe('text and matching helpers', () => {
     expect(result.originalArtists).toContain('Numarx');
   });
 
+  it('keeps successful SecondHandSongs results when the parallel work search is rate-limited', async () => {
+    const { sandbox, helpers } = createHarness();
+    const performance = {
+      uri: '/performance/106077',
+      title: "Girl You Know It's True",
+      performer: { name: 'Milli Vanilli' },
+      works: []
+    };
+    sandbox.shsFetchPath = async path => {
+      if (path === '/search/performance') return { resultPage: [performance] };
+      if (path === '/search/work') {
+        const error = new Error('HTTP 429');
+        error.status = 429;
+        throw error;
+      }
+      if (path === '/performance/106077') return performance;
+      throw new Error('Unexpected SHS request: ' + path);
+    };
+    const result = await helpers.secondHandSearch("Girl You Know It's True", 'Milli Vanilli');
+    expect(result).not.toBeNull();
+    expect(result.box.textContent).toContain("Girl You Know It's True");
+    expect(result.box.querySelector('a[href="https://secondhandsongs.com/performance/106077"]')).not.toBeNull();
+  });
+
+  it('keeps a visible SecondHandSongs section with direct search links when no records are returned', async () => {
+    const { sandbox, helpers } = createHarness();
+    sandbox.shsFetchPath = async () => ({ resultPage: [] });
+    const result = await helpers.secondHandSearch("Unknown Track", 'Unknown Artist');
+    expect(result).not.toBeNull();
+    expect(result.box.textContent).toContain('No matching SecondHandSongs records');
+    expect(result.box.querySelector('a[href*="/search/performance"]')).not.toBeNull();
+  });
+
   it('keeps live MusicBrainz releases eligible for Cover Art Archive booklet scans', async () => {
     const { sandbox, helpers } = createHarness();
     const image = 'https://coverartarchive.org/release/live-booklet/front';

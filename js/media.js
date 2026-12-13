@@ -392,7 +392,7 @@ const shsEntityCache=new Map();
 function shsSearchUrl(track,artist){return SHS_WEB+'/search/performance?'+new URLSearchParams({title:track,performer:artist,pageSize:'8'})}
 function shsWorkSearchUrl(track,artist){return SHS_WEB+'/search/work?'+new URLSearchParams({title:track,credits:artist,pageSize:'6'})}
 function shsApiPath(uri){try{const u=new URL(uri,SHS_WEB);if(!/(^|\.)secondhandsongs\.com$/i.test(u.hostname))throw new Error('Unexpected SecondHandSongs resource URL.');return u.pathname}catch(e){if(String(uri||'').startsWith('/'))return String(uri);throw e}}
-async function shsFetchPath(path,params={}){const clean=String(path||'').replace(/^https?:\/\/[^/]+/i,'').replace(/^\//,'');let lastErr;for(const base of [SHS_API,SHS_WEB]){const u=new URL(clean,base+'/');Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));u.searchParams.set('format','json');try{return await fetchJSON(u.toString(),{credentials:'omit',headers:{Accept:'application/json'}},14000)}catch(e){lastErr=e}}
+async function shsFetchPath(path,params={}){const clean=String(path||'').replace(/^https?:\/\/[^/]+/i,'').replace(/^\//,'');let lastErr;for(const base of [SHS_API,SHS_WEB]){const u=new URL(clean,base+'/');Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));u.searchParams.set('format','json');try{return await fetchJSON(u.toString(),{credentials:'omit',headers:{Accept:'application/json'}},14000)}catch(e){lastErr=e;if(Number(e?.status)===429)throw e}}
  
  for(const base of [SHS_API,SHS_WEB]){const u=new URL(clean,base+'/');Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));u.searchParams.set('format','json');try{return await fetchJSON('https://proxy.cors.dev/'+u.toString(),{credentials:'omit',headers:{Accept:'application/json'}},16000)}catch(e){lastErr=e}}
  throw lastErr||new Error('SecondHandSongs API request failed.')}
@@ -446,42 +446,126 @@ function shsRecordLink(x,kind){
  const id=x?.id||x?.performanceId||x?.workId;
  return id?`${SHS_WEB}/${kind}/${encodeURIComponent(String(id))}`:'';
 }
-async function secondHandSearch(track,artist){const box=E('div');box.appendChild(H2('Original version and songwriting credits · SecondHandSongs'));const searchUrl=shsSearchUrl(track,artist),workUrl=shsWorkSearchUrl(track,artist);const searchLinks=()=>{const acts=E('div','acts');acts.appendChild(A(searchUrl,'Open performance search'));acts.appendChild(A(workUrl,'Open credited-work search'));return acts};
+async function secondHandSearch(track,artist){
+ const box=E('div');
+ box.appendChild(H2('Original version and songwriting credits · SecondHandSongs'));
+ const searchUrl=shsSearchUrl(track,artist),workUrl=shsWorkSearchUrl(track,artist);
+ const searchLinks=()=>{
+  const acts=E('div','acts');
+  acts.appendChild(A(searchUrl,'Open performance search'));
+  acts.appendChild(A(workUrl,'Open credited-work search'));
+  return acts;
+ };
+ const showStatus=message=>{
+  box.appendChild(E('div','note',message));
+  box.appendChild(searchLinks());
+  return{box,originalArtists:[]};
+ };
+ let perfRefs=[],workRefs=[],searchErrors=[];
  try{
-  let perfRefs=[],workRefs=[];
+  // Search one canonical artist first. Only try aliases if both searches find nothing.
   for(const searchArtist of artistSearchNames(artist).slice(0,3)){
-   const [pd,wd]=await Promise.all([shsFetchPath('/search/performance',{title:track,performer:searchArtist,pageSize:8}),shsFetchPath('/search/work',{title:track,credits:searchArtist,pageSize:6})]);
-   perfRefs=[...perfRefs,...listFromShs(pd)];workRefs=[...workRefs,...listFromShs(wd)];
+   const results=await Promise.allSettled([
+    shsFetchPath('/search/performance',{title:track,performer:searchArtist,pageSize:8}),
+    shsFetchPath('/search/work',{title:track,credits:searchArtist,pageSize:4})
+   ]);
+   if(results[0].status==='fulfilled')perfRefs.push(...listFromShs(results[0].value));
+   else searchErrors.push(results[0].reason);
+   if(results[1].status==='fulfilled')workRefs.push(...listFromShs(results[1].value));
+   else searchErrors.push(results[1].reason);
+   if(perfRefs.length||workRefs.length)break;
+   if(searchErrors.some(error=>Number(error?.status)===429))break;
   }
-  if(!perfRefs.length&&!workRefs.length)return null
-  const items=[];const seen=new Set(),allOriginals=[];
-  async function addRefs(refs,kind,max){for(const ref of refs.slice(0,max)){const link=shsRecordLink(ref,kind);const key=link||`${kind}:${ref.title}:${shsName(ref.performer)}`;if(seen.has(key))continue;seen.add(key);let full=ref;if(ref.uri||ref.url){try{full=await shsFetchEntity(ref.uri||ref.url)||ref}catch(e){full=ref}}items.push({kind,data:full,summary:ref,detailLoaded:full!==ref})}}
-  await addRefs(perfRefs,'performance',5);await addRefs(workRefs,'work',4);
-  if(!items.length)return null
-  for(const item of items){const x=item.data||item.summary;const title=x.title||item.summary.title||'Untitled';const perf=shsName(x.performer)||shsName(item.summary.performer)||shsName(x.credits?.[0]?.artist);const d=E('div','details');d.appendChild(E('strong','shs-title',`${title} — ${perf||'SecondHandSongs record'}`));const meta=E('div','muted');meta.textContent=[item.kind==='performance'?(x.isOriginal?'Marked as an original performance':'Performance / recording'):'Work / songwriting record',x.date||x.firstReleaseDate||''].filter(Boolean).join(' · ');d.appendChild(meta);const recUrl=shsRecordLink(x,item.kind)||shsRecordLink(item.summary,item.kind);if(recUrl){const acts=E('div','acts');acts.appendChild(A(recUrl,'Open SecondHandSongs record'));d.appendChild(acts)}
-   let workList=Array.isArray(x.works)?x.works:[];if(item.kind==='work')workList=[x];if(!workList.length&&Array.isArray(x.originals))workList=x.originals;const originals=[];
-   for(const w of workList.slice(0,5)){let wd=w;if(w.uri&&(!w.credits||!w.original)){try{wd=await shsFetchEntity(w.uri)||w}catch(e){wd=w}}const orig=wd.original||null;if(orig)originals.push({work:wd,original:orig});const credits=shsCredits(wd.credits||wd.creditedArtists||[]);if(credits.length)d.appendChild(E('div','',`Songwriting / work credits: ${credits.join('; ')}`));else if(wd.title)d.appendChild(E('div','muted','Work: '+wd.title))}
-   const direct=(x.originals||[]).filter(w=>w.original).map(w=>({work:w,original:w.original}));direct.forEach(o=>{if(!originals.some(a=>a.original.uri===o.original.uri))originals.push(o)});
+ }catch(error){
+  searchErrors.push(error);
+ }
+ if(!perfRefs.length&&!workRefs.length){
+  const rateLimited=searchErrors.some(error=>Number(error?.status)===429);
+  const message=rateLimited
+   ?'SecondHandSongs is temporarily rate-limiting requests. The search links are available below; the app will keep the rest of the search results.'
+   :'No matching SecondHandSongs records were returned. You can open the direct searches below.';
+  return showStatus(message);
+ }
+
+ const items=[],seen=new Set(),allOriginals=[];
+ async function addRefs(refs,kind,max){
+  for(const ref of refs.slice(0,max)){
+   const link=shsRecordLink(ref,kind);
+   const key=link||`${kind}:${ref.title||''}:${shsName(ref.performer)}`;
+   if(seen.has(key))continue;
+   seen.add(key);
+   let full=ref,detailLoaded=false;
+   if(ref.uri||ref.url){
+    try{full=await shsFetchEntity(ref.uri||ref.url)||ref;detailLoaded=full!==ref}catch(_){}
+   }
+   items.push({kind,data:full,summary:ref,detailLoaded});
+  }
+ }
+ await addRefs(perfRefs,'performance',4);
+ await addRefs(workRefs,'work',2);
+ if(!items.length)return showStatus('SecondHandSongs returned no usable records. You can open the direct searches below.');
+
+ for(const item of items){
+  try{
+   const x=item.data||item.summary;
+   const title=x.title||item.summary.title||'Untitled';
+   const perf=shsName(x.performer)||shsName(item.summary.performer)||shsName(x.credits?.[0]?.artist);
+   const d=E('div','details');
+   d.appendChild(E('strong','shs-title',`${title} — ${perf||'SecondHandSongs record'}`));
+   const meta=E('div','muted');
+   meta.textContent=[
+    item.kind==='performance'?(x.isOriginal?'Marked as an original performance':'Performance / recording'):'Work / songwriting record',
+    x.date||x.firstReleaseDate||''
+   ].filter(Boolean).join(' · ');
+   d.appendChild(meta);
+   const recUrl=shsRecordLink(x,item.kind)||shsRecordLink(item.summary,item.kind);
+   if(recUrl){
+    const acts=E('div','acts');
+    acts.appendChild(A(recUrl,'Open SecondHandSongs record'));
+    d.appendChild(acts);
+   }
+
+   let workList=Array.isArray(x.works)?x.works:[];
+   if(item.kind==='work')workList=[x];
+   if(!workList.length&&Array.isArray(x.originals))workList=x.originals;
+   const originals=[];
+   for(const w of workList.slice(0,2)){
+    let wd=w;
+    if(w?.uri&&(!w.credits||!w.original)){
+     try{wd=await shsFetchEntity(w.uri)||w}catch(_){wd=w}
+    }
+    const orig=wd?.original||null;
+    if(orig)originals.push({work:wd,original:orig});
+    const credits=shsCredits(wd?.credits||wd?.creditedArtists||[]);
+    if(credits.length)d.appendChild(E('div','',`Songwriting / work credits: ${credits.join('; ')}`));
+    else if(wd?.title)d.appendChild(E('div','muted','Work: '+wd.title));
+   }
+
+   const direct=(Array.isArray(x.originals)?x.originals:[])
+    .filter(w=>w?.original).map(w=>({work:w,original:w.original}));
+   for(const o of direct){
+    if(!originals.some(a=>(a.original?.uri||a.original?.url)===(o.original?.uri||o.original?.url)))originals.push(o);
+   }
+
    if(originals.length){
     allOriginals.push(...originals);
-    const h=E('div');h.appendChild(E('strong','','Versions of this work:'));
+    const h=E('div');
+    h.appendChild(E('strong','','Versions of this work:'));
     const versionMap=new Map();
-    for(const o of originals){
+    for(const o of originals.slice(0,2)){
      let root=o.original;
-     if(root?.uri||root?.url){try{root=await shsFetchEntity(root.uri||root.url)||root}catch(e){}}
-     const candidates=[
-      root,
-      ...(Array.isArray(root?.covers)?root.covers:[]),
-      ...(Array.isArray(o.work?.performances)?o.work.performances:[]),
-      ...(Array.isArray(o.work?.versions)?o.work.versions:[]),
-      ...(Array.isArray(x?.covers)?x.covers:[]),
-      x
-     ].filter(Boolean);
+     // A performance's detail response contains its covers list. Fetch it only when needed.
+     if((root?.uri||root?.url)&&!Array.isArray(root?.covers)){
+      try{root=await shsFetchEntity(root.uri||root.url)||root}catch(_){}
+     }
+     const candidates=[root,...(Array.isArray(root?.covers)?root.covers:[]),x].filter(Boolean);
      for(const version of candidates){
       const link=shsRecordLink(version,'performance');
       const performer=shsPerformerNames(version.performer||version.performers||version.artist).join(', ');
-      const key=link||`${norm(version.title||o.work.title)}:${norm(performer)}:${version.date||version.firstReleaseDate||''}`;
-      if(!versionMap.has(key))versionMap.set(key,{version,link,isOriginal:version===root||!!version.isOriginal,workTitle:o.work.title||title});
+      const key=link||`${norm(version.title||o.work?.title||title)}:${norm(performer)}:${version.date||version.firstReleaseDate||''}`;
+      if(!versionMap.has(key))versionMap.set(key,{
+       version,link,isOriginal:version===root||!!version.isOriginal,workTitle:o.work?.title||title
+      });
      }
     }
     for(const row of versionMap.values()){
@@ -493,14 +577,23 @@ async function secondHandSearch(track,artist){const box=E('div');box.appendChild
      if(row.link)p.append(' ',A(row.link,'Open performance'));
      h.appendChild(p);
     }
-    d.appendChild(h)
+    d.appendChild(h);
    }
-   const credits=shsCredits(x.credits||[]);if(credits.length)d.appendChild(E('div','',`Credits: ${credits.join('; ')}`));
-   if(!item.detailLoaded&&item.kind==='performance')d.appendChild(E('div','muted','Showing the search match; expanded original/work details were not available from this API request.'));
-   box.appendChild(d)
+   const credits=shsCredits(x.credits||[]);
+   if(credits.length)d.appendChild(E('div','',`Credits: ${credits.join('; ')}`));
+   if(!item.detailLoaded&&item.kind==='performance'){
+    d.appendChild(E('div','muted','Showing the search match; expanded details were unavailable.'));
+   }
+   box.appendChild(d);
+  }catch(error){
+   box.appendChild(E('div','muted','Some details for this SecondHandSongs record could not be expanded.'));
   }
- }catch(e){return null}
- return{box,originalArtists:originalRecordingArtistNames(allOriginals,artist,track)}}
+ }
+ if(searchErrors.length&&items.length&&searchErrors.some(error=>Number(error?.status)===429)){
+  box.appendChild(E('div','muted','Some additional SecondHandSongs lookups were rate-limited; the records already found are still shown.'));
+ }
+ return{box,originalArtists:originalRecordingArtistNames(allOriginals,artist,track)};
+}
 
 const COLLECTOR_SOURCES={
  French:[['Passion Vinyls','passionvinyls.fr'],['Encyclopédisque','encyclopedisque.fr'],['45 Vinyl Vidi Vici','45vinylvidivici.net']],
