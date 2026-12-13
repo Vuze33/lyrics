@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, dcardSearchQueryText, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
+      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
     '};',
     context
   );
@@ -364,21 +364,14 @@ describe('Dcard lyric-card discovery', () => {
     )).toBe(false);
   });
 
-  it('removes web-only site operators before searching Dcard itself', () => {
-    const { helpers } = createHarness();
-    expect(helpers.dcardSearchQueryText(
-      'site:dcard.tw/f/itzy "ITZY" 歌詞卡'
-    )).toBe('ITZY 歌詞卡');
-  });
-
-  it('finds Dcard posts through public search indexes without hitting blocked Dcard search pages', async () => {
+  it('falls back to a CORS search proxy when Jina returns no indexed Dcard links', async () => {
     const { sandbox, helpers } = createHarness();
     const requested = [];
     sandbox.fetch = async url => {
       const requestUrl = String(url);
       requested.push(requestUrl);
       if (requestUrl.includes('r.jina.ai/')) {
-        throw new Error('HTTP 403');
+        return { ok: true, status: 200, text: async () => 'No indexed Dcard links on this result page.' };
       }
       if (requestUrl.includes('proxy.cors.dev/https://www.google.com/search')) {
         return {

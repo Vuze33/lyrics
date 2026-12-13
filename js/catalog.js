@@ -842,13 +842,6 @@ function isDcardPostUrl(url){
  const personaPost=parts.length===3&&parts[0].startsWith('@')&&parts[1]==='post'&&numericId(parts[2]);
  return forumPost||personaPost;
 }
-function dcardSearchQueryText(query){
- return String(query||'')
-  .replace(/^\s*site:dcard\.tw(?:\/f\/[^\s"]+)?\s*/i,'')
-  .replace(/"/g,' ')
-  .replace(/\s+/g,' ')
-  .trim();
-}
 function extractDcardPostUrls(raw,base='https://www.dcard.tw'){
  const found=new Map();
  const add=value=>{
@@ -873,25 +866,19 @@ function extractDcardPostUrls(raw,base='https://www.dcard.tw'){
  return[...found.values()];
 }
 async function dcardSearchIndexedUrls(query,limit=6,artist=''){
- return await indexedLyricPageUrls(
-  query,
-  'dcard.tw',
-  isDcardPostUrl,
-  limit,
-  async target=>{
-   let lastError=null;
-   // Dcard's own search pages are frequently blocked with HTTP 403.
-   // Search public indexes instead, using Jina Reader first and a CORS proxy second.
-   for(const request of [
-    {url:'https://r.jina.ai/'+target,opts:{headers:{Accept:'text/plain','X-Timeout':'18'}},timeout:22000},
-    {url:'https://proxy.cors.dev/'+target,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:14000}
-   ]){
-    try{return await fetchText(request.url,request.opts,request.timeout)}
-    catch(error){lastError=error}
-   }
-   throw lastError||new Error('Search indexes did not return a readable results page.');
-  }
- );
+ const providers=[
+  target=>fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'18'}},22000),
+  target=>fetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'text/html,application/xhtml+xml'}},14000)
+ ];
+ let lastError=null;
+ for(const fetchSearchPage of providers){
+  try{
+   const urls=await indexedLyricPageUrls(query,'dcard.tw',isDcardPostUrl,limit,fetchSearchPage);
+   if(urls.length)return urls;
+  }catch(error){lastError=error}
+ }
+ if(lastError)throw lastError;
+ return[];
 }
 async function fetchDcardPostPage(url){
  const postId=String(url||'').match(/\/p\/(\d+)/i)?.[1]||String(url||'').match(/\/post\/(\d+)/i)?.[1]||'';
