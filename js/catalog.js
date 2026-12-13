@@ -962,8 +962,9 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
  const albumNames=[...new Set((albums||[]).map(value=>String(value||'').trim()).filter(Boolean))].slice(0,4);
  const queries=dcardSearchQueries(track,artist,albumNames).slice(0,8);
  const candidates=new Map();
- let searchFailures=0,lastSearchError=null;
+ let searchFailures=0,lastSearchError=null,searchCount=0;
  for(const query of queries){
+  searchCount++;
   try{
    const urls=await dcardSearchIndexedUrls(query,8,artist);
    urls.forEach(url=>candidates.set(url.href,url));
@@ -1002,7 +1003,7 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
   }catch(_){fetchFailures++}
  }
  const error=!candidates.size&&queries.length>0&&searchFailures===queries.length?lastSearchError:null;
- return{items,checked:candidates.size,readablePosts,matchedPosts,fetchFailures,queryCount:queries.length,error};
+ return{items,checked:candidates.size,readablePosts,matchedPosts,fetchFailures,queryCount:searchCount,error};
 }
 function renderAlbums(albums){
  const unique=new Map();
