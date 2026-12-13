@@ -670,7 +670,19 @@ function extractDcardImageUrls(raw,doc=null){
  return[...found.values()].map(item=>item.url);
 }
 function dcardPageMetadata(raw){
- const doc=new DOMParser().parseFromString(String(raw||''),'text/html');
+ const source=String(raw||'');
+ try{
+  const data=JSON.parse(source);
+  if(data&&typeof data==='object'&&!Array.isArray(data)){
+   const title=providerTextClean(data.title||data.post?.title||data.meta?.title||'');
+   const bodyText=providerTextClean([
+    data.content,data.contentHtml,data.body,data.text,data.excerpt,
+    data.post?.content,data.post?.contentHtml,data.post?.excerpt
+   ].filter(Boolean).join('\n'));
+   if(title||bodyText)return{title,text:bodyText||title};
+  }
+ }catch(_){}
+ const doc=new DOMParser().parseFromString(source,'text/html');
  const heading=providerTextClean(
   doc.querySelector('h1')?.textContent||
   doc.querySelector('meta[property="og:title"]')?.getAttribute('content')||
@@ -678,9 +690,9 @@ function dcardPageMetadata(raw){
  );
  const clone=doc.body?.cloneNode(true);
  clone?.querySelectorAll('script,style,noscript,svg,nav,footer,header,button').forEach(node=>node.remove());
- const bodyText=providerTextClean(clone?.textContent||descriptionToText(raw));
- const markdownHeading=String(raw||'').match(/^\s*#{1,3}\s+(.+)$/m)?.[1]||'';
- return{title:heading||providerTextClean(markdownHeading),text:bodyText||descriptionToText(raw)};
+ const bodyText=providerTextClean(clone?.textContent||descriptionToText(source));
+ const markdownHeading=source.match(/^\s*#{1,3}\s+(.+)$/m)?.[1]||'';
+ return{title:heading||providerTextClean(markdownHeading),text:bodyText||descriptionToText(source)};
 }
 function dcardTrackSearchNames(track){
  const original=String(track||'').replace(/\s+/g,' ').trim();
