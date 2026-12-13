@@ -53,7 +53,6 @@ async function fetchText(url,opts={},timeout=12000){
  }
 }
 async function fetchJSON(url,opts={},timeout=12000){const raw=await fetchText(url,opts,timeout);try{return JSON.parse(raw)}catch(e){throw new Error('The source returned a non-JSON response.')}}
-const withFormat=url=>{const u=new URL(url,'https://secondhandsongs.com');u.searchParams.set('format','json');return u.toString()};
 function savedForSearch(artist,albumNames){
  const artistKey=norm(artist),trackKey=norm(activeSearch.track||'');
  const queryKey=trackKey&&artistKey?trackKey+'::'+artistKey:'';
