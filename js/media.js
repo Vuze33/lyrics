@@ -108,7 +108,8 @@ function normalizeCopyText(value){
   .trim();
 }
 function isLyricSectionHeading(line){
- return /^\[[^\]\r\n]+\]$/u.test(String(line||'').trim());
+ const value=String(line||'').trim();
+ return /^\[[^\]\r\n]+\]$/u.test(value)&&!/^\[\d{1,3}:\d{2}(?:\.\d{1,3})?\]$/u.test(value);
 }
 function stripLyricSectionHeadings(value){
  return normalizeCopyText(value);
