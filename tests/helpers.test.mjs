@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl' +
+      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, dcardSearchQueryText, extractDcardPostUrls' +
     '};',
     context
   );
@@ -362,6 +362,22 @@ describe('Dcard lyric-card discovery', () => {
       'ITZY',
       []
     )).toBe(false);
+  });
+
+  it('removes web-only site operators before searching Dcard itself', () => {
+    const { helpers } = createHarness();
+    expect(helpers.dcardSearchQueryText(
+      'site:dcard.tw/f/itzy "ITZY" 歌詞卡'
+    )).toBe('ITZY 歌詞卡');
+  });
+
+  it('extracts root Dcard post URLs from search results and normalizes reply links', () => {
+    const { helpers } = createHarness();
+    const html = '<a href="/f/itzy/p/240689377">Album unboxing</a>' +
+      '<a href="/f/itzy/p/237846816/b/14">Reply URL</a>';
+    const urls = helpers.extractDcardPostUrls(html);
+    expect(urls.map(url => url.pathname)).toContain('/f/itzy/p/240689377');
+    expect(urls.map(url => url.pathname)).toContain('/f/itzy/p/237846816');
   });
 
   it('normalizes Dcard comment URLs to their parent post', () => {
