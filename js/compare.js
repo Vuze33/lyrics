@@ -164,12 +164,13 @@ function createCompareWidget(){
   return{a:classify(a,b),b:classify(b,a)};
  }
  function renderSide(ops,side,lineState){
-  let html='',marked=0;const softLines=new Set();let cursor=0;
+  let html='',marked=0;const softLines=new Set();let cursor=0,otherCursor=0;
   const isA=side==='a';
   for(let i=0;i<ops.length;){
    const op=ops[i++];
-   if(op.t==='eq'){html+=visible(isA?op.a:op.b);cursor++}
-   else if((isA&&op.t==='del')||(!isA&&op.t==='add')){
+   if(op.t==='eq'){
+    html+=visible(isA?op.a:op.b);cursor++;otherCursor++;
+   }else if((isA&&op.t==='del')||(!isA&&op.t==='add')){
     const state=lineState.status[cursor]||'changed';
     const line=lineState.lineStart[cursor]??cursor;cursor++;
     if(state==='matched'){html+=visible(op.s);continue}
@@ -177,12 +178,17 @@ function createCompareWidget(){
      html+='<span class="compare-soft">'+visible(op.s)+'</span>';softLines.add(line);continue;
     }
     html+='<span class="'+(isA?'compare-removed':'compare-added')+'">'+visible(op.s)+'</span>';marked++;
-   }else if(!isA&&op.t==='del'){
-    const missing=[op.s];
-    while(i<ops.length&&ops[i].t==='del')missing.push(ops[i++].s);
-    const phrase=missing.join('');
-    const wordCount=(phrase.match(/[p{L}p{N}]+/gu)||[]).length;
-    if(wordCount>=2)html+='<span class="compare-soft" title="Missing from B">'+visible(phrase)+'</span>';
+   }else if((isA&&op.t==='add')||(!isA&&op.t==='del')){
+    const otherType=op.t,startOther=otherCursor,missing=[op.s];otherCursor++;
+    while(i<ops.length&&ops[i].t===otherType){missing.push(ops[i++].s);otherCursor++}
+    if(!isA){
+     const phrase=missing.join('');
+     const sourceState=lineState.a.status[startOther]||'changed';
+     const wordCount=(phrase.match(/[\p{L}\p{N}]+/gu)||[]).length;
+     if(sourceState==='changed'&&wordCount>=2){
+      html+='<span class="compare-soft" title="Missing from B">'+visible(phrase)+'</span>';
+     }
+    }
    }
   }
   return{html,marked,softLines:softLines.size};
