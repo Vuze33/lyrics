@@ -8,7 +8,7 @@ A browser-based tool for finding and comparing song lyrics.
 - Find lyrics from lyric databases and regional sources.
 - Browse related releases, album editions, and available artwork.
 - Compare two lyric texts and inspect changes.
-- Mark booklet scans as containing lyrics and save their image URLs to a shared GitHub text file (optional GitHub sync).
+- Mark booklet scans as containing lyrics and save their image URLs in this browser.
 
 ## License
 

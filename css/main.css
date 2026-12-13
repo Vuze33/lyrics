@@ -66,11 +66,3 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 
 #cacheVersion{position:fixed;right:12px;bottom:10px;z-index:1000;display:inline-block;min-width:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--muted);font:10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em;opacity:.86;box-shadow:none;appearance:none;cursor:pointer;user-select:text}#cacheVersion:hover{text-decoration:underline;text-decoration-style:dotted;opacity:1}#cacheVersion:focus-visible{outline:1px dotted var(--accent);outline-offset:3px}
 @media(max-width:700px){#cacheVersion{right:8px;bottom:calc(8px + env(safe-area-inset-bottom));font-size:9px}}
-
-.github-sync-row{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:8px 0 12px;font-size:12px}
-.github-sync-row #githubSyncStatus{min-width:0;overflow-wrap:anywhere}
-.github-sync-panel{margin:8px 0 14px}
-.github-sync-panel p{margin:5px 0 9px;font-size:12px;line-height:1.5}
-.github-sync-panel label{display:block;margin:8px 0 5px;font-size:12px;font-weight:700}
-.github-sync-panel input{display:block;width:min(100%,560px);box-sizing:border-box;margin:5px 0 8px}
-.github-sync-panel .subrow{margin:8px 0}

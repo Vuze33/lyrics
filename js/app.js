@@ -12,7 +12,6 @@ async function run(){
  button.disabled=false;button.textContent='Stop search';button.classList.add('stop');
  const out=$('#out');out.replaceChildren();activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};
  try{
-  await loadSharedContainsLyrics();
   assertSearchActive(session);
   status('Resolving artist name and aliases…');
   activeSearch.artistIdentity=await resolveArtistIdentity(queryArtist).catch(error=>{if(session.stopped)throw error;return{id:'',canonical:artist,names:[artist],aliases:[]}});
@@ -171,10 +170,7 @@ async function run(){
    if(key)mergedBooklets.set(key,{...item,key});
   });
   // Keep marked booklet links visible inside this single CAA section, even if CAA drops them later.
-  const savedBooklets=[
-   ...Object.values(marks).filter(item=>item?.booklet===true&&item?.key&&item?.url),
-   ...[...sharedContainsUrls].map(url=>marks[url]||({key:url,url,thumb:url,title:'Saved booklet',sub:'Contains lyrics · shared GitHub list',booklet:true,shared:true}))
-  ];
+  const savedBooklets=Object.values(marks).filter(item=>item?.booklet===true&&item?.key&&item?.url);
   savedBooklets.forEach(item=>{
    const key=String(item.key||item.url||'').trim();
    if(!key)return;
