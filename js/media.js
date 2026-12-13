@@ -321,6 +321,12 @@ async function renderYoutubeLyrics(track,artist,language='en'){
   videos=videos.slice(0,5);
   await Promise.all(videos.map(async v=>{
    try{
+    if(v.base&&v.provider){
+     try{
+      const fullDetail=await ytDetail(v.base,v.provider,{videoId:v.id,id:v.id,title:v.title,author:v.author,description:v.description});
+      if(fullDetail?.description)v.description=descriptionToText(fullDetail.description);
+     }catch(_){}
+    }
     v._comments=await ytVideoComments(v);
     if(!v._lyrics){
      const pinnedLyrics=extractCommentLyrics(v._comments?.pinned,track);
@@ -635,11 +641,23 @@ function unboxingRelevance(video,album,artist,track=''){
 }
 async function findUnboxings(albumRows,artist,track=''){
  const artistNames=artistSearchNames(artist).slice(0,2);
- const searchedTitle=cleanAlbumTitle(track);
+ const normalizeSearchAlbum=value=>{
+  let title=cleanAlbumTitle(value).replace(/^[^\\p{L}\\p{N}]+/u,'').trim();
+  for(const name of artistNames){
+   const escaped=name.replace(/[.*+?^()|[\\]\\\\]/g,'\\\\ const searchedTitle=cleanAlbumTitle(track);
  const albumInputs=[...new Set([
   ...(searchedTitle&&isUsableAlbumTitle(searchedTitle,'',true)?[searchedTitle]:[]),
   ...(albumRows||[]).map(item=>cleanAlbumTitle(item.album||item.title||'')).filter(name=>isUsableAlbumTitle(name,'',true))
- ])];
+ ])];');
+   title=title.replace(new RegExp('^'+escaped+'(?:\\\\s*[-–—:|]\\\\s*|\\\\s+)','i'),'').trim();
+  }
+  return title;
+ };
+ const metadataAlbums=[...new Set((albumRows||[])
+  .map(item=>normalizeSearchAlbum(item.album||item.title||''))
+  .filter(name=>isUsableAlbumTitle(name,'',true)))];
+ const albumInputs=metadataAlbums.length?metadataAlbums:
+  [normalizeSearchAlbum(track)].filter(name=>isUsableAlbumTitle(name,'',true));
  const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames))].slice(0,4);
  const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));
  if(!artistNames.length){
