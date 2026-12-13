@@ -22,15 +22,11 @@ function maxVideoHeight(d,provider){
 function descriptionToText(...values){
  let value=values.find(v=>typeof v==='string'&&v.trim())||'';
  if(!value)return'';
- let s=String(value).replace(/\\r\\n/g,'\n').replace(/\\n/g,'\n').replace(/\\r/g,'\n');
- if(/<\/?(?:br|p|div|li|h[1-6]|tr|table|section|article)\b/i.test(s)||/<[a-z][^>]*>/i.test(s)){
-  s=s.replace(/<br\s*\/?\s*>/gi,'\n').replace(/<\/(?:p|div|li|h[1-6]|tr|table|section|article)>/gi,'\n');
-  const holder=document.createElement('div');holder.innerHTML=s;s=holder.textContent||holder.innerText||'';
- }
- const decoder=document.createElement('textarea');decoder.innerHTML=s;s=decoder.value;
- return s.replace(/\r\n?/g,'\n').replace(/[\u200e\u200f\u200b\ufeff]/g,'').trim();
+ let source=String(value).replace(/\\r\\n/g,'\n').replace(/\\n/g,'\n').replace(/\\r/g,'\n');
+ const parsed=new DOMParser().parseFromString(source,'text/html');
+ const text=parsed.body?.textContent||parsed.documentElement?.textContent||'';
+ return text.replace(/\r\n?/g,'\n').replace(/[\u200e\u200f\u200b\ufeff]/g,'').trim();
 }
-
 function youtubeDescriptionOnly(raw){
  const source=descriptionToText(raw);if(!source)return'';
  const lines=source.split(/\r?\n/).map(x=>x.replace(/\u00a0/g,' ').trim());
@@ -73,20 +69,21 @@ function cleanYoutubeDescription(raw){
 }
 function normalizeCopyText(value){
  const musical=/[\u2669-\u266f\u{1D100}-\u{1D1FF}\u{1F3A4}-\u{1F3B8}\u{1F3BC}-\u{1F3BF}\uFE0F]/gu;
- return String(value||'').replace(musical,'').replace(/[\u200d\u200b\ufeff]/g,'')
+ return String(value||'').replace(musical,'').replace(/[\u200b\ufeff]/g,'')
   .split(/\r?\n/)
   .map(line=>line.replace(/[ \t]{2,}/g,' ').trim())
-  .filter(Boolean)
   .filter(line=>!isLyricSectionHeading(line))
-  .join('\n');
+  .join('\n')
+  .replace(/\n{3,}/g,'\n\n')
+  .trim();
 }
 function isLyricSectionHeading(line){
- const match=String(line||'').trim().match(/^[\[({【「『]\s*(.*?)\s*[\])}】」』]$/u);
+ const match=String(line||'').trim().match(/^\[\s*(.*?)\s*\]$/u);
  if(!match)return false;
- const rawLabel=String(match[1]||'').normalize('NFKC').toLocaleLowerCase().trim();
+ const rawLabel=String(match[1]||'').normalize('NFKC').toLowerCase().trim();
  const label=norm(match[1]).replace(/ı/g,'i').replace(/ß/g,'ss');
  if(!label&&!rawLabel)return false;
- const starts=/^(?:verse|pre chorus|post chorus|chorus|bridge|outro|intro|refrain|hook|instrumental|interlude|breakdown|guitar solo|solo|spoken word|rap|build|drop|tag|ending|coda|reprise|ad lib|repeat(?:ed)? chorus|verso|versos|estrofa|estrofas|pre coro|post coro|coro|coros|puente|estribillo|estribillos|introduccion|interludio|salida|estrofe|pre refrao|pos refrao|refrao|ponte|strofa|strofe|pre ritornello|post ritornello|ritornello|couplet|pre refrain|post refrain|refrain|pont|strophe|vorrefrain|nachrefrain|brucke|kita|nakarat|on nakarat|once nakarat|kopru|giris|cikis|enstrumantal|bait|reff|bagian|kuplet|pripev|bridzh|vstuplenie|proigrysh|koncovka|куплет|припев|бридж|вступление|проигрыш|концовка|المقطع|الكورس|الجسر|المقدمة|الخاتمة|اللازمة|主歌|副歌|前奏|间奏|間奏|桥段|橋段|尾奏|前副歌|尾声|aメロ|bメロ|cメロ|サビ|大サビ|落ちサビ|イントロ|アウトロ|ブリッジ|ラップ|절|후렴|프리코러스|브릿지|간주|인트로|아웃트로|랩|도입부|마무리|मुखड़ा|अंतरा|कोरस|ब्रिज|प्रस्तावना|समापन|স্তবক|কোরাস|সেতু|সূচনা|সমাপ্তি|κουπλε|ρεφρεν|γεφυρα|εισαγωγη|zwrotka|refren|most|wstep|zakonczenie|refrein|brug|strofa|uvod|zavrsnica|stanza|ritornello|estribillo|coro|refrain|couplet)(?:\s|$)/u;
+ const starts=/^(?:verse|pre chorus|post chorus|chorus|bridge|outro|intro|refrain|hook|instrumental|interlude|breakdown|guitar solo|solo|spoken word|rap|build|drop|tag|ending|coda|reprise|ad lib|repeat(?:ed)? chorus|verso|versos|estrofa|estrofas|pre coro|post coro|coro|coros|puente|estribillo|estribillos|introduccion|interludio|salida|estrofe|pre refrao|pos refrao|refrao|ponte|strofa|strofe|pre ritornello|post ritornello|ritornello|couplet|pre refrain|post refrain|refrain|pont|strophe|vorrefrain|nachrefrain|brucke|kita|nakarat|on nakarat|once nakarat|kopru|giris|cikis|enstrumantal|bait|reff|bagian|kuplet|pripev|bridzh|vstuplenie|proigrysh|koncovka|куплет|припев|бридж|вступление|проигрыш|концовка|المقطع|الكورس|الجسر|المقدمة|الخاتمة|اللازمة|主歌|副歌|前奏|间奏|間奏|桥段|橋段|尾奏|前副歌|尾声|aメロ|bメロ|cメロ|サビ|大サビ|落ちサビ|イントロ|アウトロ|ブリッジ|ラップ|절|후렴|프리코러스|브릿지|간주|인트로|아웃트로|랩|도입부|마무리|मुखड़ा|अंतरा|कोरस|ब्रिज|प्रस्तावना|समापन|স্তবক|কোরাস|সেতু|সূচনা|সমাপ্তি|κουπλε|ρεφρεν|γεφυρα|εισαγωγη|zwrotka|refren|most|wstep|zakonczenie|refrein|brug|strofa|uvod|zavrsnica|stanza|ritornello|estribillo|coro|refrain|couplet)(?:\s+\d+)?$/u;
  const nonLatin=/^(?:(?:\d+\s*)?(?:절|후렴|프리코러스|브릿지|간주|인트로|아웃트로|랩|도입부|마무리)|(?:サビ|大サビ|落ちサビ|Aメロ|Bメロ|Cメロ|イントロ|アウトロ|ブリッジ|ラップ|間奏|前奏|後奏)|(?:मुखड़ा|अंतरा|कोरस|ब्रिज|प्रस्तावना|समापन)|(?:স্তবক|কোরাস|সেতু|সূচনা|সমাপ্তি)|(?:ท่อน|ฮุก|บริดจ์|อินโทร|เอาต์โทร)|(?:đoạn|điệp khúc|lời bài hát)|(?:kuplet|refren|zwrotka)|(?:κουπλέ|ρεφρέν|γέφυρα|εισαγωγή))/u;
  return starts.test(label)||nonLatin.test(rawLabel);
 }
@@ -95,12 +92,13 @@ function stripLyricSectionHeadings(value){
 }
 function sentenceCaseYoutubeLyrics(value,language='en'){
  const text=stripLyricSectionHeadings(value);if(!text)return'';
- const locale=language||'en';
+ const letters=text.match(/\p{L}/gu)||[];
+ const uppercase=text.match(/\p{Lu}/gu)||[];
+ if(letters.length<20||uppercase.length/letters.length<0.9)return text;
  return text.split('\n').map(line=>{
-  let lower=line.toLocaleLowerCase(locale);
-  lower=lower.replace(/^(\s*[\p{P}\p{S}]*)(\p{Ll})/u,(_,prefix,ch)=>prefix+ch.toLocaleUpperCase(locale));
-  lower=lower.replace(/([.!?…]\s+[\p{P}\p{S}]*)(\p{Ll})/gu,(_,prefix,ch)=>prefix+ch.toLocaleUpperCase(locale));
-  if(locale==='en')lower=lower.replace(/\bi\b/g,'I');
+  let lower=line.toLowerCase();
+  lower=lower.replace(/^(\s*[\p{P}\p{S}]*)(\p{Ll})/u,(_,prefix,ch)=>prefix+ch.toUpperCase());
+  lower=lower.replace(/([.!?…]\s+[\p{P}\p{S}]*)(\p{Ll})/gu,(_,prefix,ch)=>prefix+ch.toUpperCase());
   return lower;
  }).join('\n').trim();
 }
@@ -139,25 +137,31 @@ async function detailSet(sr){
  const rows=await Promise.all(sr.videos.map(async v=>{try{return await ytDetail(sr.base,sr.provider,v)}catch(e){return searchVideoFallback(v,sr.provider,sr.base)}}));
  return rows.filter(x=>x&&x.id);
 }
-async function ytCandidates(query,limit=8){
+async async function ytCandidates(query,limit=8,detailLimit=4){
  const searches=await Promise.allSettled([invidiousSearch(query,limit),pipedSearch(query,limit)]);
  const available=searches.filter(x=>x.status==='fulfilled').map(x=>x.value);
- const detailSets=await Promise.all(available.map(detailSet));
- const combined=new Map();
- detailSets.flat().forEach(v=>{
-  const old=combined.get(v.id);
-  if(!old){combined.set(v.id,v);return}
-  const merged={...old,...v};
-  merged.description=[v.description,old.description].filter(x=>typeof x==='string'&&x.trim()).sort((a,b)=>b.length-a.length)[0]||'';
-  merged.author=v.author||old.author||'';
-  merged.verified=!!(v.verified||old.verified);
-  merged.thumb=v.thumb||old.thumb||'';
-  merged.views=v.views||old.views||0;
-  combined.set(v.id,merged);
- });
- return [...combined.values()];
+ const byId=new Map();
+ for(const source of available){
+  for(const video of source.videos){
+   const row={...video,_provider:source.provider,_base:source.base};
+   const id=row.videoId||row.id;
+   if(!id)continue;
+   const old=byId.get(id);
+   if(!old||String(row.title||'').length>String(old.title||'').length)byId.set(id,row);
+  }
+ }
+ const queryTokens=norm(query).split(/\s+/).filter(token=>token.length>1);
+ const candidates=[...byId.values()];
+ const titleScore=video=>queryTokens.reduce((score,token)=>score+(norm(video.title).includes(token)?1:0),0);
+ candidates.sort((a,b)=>titleScore(b)-titleScore(a)||Number(b.viewCount||b.views||0)-Number(a.viewCount||a.views||0));
+ const count=Math.max(0,Math.min(4,Number(detailLimit)||0));
+ const detailed=await Promise.all(candidates.slice(0,count).map(async video=>{
+  try{return await ytDetail(video._base,video._provider,video)}
+  catch(_){return searchVideoFallback(video,video._provider,video._base)}
+ }));
+ const detailedById=new Map(detailed.filter(x=>x?.id).map(video=>[video.id,video]));
+ return candidates.map(video=>detailedById.get(video.videoId||video.id)||searchVideoFallback(video,video._provider,video._base)).filter(video=>video?.id);
 }
-
 function commentTextOf(c){return descriptionToText(c?.commentText,c?.content,c?.text,c?.contentHtml,c?.comment?.text)||''}
 function normalizePublicComment(c){
  const text=commentTextOf(c);if(!text)return null;
@@ -278,14 +282,17 @@ async function renderYoutubeLyrics(track,artist,language='en'){
    ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
    if(koreanSearch?videos.filter(v=>v._source.lyricsVideo).length>=8:videos.length>=8)break;
   }
-  if(koreanSearch){
-   videos=videos.filter(v=>v._source.lyricsVideo);
-   videos.sort((a,b)=>Number(b.views||0)-Number(a.views||0));
-   videos=videos.slice(0,1);
-  }
   videos.forEach(v=>{v._lyrics=lyricTextFromLooseText(v.description,track);v._lyricsSource=v._lyrics?'Video description':'';});
   videos=videos.filter(v=>v._source.usable);
-  videos.sort((a,b)=>b._source.score-a._source.score||Number(!!b._lyrics)-Number(!!a._lyrics)||Number(b.views||0)-Number(a.views||0));
+  const primaryKoreanLyricsId=koreanSearch
+   ?[...videos].filter(v=>v._source.lyricsVideo).sort((a,b)=>Number(b.views||0)-Number(a.views||0))[0]?.id||''
+   :'';
+  const sortVideos=(a,b)=>
+   Number(b.id===primaryKoreanLyricsId)-Number(a.id===primaryKoreanLyricsId)||
+   b._source.score-a._source.score||
+   Number(!!b._lyrics)-Number(!!a._lyrics)||
+   Number(b.views||0)-Number(a.views||0);
+  videos.sort(sortVideos);
   if(!videos.length)throw new Error('No relevant videos returned by the public instances.');
   videos=videos.slice(0,5);
   await Promise.all(videos.map(async v=>{
@@ -303,9 +310,10 @@ async function renderYoutubeLyrics(track,artist,language='en'){
     }
    }catch(e){v._comments={pinned:null,mostLiked:null,commentsCount:0}}
   }));
-  videos.sort((a,b)=>b._source.score-a._source.score||Number(!!b._lyrics)-Number(!!a._lyrics)||Number(b.views||0)-Number(a.views||0));
+  videos.sort(sortVideos);
   let found=false;
   videos.forEach(v=>{
+   const shownLyrics=v._lyrics?normalizeCopyText(sentenceCaseYoutubeLyrics(v._lyrics,language)):'';
    const c=E('div','video-card');const img=E('img');img.src=ok(v.thumb)||`https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`;img.loading='lazy';img.alt=v.title;c.appendChild(img);
    const body=E('div','video-main');body.appendChild(E('h3','',v.title||'Untitled YouTube video'));
    body.appendChild(E('div','muted',[v.author||'Unknown channel',v.views?Number(v.views).toLocaleString()+' views':''].filter(Boolean).join(' · ')));
@@ -313,9 +321,9 @@ async function renderYoutubeLyrics(track,artist,language='en'){
    if(v._lyrics){const lyricLabel=v._lyricsSource==='Pinned comment'?'Lyrics found in pinned comment':v._lyricsSource==='Most liked comment'?'Lyrics found in most-liked comment':'Lyrics found in description';badges.appendChild(pill(lyricLabel,'good'));found=true}
    body.appendChild(badges);
    const acts=E('div','acts');acts.appendChild(A('https://www.youtube.com/watch?v='+v.id,'Open YouTube video'));
-   if(v._lyrics){const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(sentenceCaseYoutubeLyrics(v._lyrics,language),cp);acts.appendChild(cp)}
+   if(v._lyrics){const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(shownLyrics,cp);acts.appendChild(cp)}
    body.appendChild(acts);
-   if(v._lyrics){const sourceLabel=v._lyricsSource==='Pinned comment'?`Lyrics from pinned comment${v._commentAuthor?' · '+v._commentAuthor:''}`:v._lyricsSource==='Most liked comment'?`Lyrics from most-liked comment${v._commentAuthor?' · '+v._commentAuthor:''}`:'Lyrics from video description';const label=E('div','muted',sourceLabel);const pre=E('pre','description-lyrics');pre.textContent=normalizeCopyText(v._lyrics);body.append(label,pre)}
+   if(v._lyrics){const sourceLabel=v._lyricsSource==='Pinned comment'?`Lyrics from pinned comment${v._commentAuthor?' · '+v._commentAuthor:''}`:v._lyricsSource==='Most liked comment'?`Lyrics from most-liked comment${v._commentAuthor?' · '+v._commentAuthor:''}`:'Lyrics from video description';const label=E('div','muted',sourceLabel);const pre=E('pre','description-lyrics');pre.textContent=shownLyrics;body.append(label,pre)}
    const fullDescription=descriptionToText(v.description);
    if(fullDescription){const details=E('details','details');details.appendChild(E('summary','','Full video description'));const pre=E('pre','description-clean');pre.textContent=fullDescription;details.appendChild(pre);body.appendChild(details)}
    const comments=v._comments||{};const pinned=comments.pinned,mostLiked=comments.mostLiked;
@@ -613,7 +621,7 @@ async function findUnboxings(albumRows,artist){
     const query=[album,artistName,term].join(' ');
     secondaryProgress('Searching YouTube album unboxings: '+query+'…');
     try{
-     const vids=await ytCandidates(query,24);
+     const vids=await ytCandidates(query,24,2);
      for(const video of vids){
       if(!video.id||found.has(video.id))continue;
       // Reject known sub-720p results, but keep videos whose resolution could not be read.
