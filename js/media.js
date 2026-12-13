@@ -647,11 +647,11 @@ async function findUnboxings(albumRows,artist,track=''){
    const at=title.toLocaleLowerCase().indexOf(name.toLocaleLowerCase());
    if(at>=0&&at<=12){
     const tail=title.slice(at+name.length);
-    const cleaned=tail.replace(/^\\s*(?:[-–—:]\\s*)?/,'').trim();
+    const cleaned=tail.replace(/^\s*(?:[-–—:]\s*)?/,'').trim();
     if(cleaned!==tail.trim()){title=cleaned;break}
    }
   }
-  return title.replace(/^[\\p{P}\\p{S}\\s]+/u,'').trim();
+  return title.replace(/^[\p{P}\p{S}\s]+/u,'').trim();
  };
  const isTrackTitle=value=>{
   const albumKey=norm(value),trackKey=norm(track);
