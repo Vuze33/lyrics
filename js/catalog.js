@@ -710,10 +710,41 @@ function dcardPostRelevant(text,track,artist,albums){
  const albumMatches=(albums||[]).some(contains);
  return trackMatches&&(artistMatches||albumMatches);
 }
+async function dcardSearchIndexedUrls(query,limit=6){
+ const searchUrl='https://s.jina.ai/'+encodeURIComponent(query);
+ const body=await fetchText(searchUrl,{
+  headers:{
+   Accept:'text/plain',
+   'X-Site':'https://www.dcard.tw',
+   'X-With-Links-Summary':'true',
+   'X-With-Images-Summary':'true',
+   'X-Timeout':'20'
+  }
+ },24000);
+ const found=new Map();
+ const add=value=>{
+  let candidate=String(value||'').replace(/&amp;/gi,'&').trim();
+  if(!candidate)return;
+  try{
+   const url=new URL(candidate);
+   const host=url.hostname.toLowerCase().replace(/^www\./,'');
+   if(host!=='dcard.tw')return;
+   if(!(/^\/f\/[^/]+\/p\/\d+\/?$/i.test(url.pathname)||/^\/@[^/]+\/post\/\d+\/?$/i.test(url.pathname)))return;
+   url.hash='';
+   url.search='';
+   found.set(url.href,url);
+  }catch(_){}
+ };
+ const doc=new DOMParser().parseFromString(String(body||''),'text/html');
+ doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
+ const pattern=/https?:\/\/(?:www\.)?dcard\.tw\/(?:f\/[^/\s?#]+\/p\/\d+\/?|@[^/\s?#]+\/post\/\d+\/?)(?:\?[^\s"'<>]*)?/gi;
+ for(const match of String(body||'').matchAll(pattern))add(match[0].replace(/[),.;]+$/,''));
+ return[...found.values()].slice(0,limit);
+}
 async function fetchDcardPostPage(url){
  const attempts=[
-  {name:'Reader HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'15'}},timeout:18000},
-  {name:'Reader Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},timeout:18000},
+  {name:'Reader browser HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Engine':'browser','X-No-Cache':'true','X-Timeout':'20'}},timeout:24000},
+  {name:'Reader browser Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Engine':'browser','X-No-Cache':'true','X-Timeout':'20'}},timeout:24000},
   {name:'direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:8000},
   {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000}
  ];
@@ -745,13 +776,7 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
  let lastSearchError=null;
  for(const query of queries.slice(0,4)){
   try{
-   const urls=await indexedLyricPageUrls(
-    query,
-    'dcard.tw',
-    url=>/^\/f\/[^/]+\/p\/\d+\/?$/i.test(url.pathname)||/^\/@[^/]+\/post\/\d+\/?$/i.test(url.pathname),
-    6,
-    target=>fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},18000)
-   );
+   const urls=await dcardSearchIndexedUrls(query,6);
    urls.forEach(url=>candidates.set(url.href,url));
   }catch(error){lastSearchError=error}
   if(candidates.size>=8)break;
