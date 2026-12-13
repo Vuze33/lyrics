@@ -191,17 +191,30 @@ function extractLyricsFromReaderText(raw,track=''){
 }
 async function fetchLyricsSourcePage(url){
  const attempts=[
-  {url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:7000},
-  {url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000}
+  {url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:7000}
  ];
+ let mobileBugsUrl='';
+ try{
+  const parsed=new URL(url);
+  if(/(^|\.)bugs\.co\.kr$/i.test(parsed.hostname)&&/^\/track\/\d+\/?$/i.test(parsed.pathname)){
+   mobileBugsUrl='https://m.bugs.co.kr'+parsed.pathname;
+   attempts.push({url:mobileBugsUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:8000});
+   attempts.push({url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Timeout':'15'}},timeout:18000});
+   attempts.push({url:'https://r.jina.ai/'+mobileBugsUrl,opts:{headers:{Accept:'text/plain','X-Timeout':'15'}},timeout:18000});
+  }
+ }catch(_){}
+ attempts.push({url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000});
+ if(mobileBugsUrl)attempts.push({url:'https://proxy.cors.dev/'+mobileBugsUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000});
  let last='';
  for(const attempt of attempts){
-  try{const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);if(body&&body.trim().length>100)return body;}
-  catch(e){last=e.message}
+  try{
+   const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);
+   if(body&&body.trim().length>100)return body;
+   last='Empty response';
+  }catch(error){last=error?.message||String(error)}
  }
  throw new Error(last||'Lyrics page was not readable.');
 }
-
 async function fetchLetrasMusPage(url){
  const attempts=[
   {name:'direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:7000},
