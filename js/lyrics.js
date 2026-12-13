@@ -2116,7 +2116,8 @@ function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sour
   const providerLabel=additionalLyricProviderLabel(item.provider);
   details.appendChild(E('summary','',providerLabel+' · '+item.title+' — '+item.artist+(item.synced?' · Synced lyrics':'')));
   const meta=E('div','muted',[item.album,item.language?'Language: '+item.language:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
-  const formattedLyrics=item.provider==='Musica.com'?normalizeAdditionalLyricsText(item.lyrics):normalizeCopyText(item.lyrics);\n  const pre=E('pre','',formattedLyrics);details.appendChild(pre);
+  const formattedLyrics=item.provider==='Musica.com'?normalizeAdditionalLyricsText(item.lyrics):normalizeCopyText(item.lyrics);
+  const pre=E('pre','',formattedLyrics);details.appendChild(pre);
   const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(formattedLyrics,cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
  });
  if(diagnostics.length){
