@@ -2410,6 +2410,130 @@ async function parolesNetSearch(track,artist){
  return null;
 }
 
+function extractCifraClubLyrics(html){
+ if(!html||typeof DOMParser==='undefined')return'';
+ try{
+  const doc=new DOMParser().parseFromString(String(html),'text/html');
+  const selectors=[
+   'article[data-chord-container="true"] [data-chord-content="true"] p._0TPj',
+   '[data-chord-content="true"] p._0TPj',
+   'article p._0TPj',
+   'p._0TPj'
+  ];
+  for(const selector of selectors){
+   const nodes=[...doc.querySelectorAll(selector)];
+   if(!nodes.length)continue;
+   const paragraphs=nodes.map(node=>{
+    const clone=node.cloneNode(true);
+    clone.querySelectorAll('script,style,noscript,button,svg').forEach(item=>item.remove());
+    clone.querySelectorAll('br').forEach(item=>item.replaceWith(document.createTextNode('\n')));
+    return String(clone.textContent||'')
+     .replace(/[\u200b\u200e\u200f\ufeff]/g,'')
+     .replace(/\u00a0/g,' ')
+     .split(/\r?\n/)
+     .map(line=>line.replace(/[ \t]+/g,' ').trim())
+     .join('\n')
+     .trim();
+   }).filter(Boolean);
+   const lyrics=paragraphs.join('\n\n').trim();
+   const lineCount=lyrics.split(/\r?\n/).filter(Boolean).length;
+   if(lyrics.length>=60&&lineCount>=4)return lyrics;
+  }
+  return'';
+ }catch(_){return''}
+}
+function cifraClubPageMetadata(doc,url,track,artist){
+ const heading=providerTextClean(
+  doc.querySelector('article h1')?.textContent||
+  doc.querySelector('h1')?.textContent||
+  doc.querySelector('meta[property="og:title"]')?.getAttribute('content')||
+  doc.querySelector('title')?.textContent||''
+ );
+ let pageTitle=heading
+  .replace(/\s*[-–—|]\s*Cifra Club.*$/i,'')
+  .replace(/\s*\((?:letra da música|letra|lyrics?)\)\s*$/i,'')
+  .trim();
+ if(!pageTitle)pageTitle=track;
+ const pathArtist=decodeURIComponent(url.pathname.split('/').filter(Boolean)[0]||'').replace(/-/g,' ');
+ const structuredArtists=[];
+ const readStructured=value=>{
+  if(!value)return;
+  if(Array.isArray(value)){value.forEach(readStructured);return}
+  if(typeof value!=='object')return;
+  const byArtist=value.byArtist||value.author||value.artist;
+  if(typeof byArtist==='string')structuredArtists.push(byArtist);
+  else if(Array.isArray(byArtist))byArtist.forEach(item=>structuredArtists.push(typeof item==='string'?item:item?.name||''));
+  else if(byArtist?.name)structuredArtists.push(byArtist.name);
+  Object.values(value).forEach(item=>{
+   if(item&&typeof item==='object'&&item!==byArtist)readStructured(item);
+  });
+ };
+ doc.querySelectorAll('script[type="application/ld+json"]').forEach(script=>{
+  try{readStructured(JSON.parse(script.textContent||''))}catch(_){}
+ });
+ const artistCandidates=[...structuredArtists];
+ doc.querySelectorAll('a[href]').forEach(link=>{
+  const href=String(link.getAttribute('href')||'');
+  if(/^\/[a-z0-9-]+\/?$/i.test(href)&&link.textContent.trim())artistCandidates.push(link.textContent.trim());
+ });
+ if(pathArtist)artistCandidates.push(pathArtist);
+ const bestArtist=artistCandidates
+  .filter(Boolean)
+  .map(name=>({name:String(name).replace(/\s+/g,' ').trim(),score:artistNameMatchScore(name,artist)}))
+  .sort((a,b)=>b.score-a.score)[0];
+ const pageArtist=bestArtist&&bestArtist.score>=60?bestArtist.name:artist;
+ return{title:pageTitle,artist:pageArtist,titleScore:matchScore(pageTitle,'',track,artist),artistScore:artistNameMatchScore(pageArtist,artist)};
+}
+async function cifraClubLyricsSearch(track,artist){
+ delete lyricDiagnostics['CifraClub'];
+ const artistNames=artistSearchNames(artist).slice(0,4);
+ const directUrls=[...new Set(artistNames.map(name=>
+  'https://www.cifraclub.com.br/'+lyricsSlug(name)+'/'+lyricsSlug(track)+'/letra/'
+ ))];
+ const candidates=new Map();
+ for(const url of directUrls){
+  try{
+   const parsed=new URL(url);
+   const key=parsed.href;
+   candidates.set(key,parsed);
+  }catch(_){}
+ }
+ let indexedError=null;
+ try{
+  const query='site:cifraclub.com.br "'+track+'" "'+artist+'"';
+  const urls=await indexedLyricPageUrls(
+   query,
+   'cifraclub.com.br',
+   url=>/\/letra\/?$/i.test(url.pathname),
+   10
+  );
+  urls.forEach(url=>candidates.set(url.href,url));
+ }catch(error){indexedError=error}
+ let lastError=indexedError;
+ for(const candidate of [...candidates.values()].slice(0,12)){
+  try{
+   const html=await fetchLyricsSourcePage(candidate.href);
+   const doc=new DOMParser().parseFromString(html,'text/html');
+   const meta=cifraClubPageMetadata(doc,candidate,track,artist);
+   if(meta.titleScore<55||meta.artistScore<60)continue;
+   const lyrics=extractCifraClubLyrics(html);
+   if(!lyrics)continue;
+   delete lyricDiagnostics['CifraClub'];
+   return{
+    provider:'CifraClub',
+    title:meta.title,
+    artist:meta.artist,
+    url:candidate.href,
+    lyrics,
+    synced:false,
+    language:'Portuguese'
+   };
+  }catch(error){lastError=error}
+ }
+ lyricDiag('CifraClub','Direct and indexed song-page search completed',lastError||'No matching /letra/ page with a usable ._0TPj lyric block was found.');
+ return null;
+}
+
 async function searchLanguageSpecificLyrics(track,artist,language,koreanArtist=artist,titleSources=[]){
  const providers=language==='hi'
   ?[['HindiTracks',()=>hinditracksLyricsSearch(track,artist)]]
@@ -2417,7 +2541,9 @@ async function searchLanguageSpecificLyrics(track,artist,language,koreanArtist=a
    ?[['Genie',()=>genieLyricsSearch(track,artist)],['Bugs',()=>bugsLyricsSearch(track,koreanArtist,titleSources)]]
    :language==='fr'
     ?[['Paroles.net',()=>parolesNetSearch(track,artist)]]
-    :[];
+    :language==='pt'
+     ?[['CifraClub',()=>cifraClubLyricsSearch(track,artist)]]
+     :[];
  if(!providers.length)return[];
  const tasks=await Promise.allSettled(providers.map(([,search])=>search()));
  return tasks.flatMap((task,index)=>task.status==='fulfilled'?(Array.isArray(task.value)?task.value:task.value?[task.value]:[]):[]);
@@ -2425,6 +2551,7 @@ async function searchLanguageSpecificLyrics(track,artist,language,koreanArtist=a
 function additionalLyricProviderRank(provider){
  const key=String(provider||'').toLowerCase().replace(/\s+/g,' ').trim();
  if(key.includes('genius'))return 0;
+ if(key.includes('cifraclub'))return 1;
  if(key.includes('hinditracks'))return 1;
  if(key.includes('genie'))return 1;
  if(key.includes('bugs'))return 2;
@@ -2437,6 +2564,7 @@ function additionalLyricProviderRank(provider){
 function additionalLyricProviderLabel(provider){
  const key=String(provider||'').toLowerCase();
  if(key.includes('genius'))return'Genius';
+ if(key.includes('cifraclub'))return'CifraClub';
  if(key.includes('hinditracks'))return'HindiTracks';
  if(key.includes('genie'))return'Genie';
  if(key.includes('bugs'))return'Bugs';
@@ -3435,7 +3563,8 @@ async function run(){
   const regionalStatus={
    hi:'Adding HindiTracks to the regular Genius/Letras lyric results…',
    ko:'Adding Genie and Bugs using the MusicBrainz Korean artist name…',
-   fr:'Adding Paroles.net for French lyrics…'
+   fr:'Adding Paroles.net for French lyrics…',
+   pt:'Searching CifraClub for Portuguese lyrics…'
   };
   if(regionalStatus[language])status(regionalStatus[language]);
   const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]);
