@@ -1188,6 +1188,40 @@ function genieKnownTrackForQuery(track,artist){
   artistNameMatchScore(item.artist,artist)>=70
  )||null;
 }
+function extractGenieLyricsFromPage(html,track=''){
+ if(!html)return'';
+ try{
+  const doc=new DOMParser().parseFromString(String(html),'text/html');
+  const clean=value=>{
+   let lines=providerTextClean(value).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+   let marker=lines.findIndex(line=>/^(?:가사|lyrics?)$/i.test(line.replace(/^#+\s*/,'').trim()));
+   let start=marker>=0?marker+1:-1;
+   if(start<0){
+    start=lines.findIndex(line=>norm(line).includes(norm(track))&&/\b\d{1,2}:\d{2}\b/.test(line));
+    if(start>=0)start++;
+   }
+   if(start>=0)lines=lines.slice(start);
+   lines=lines.filter(line=>!(/^(?:전체선택|프린트|닫기|듣기|담기|다운로드|선물하기|공유하기|오류신고하기|좋아요!?|가사)$/i.test(line)));
+   const footer=lines.findIndex(line=>/^(?:뮤직비디오|이 아티스트의 인기곡|댓글 운영 원칙|전체 청취자수|전체 재생수)$/i.test(line));
+   if(footer>=0)lines=lines.slice(0,footer);
+   const text=normalizeCopyText(lines.join('\n'));
+   const hangul=(text.match(/[\uAC00-\uD7AF]/g)||[]).length;
+   return text.length>=60&&hangul>=20&&text.split('\n').filter(Boolean).length>=4?text:'';
+  };
+  const candidates=[];
+  const selectors=['#pLyrics','.lyrics','.lyric','.lyrics-area','.song-lyrics','[class*="lyrics"]','[id*="lyrics"]'];
+  for(const selector of selectors){
+   doc.querySelectorAll(selector).forEach(node=>{
+    const text=clean(textFromLyricsNode(node));
+    if(text)candidates.push(text);
+   });
+   if(candidates.length)break;
+  }
+  if(candidates.length)return candidates.sort((a,b)=>b.length-a.length)[0];
+  return clean(textFromLyricsNode(doc.body||doc.documentElement));
+ }catch(_){return''}
+}
+
 async function genieKnownTrackLyrics(track,artist){
  const known=genieKnownTrackForQuery(track,artist);
  if(!known)return null;
@@ -1211,6 +1245,10 @@ async function genieKnownTrackLyrics(track,artist){
    if(!lines.length)lines=Object.entries(lyricMap||{}).filter(([,value])=>typeof value==='string'&&value.trim()&&String(value).length<800);
    lines.sort((a,b)=>Number(a[0])-Number(b[0]));
    lyrics=normalizeCopyText(lines.map(([,line])=>line).join('\n'));
+  }
+  if(lyrics.length<60){
+   const page=await fetchLyricsSourcePage('https://www.genie.co.kr/detail/songInfo?xgnm='+known.id);
+   lyrics=extractGenieLyricsFromPage(page,known.title);
   }
   if(lyrics.length<60)throw new Error('Genie returned an empty or incomplete lyric block.');
   delete lyricDiagnostics['Genie'];
