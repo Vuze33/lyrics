@@ -1,6 +1,24 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const E=(t,c,x)=>{const n=document.createElement(t);if(c)n.className=c;if(x!==undefined)n.textContent=x;return n};
+function renderCacheVersion(){
+ const badge=$('#cacheVersion');
+ if(!badge)return;
+ const assets=[...document.querySelectorAll('link[rel="stylesheet"][href],script[src]')]
+  .map(element=>{
+   const attribute=element.tagName==='LINK'?'href':'src';
+   try{return new URL(element.getAttribute(attribute),document.baseURI)}catch{return null}
+  })
+  .filter(url=>url&&/\\.(?:css|js)$/i.test(url.pathname));
+ const versions=assets.map(url=>url.searchParams.get('v')||'(missing)');
+ const unique=[...new Set(versions)];
+ const version=unique.length===1&&unique[0]!=='(missing)'?unique[0]:
+  unique.every(value=>value==='(missing)')?'unversioned':'mismatch';
+ badge.textContent='cache '+version;
+ badge.setAttribute('aria-label','Asset cache version: '+version);
+ badge.title=version==='mismatch'?'Asset versions differ: '+unique.join(', '):'';
+}
+renderCacheVersion();
 const A=(h,x)=>{const a=E('a','',x),url=ok(h);if(url){a.href=url;a.target='_blank';a.rel='noopener noreferrer'}return a};
 let runningSearch=null;
 const sleep=ms=>new Promise((resolve,reject)=>{
