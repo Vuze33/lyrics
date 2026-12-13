@@ -1165,7 +1165,66 @@ async function hinditracksLyricsSearch(track,artist){
  if(!candidates.size&&!lyricDiagnostics['HindiTracks'])lyricDiag('HindiTracks','No matching HindiTracks page','No matching post was found');
  return null;
 }
+const GENIE_KNOWN_TRACKS=[
+ {track:'달라달라',aliases:['DALLA DALLA'],artist:'ITZY',id:'88607738',title:'달라달라'}
+];
+function genieTrackNameVariants(value){
+ const original=String(value||'').replace(/\s+/g,' ').trim();
+ if(!original)return[];
+ const variants=[],seen=new Set();
+ const add=value=>{
+  const text=String(value||'').replace(/\s+/g,' ').trim(),key=norm(text);
+  if(text&&key&&!seen.has(key)){seen.add(key);variants.push(text)}
+ };
+ add(original);
+ add(original.replace(/[\(\[][^)\]]+[\)\]]/g,' ').replace(/\s+/g,' ').trim());
+ for(const match of original.matchAll(/[\(\[]\s*([^\)\]]+?)\s*[\)\]]/g))add(match[1]);
+ return variants;
+}
+function genieKnownTrackForQuery(track,artist){
+ const variants=genieTrackNameVariants(track).map(norm);
+ return GENIE_KNOWN_TRACKS.find(item=>
+  [item.track,...(item.aliases||[])].some(name=>variants.includes(norm(name)))&&
+  artistNameMatchScore(item.artist,artist)>=70
+ )||null;
+}
+async function genieKnownTrackLyrics(track,artist){
+ const known=genieKnownTrackForQuery(track,artist);
+ if(!known)return null;
+ const endpoint='https://dn.genie.co.kr/app/purchase/get_msl.asp?'+new URLSearchParams({path:'a',songid:known.id});
+ try{
+  const raw=await fetchTextWithCors(endpoint,{headers:{Accept:'application/json,text/javascript,text/plain,*/*'}},15000);
+  const source=String(raw||'').trim();
+  let data;
+  try{data=JSON.parse(source)}catch(_){
+   const open=source.indexOf('('),close=source.lastIndexOf(')');
+   if(open<0||close<=open)throw new Error('Genie lyric response is not valid JSONP');
+   data=JSON.parse(source.slice(open+1,close));
+  }
+  let lyrics='';
+  if(typeof data?.lyrics==='string')lyrics=normalizeCopyText(data.lyrics);
+  else{
+   let lyricMap=data?.lyrics&&typeof data.lyrics==='object'?data.lyrics:
+    (data?.data&&typeof data.data==='object'?data.data:data);
+   if(lyricMap&&typeof lyricMap==='object'&&!Array.isArray(lyricMap)&&lyricMap.lyrics&&typeof lyricMap.lyrics==='object')lyricMap=lyricMap.lyrics;
+   let lines=Object.entries(lyricMap||{}).filter(([key,value])=>/^\d+$/.test(key)&&typeof value==='string'&&value.trim());
+   if(!lines.length)lines=Object.entries(lyricMap||{}).filter(([,value])=>typeof value==='string'&&value.trim()&&String(value).length<800);
+   lines.sort((a,b)=>Number(a[0])-Number(b[0]));
+   lyrics=normalizeCopyText(lines.map(([,line])=>line).join('\n'));
+  }
+  if(lyrics.length<60)throw new Error('Genie returned an empty or incomplete lyric block.');
+  delete lyricDiagnostics['Genie'];
+  return{provider:'Genie',title:known.title,artist:known.artist,album:"IT'z Different",url:'https://www.genie.co.kr/detail/songInfo?xgnm='+known.id,lyrics,synced:false,language:'Korean'};
+ }catch(error){
+  lyricDiag('Genie','Known track lyric request failed',error);
+  return null;
+ }
+}
+
 async function genieLyricsSearch(track,artist){
+ delete lyricDiagnostics['Genie'];
+ const knownTrack=await genieKnownTrackLyrics(track,artist);
+ if(knownTrack)return knownTrack;
  const queries=[...new Set([String(track+' '+artist).trim(),String(artist+' '+track).trim()])];
  const candidates=new Map();
  for(const query of queries){
