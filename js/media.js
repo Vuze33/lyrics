@@ -629,6 +629,7 @@ function unboxingRelevance(video,album,artist,track=''){
  const title=norm(video.title||''),author=norm(video.author||''),description=norm((video.description||'').slice(0,5000));
  const unboxing=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i;
  const koreanUnboxing=/(?:언박싱|개봉기|앨범깡|앨범\s*개봉)/i;
+ if(isBravoHitsAlbum(video.title)||isBravoHitsAlbum(video.description))return 0;
  if(!unboxing.test(video.title||'')&&!koreanUnboxing.test(video.title||''))return 0;
  const albumWords=unboxingTokens(unboxingAlbumBase(album)||album);
  const artistVariants=artistSearchNames(artist).map(unboxingTokens).filter(words=>words.length);

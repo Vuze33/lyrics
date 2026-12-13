@@ -335,6 +335,17 @@ describe('text and matching helpers', () => {
     const queries = [];
     sandbox.ytCandidates = async query => { queries.push(query); return []; };
     expect(helpers.isCompilationArtworkTarget({ album: 'Bravo Hits 125' })).toBe(true);
+    expect(helpers.unboxingRelevance(
+      {
+        title: 'Billie Eilish WILDFLOWER Bravo Hits 125 Unboxing',
+        author: 'Billie Eilish',
+        description: 'WILDFLOWER appears on the Bravo Hits compilation.',
+        views: 10000
+      },
+      '',
+      'Billie Eilish',
+      'WILDFLOWER'
+    )).toBe(0);
     await helpers.findUnboxings(
       [{ album: 'Bravo Hits 125' }, { album: 'Bravo Hits 126' }],
       'Billie Eilish',
