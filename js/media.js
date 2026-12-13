@@ -1,6 +1,22 @@
 'use strict';
+const INVIDIOUS=[
+ 'https://inv.nadeko.net',
+ 'https://invidious.nerdvpn.de',
+ 'https://yt.chocolatemoo53.com',
+ 'https://invidious.tiekoetter.com'
+];
+const PIPED=[
+ 'https://pipedapi.kavin.rocks',
+ 'https://pipedapi.leptons.xyz',
+ 'https://pipedapi.nosebs.ru',
+ 'https://pipedapi-libre.kavin.rocks',
+ 'https://piped-api.privacy.com.de',
+ 'https://pipedapi.adminforge.de',
+ 'https://api.piped.yt',
+ 'https://pipedapi.drgns.space'
+];
 function firstWorkingSearch(bases,buildUrl,parseVideos,provider,query,limit){
- const attempts=bases.map(async base=>{const data=await fetchJSON(buildUrl(base,query),{},6500);const videos=parseVideos(data).slice(0,limit);if(!videos.length)throw new Error('No videos returned');return{base,videos,provider}});
+ const attempts=bases.slice(0,3).map(async base=>{const data=await fetchJSON(buildUrl(base,query),{},6500);const videos=parseVideos(data).slice(0,limit);if(!videos.length)throw new Error('No videos returned');return{base,videos,provider}});
  return Promise.any(attempts);
 }
 async function invidiousSearch(query,limit=10){return firstWorkingSearch(INVIDIOUS,(base,q)=>base+'/api/v1/search?'+new URLSearchParams({q,type:'video'}),data=>(Array.isArray(data)?data:[]).filter(x=>x.type==='video'||x.videoId),'invidious',query,limit)}
