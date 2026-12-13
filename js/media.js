@@ -650,7 +650,7 @@ async function findUnboxings(albumRows,artist,track=''){
  for(const album of albums){
   for(const artistName of artistNames){
    for(const search of [{term:'unboxing',language:'en'},{term:'앨범깡',language:'ko'}]){
-    const query=[album,artistName,!album?track:'',search.term].filter(Boolean).join(' ');
+    const query=[album,artistName,search.term].filter(Boolean).join(' ');
     secondaryProgress('Searching YouTube '+(search.language==='ko'?'Korean':'English')+' album unboxings…');
     try{
      const videos=await ytCandidates(query,24,2);
