@@ -3,15 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Find, compare and save song lyrics, album editions and booklet scans.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <title>Lyrics</title>
-<link rel="stylesheet" href="css/main.css">
+<link rel="stylesheet" href="css/main.css?v=20261213.8">
 </head>
 <body>
 <main>
 <h1><a id="home" href="#" aria-label="Return to Lyrics home">Lyrics</a></h1>
-<div class="bar">
-<input id="track" placeholder="Track name" autocomplete="off">
-<input id="artist" placeholder="Artist name" autocomplete="off">
+<form id="searchForm" class="bar">
+<input id="track" placeholder="Track name" aria-label="Track name" enterkeyhint="search" autocomplete="off">
+<input id="artist" placeholder="Artist name" aria-label="Artist name" enterkeyhint="search" autocomplete="off">
 <select id="language" aria-label="Lyrics language">
 <option value="en" selected>English</option>
 <option value="fr">French</option>
@@ -24,17 +27,17 @@
 <option value="it">Italian</option>
 <option value="tr">Turkish</option>
 </select>
-<button class="go" id="go">Search</button>
-</div>
+<button class="go" id="go" type="submit">Search</button>
+</form>
 <div id="status" class="muted" role="status" aria-live="polite"></div>
 <div id="compareMount"></div>
 <div id="out"></div>
 </main>
-<script src="js/core.js?v=20261213.7"></script>
-<script src="js/catalog.js?v=20261213.7"></script>
-<script src="js/lyrics.js?v=20261213.7"></script>
-<script src="js/media.js?v=20261213.7"></script>
-<script src="js/compare.js?v=20261213.7"></script>
-<script src="js/app.js?v=20261213.7"></script>
+<script src="js/core.js?v=20261213.8"></script>
+<script src="js/catalog.js?v=20261213.8"></script>
+<script src="js/lyrics.js?v=20261213.8"></script>
+<script src="js/media.js?v=20261213.8"></script>
+<script src="js/compare.js?v=20261213.8"></script>
+<script src="js/app.js?v=20261213.8"></script>
 </body>
 </html>
