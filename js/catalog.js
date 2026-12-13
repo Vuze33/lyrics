@@ -8,7 +8,7 @@ function readMbCache(path){
   const stored=JSON.parse(sessionStorage.getItem('vbf_mb_'+encodeURIComponent(path))||'null');
   if(stored&&stored.expires>Date.now()){
    mbResponseCache.set(path,stored);
-   return stored.value;
+   return{hit:true,value:stored.value};
   }
   if(stored)sessionStorage.removeItem('vbf_mb_'+encodeURIComponent(path));
  }catch(_){}
@@ -34,7 +34,7 @@ function mb(path){
 }
 async function mbRequest(path){
  const cached=readMbCache(path);
- if(cached!==null)return cached;
+ if(cached.hit)return cached.value;
  const url='https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json';
  let lastError=null;
  for(let attempt=0;attempt<4;attempt++){
