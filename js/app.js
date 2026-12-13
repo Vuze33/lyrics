@@ -190,9 +190,13 @@ async function run(){
     dcardResult.items.forEach(item=>grid.appendChild(bookletCard(item,true)));
     section.appendChild(grid);
    }else{
-    const message=dcardResult.checked
-     ?`Searched ${dcardResult.queryCount||0} query variants and checked ${dcardResult.checked} Dcard posts; none matched this artist's lyric-card criteria.`
-     :'No Dcard posts were returned by the public search index.';
+    const message=dcardResult.error
+     ?'Dcard search could not be completed: '+(dcardResult.error.message||'the search providers were unavailable')+'.'
+     :!dcardResult.checked
+      ?'Dcard search and public indexes did not return any post URLs.'
+      :!dcardResult.readablePosts
+       ?`Found ${dcardResult.checked} Dcard post URL(s), but could not read any of the posts.`
+       :`Searched ${dcardResult.queryCount||0} query variants and read ${dcardResult.readablePosts} Dcard posts; none matched this artist's lyric-card criteria.`;
     section.appendChild(E('div','empty',message));
    }
    bookletSlot.appendChild(section);
