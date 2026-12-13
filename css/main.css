@@ -63,7 +63,6 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 
 
 
-.go-wrap{display:flex;flex-direction:column;align-items:stretch;min-width:0}.go-wrap .go{width:100%}#cacheVersion{display:block;text-align:right;padding:2px 2px 0;color:var(--muted);font:10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em;opacity:.85;user-select:none}
 
 #cacheVersion{position:fixed;right:12px;bottom:10px;z-index:1000;display:inline-flex;align-items:center;justify-content:center;padding:3px 7px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--muted);font:10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em;opacity:.86;box-shadow:0 1px 4px rgba(0,0,0,.08);pointer-events:none;user-select:none}
 @media(max-width:700px){#cacheVersion{right:8px;bottom:calc(8px + env(safe-area-inset-bottom));font-size:9px}}
