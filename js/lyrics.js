@@ -301,7 +301,12 @@ async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPa
    if(!found.has(url.href))found.set(url.href,url);
   }catch(_){}
  };
- for(const engine of ['https://www.google.com/search?q=','https://www.bing.com/search?q=']){
+ const engines=[
+  'https://www.google.com/search?q=',
+  'https://www.bing.com/search?q=',
+  'https://www.bing.com/search?format=rss&q='
+ ];
+ for(const engine of engines){
   const target=engine+encodeURIComponent(query);
   try{
    const html=fetchSearchPage
