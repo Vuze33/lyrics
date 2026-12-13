@@ -183,14 +183,21 @@ async function run(){
     if(session.stopped)throw error;
     dcardResult={items:[],checked:0,matchedPosts:0,error};
    }
+   const section=E('section');
+   section.appendChild(H2(dcardResult.items.length
+    ?`Dcard lyric-card images (${dcardResult.items.length})`
+    :'Dcard lyric-card images'));
    if(dcardResult.items.length){
-    const section=E('section');
-    section.appendChild(H2(`Dcard lyric-card images (${dcardResult.items.length})`));
     const grid=E('div','grid');
     dcardResult.items.forEach(item=>grid.appendChild(bookletCard(item,true)));
     section.appendChild(grid);
-    bookletSlot.appendChild(section);
+   }else{
+    const message=dcardResult.checked
+     ?`Searched ${dcardResult.queryCount||0} query variants and checked ${dcardResult.checked} Dcard posts; none matched this artist's lyric-card criteria.`
+     :'No Dcard posts were returned by the public search index.';
+    section.appendChild(E('div','empty',message));
    }
+   bookletSlot.appendChild(section);
   }
 
   secondaryProgress('Adding English and Korean YouTube unboxings…');
