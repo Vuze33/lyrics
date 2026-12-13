@@ -1372,10 +1372,11 @@ function bugsKoreanTrackAliasesFromText(track,value){
  return aliases.slice(0,5);
 }
 async function bugsSearchKoreanTrackAliases(track,artist){
- if(!track||!/[a-z]/i.test(track))return[];
+ const trackNames=genieTrackNameVariants(track);
+ if(!trackNames.some(name=>/[a-z]/i.test(name)))return[];
  const names=artistSearchNames(artist).filter(Boolean).slice(0,3);
  if(!names.length)return[];
- const queries=[...new Set(names.map(name=>'"'+track+'" "'+name+'"'))];
+ const queries=[...new Set(trackNames.flatMap(title=>names.slice(0,2).map(name=>'"'+title+'" "'+name+'"')))].slice(0,4);
  for(const query of queries){
   for(const engine of ['https://www.google.com/search?','https://www.bing.com/search?']){
    try{
@@ -1392,12 +1393,14 @@ async function bugsSearchKoreanTrackAliases(track,artist){
     for(const block of blocks){
      const heading=String(block.querySelector('h3')?.textContent||'').replace(/\s+/g,' ').trim();
      const body=String(block.textContent||'').replace(/\s+/g,' ').trim();
-     const combined=heading+' '+body;
-     const combinedKey=norm(combined);
-     if(!combinedKey.includes(norm(track)))continue;
+     const combined=heading+' '+body,combinedKey=norm(combined);
+     if(!trackNames.some(name=>combinedKey.includes(norm(name))))continue;
      if(!names.some(name=>combinedKey.includes(norm(name))))continue;
-     const aliases=[...bugsKoreanTrackAliasesFromText(track,heading),...bugsKoreanTrackAliasesFromText(track,body)];
-     const unique=[...new Map(aliases.map(alias=>[norm(alias),alias])).values()];
+     const aliases=[...trackNames.flatMap(name=>[
+      ...bugsKoreanTrackAliasesFromText(name,heading),
+      ...bugsKoreanTrackAliasesFromText(name,body)
+     ])];
+     const unique=[...new Map(aliases.map(value=>[norm(value),value])).values()];
      if(unique.length)return unique;
     }
    }catch(error){
@@ -1407,13 +1410,14 @@ async function bugsSearchKoreanTrackAliases(track,artist){
  }
  return[];
 }
-
 async function bugsIndexedSearch(track,artist,trackAliases=[]){
- const titles=[...new Set([track,...trackAliases].map(value=>String(value||'').trim()).filter(Boolean))];
- const queries=titles.flatMap(title=>[
-  'site:music.bugs.co.kr/track "'+title+'" "'+artist+'"',
+ const titles=[...new Map([...genieTrackNameVariants(track),...trackAliases]
+  .map(value=>[norm(value),String(value||'').trim()]).filter(([key,value])=>key&&value)).values()];
+ const artists=artistSearchNames(artist).slice(0,3);
+ const queries=[...new Set(titles.flatMap(title=>[
+  ...artists.slice(0,2).map(name=>'site:music.bugs.co.kr/track "'+title+'" "'+name+'"'),
   'site:music.bugs.co.kr/track "'+title+'"'
- ]);
+ ]))].slice(0,8);
  let lastError=null;
  for(const query of queries){
   const urls=await indexedLyricPageUrls(query,'music.bugs.co.kr',url=>/^\/track\/\d+\/?$/i.test(url.pathname),8);
@@ -1422,9 +1426,10 @@ async function bugsIndexedSearch(track,artist,trackAliases=[]){
     const html=await fetchLyricsSourcePage(url.href);
     const meta=bugsTrackPageMetadata(html,track,artist);
     const pageArtistScore=artistNameMatchScore(meta.artist,artist);
+    const titleScore=Math.max(...titles.map(title=>matchScore(meta.title,meta.artist,title,artist)));
+    const exactTitle=titles.some(title=>norm(meta.title)===norm(title));
     const lyrics=extractBugsLyricsFromPage(html);
-    // Search-engine results already matched the query; verify the Bugs artist and Korean lyric block.
-    if(lyrics&&pageArtistScore>=70){
+    if(lyrics&&pageArtistScore>=70&&(exactTitle||titleScore>=115)){
      return{provider:'Bugs',title:meta.title||track,artist:meta.artist||artist,album:'',url:url.href,lyrics,synced:false,language:'Korean'};
     }
    }catch(error){lastError=error}
@@ -1477,7 +1482,7 @@ async function bugsLyricsSearch(track,artist,extraTitleSources=[]){
    return[];
   });
  }
- const trackNames=[...new Map([track,...discoveredAliases].map(value=>[norm(value),String(value||'').trim()]).filter(([key,value])=>key&&value)).values()];
+ const trackNames=[...new Map([...genieTrackNameVariants(track),...discoveredAliases].map(value=>[norm(value),String(value||'').trim()]).filter(([key,value])=>key&&value)).values()];
  const artistNames=artistSearchNames(artist);
  const hangulArtist=artistNames.find(hasHangulText)||artist;
  const romanArtist=artistNames.find(name=>/[a-z]/i.test(name)&&!hasHangulText(name));
@@ -1485,9 +1490,9 @@ async function bugsLyricsSearch(track,artist,extraTitleSources=[]){
  const bilingualQuery=bilingualArtist+' - '+track+(discoveredAliases.length?' ('+discoveredAliases.join(', ')+')':'');
  const queries=[...new Set([
   bilingualQuery,
-  ...trackNames.map(title=>String(title+' '+artist).trim()),
+  ...trackNames.flatMap(title=>artistNames.slice(0,2).map(name=>String(title+' '+name).trim())),
   ...trackNames
- ].filter(Boolean))];
+ ].filter(Boolean))].slice(0,7);
  const candidates=new Map();
  let lastError=null;
  for(let queryIndex=0;queryIndex<queries.length;queryIndex++){
