@@ -3,5 +3,8 @@ main = "src/index.js"
 compatibility_date = "2026-12-13"
 workers_dev = true
 
+[vars]
+ALLOWED_ORIGINS = "https://vuze33.github.io"
+
 [observability]
 enabled = true
