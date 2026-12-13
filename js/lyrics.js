@@ -566,8 +566,14 @@ function extractMusicaComLyrics(html){
   if(primary){
    const clone=primary.cloneNode(true);
    clone.querySelectorAll('h1,h2,h3,.vincontent,[data-fuse],script,style,noscript,iframe,button,form,nav,aside,svg').forEach(x=>x.remove());
-   const firstParagraph=clone.querySelector('p');
-   if(firstParagraph)firstParagraph.remove();
+   const paragraphs=[...clone.querySelectorAll('p')].map(paragraph=>{
+    const part=paragraph.cloneNode(true);
+    part.querySelectorAll('script,style,noscript,.vincontent,[data-fuse],iframe,button,form').forEach(x=>x.remove());
+    part.querySelectorAll('br').forEach(x=>x.replaceWith(document.createTextNode('\\n')));
+    return providerTextClean(part.textContent||'');
+   }).filter(Boolean);
+   const paragraphText=paragraphs.join('\\n\\n');
+   if(paragraphText.length>=60)return paragraphText;
    const text=textFromLyricsNode(clone);
    if(text.length>=60)return text;
   }
