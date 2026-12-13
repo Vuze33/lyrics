@@ -582,13 +582,7 @@ async function secondHandSearch(track,artist){
        .some(name=>artistNameMatchScore(name,artist)>=82);
      };
      let targetIndex=allVersions.findIndex(isSearchedPerformance);
-     if(targetIndex<0){
-      const searchedPerformer=shsPerformerNames(x.performer||x.performers||x.artist)
-       .some(name=>artistNameMatchScore(name,artist)>=82);
-      if(searchedPerformer)allVersions.push(x);
-      targetIndex=allVersions.length-1;
-     }
-     const candidates=targetIndex>=0?allVersions.slice(0,targetIndex+1):[root];
+     const candidates=targetIndex>=0?allVersions.slice(0,targetIndex+1):[root,x].filter(Boolean);
      for(const version of candidates){
       const link=shsRecordLink(version,'performance');
       const performer=shsPerformerNames(version.performer||version.performers||version.artist).join(', ');
