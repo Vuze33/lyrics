@@ -195,8 +195,10 @@ async function run(){
      :!dcardResult.checked
       ?'Dcard search and public indexes did not return any post URLs.'
       :!dcardResult.readablePosts
-       ?`Found ${dcardResult.checked} Dcard post URL(s), but could not read any of the posts.`
-       :`Searched ${dcardResult.queryCount||0} query variants and read ${dcardResult.readablePosts} Dcard posts; none matched this artist's lyric-card criteria.`;
+       ?`Found ${dcardResult.checked} Dcard post URL(s), but could not read their image content.`
+       :dcardResult.matchedPosts
+        ?`Matched ${dcardResult.matchedPosts} Dcard post(s), but no usable image URLs were extracted.`
+        :`Searched ${dcardResult.queryCount||0} query variants and read ${dcardResult.readablePosts} Dcard posts; none matched this artist's lyric-card criteria.`;
     section.appendChild(E('div','empty',message));
    }
    bookletSlot.appendChild(section);
