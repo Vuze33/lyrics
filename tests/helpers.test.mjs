@@ -104,6 +104,14 @@ describe('text and matching helpers', () => {
     expect(helpers.isLyricSectionHeading('[not a whole line] trailing words')).toBe(false);
   });
 
+  it('preserves LRCLIB timestamps while removing section headings', () => {
+    const { helpers } = createHarness();
+    const text = '[00:00.00]First line\\n[00:12.340]Second line\\n[Chorus]Third line\\n[01:02.50]Fourth line';
+    const normalized = helpers.normalizeCopyText(text);
+    expect(normalized).toBe('[00:00.00]First line\\n[00:12.340]Second line\\nThird line\\n[01:02.50]Fourth line');
+    expect(normalized).not.toContain('[Chorus]');
+  });
+
   it('removes square-bracketed annotations and blank lines while preserving lyric line breaks', () => {
     const { helpers } = createHarness();
     const text = 'First line\n\n[Pre-Chorus: Chaeryeong, Yuna, Ryujin]\n\nSecond line\nक्‍ष stays joined';
