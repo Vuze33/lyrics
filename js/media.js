@@ -652,10 +652,13 @@ async function findUnboxings(albumRows,artist,track=''){
  };
  const metadataAlbums=[...new Set((albumRows||[])
   .map(item=>normalizeSearchAlbum(item.album||item.title||''))
-  .filter(name=>isUsableAlbumTitle(name,'',true)))];
+  .filter(name=>isUsableAlbumTitle(name,track,false)))];
  const albumInputs=metadataAlbums.length?metadataAlbums:
   [normalizeSearchAlbum(track)].filter(name=>isUsableAlbumTitle(name,'',true));
- const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames))].slice(0,4);
+ // Expand deluxe/edition variants only after normalization so raw artist-prefixed
+ // metadata cannot re-enter the query list.
+ const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames).map(normalizeSearchAlbum)
+  .filter(name=>isUsableAlbumTitle(name,track,false)||(!metadataAlbums.length&&isUsableAlbumTitle(name,'',true))))].slice(0,4);
  const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));
  if(!artistNames.length){
   box.appendChild(E('div','muted','YouTube unboxing search was skipped because no artist name was available.'));
