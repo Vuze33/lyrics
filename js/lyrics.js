@@ -1773,8 +1773,8 @@ function cifraClubTrackSearchNames(track,artist){
  for(const name of artistSearchNames(artist).sort((a,b)=>b.length-a.length)){
   const value=String(name||'').trim();
   if(!value)continue;
-  const lower=stripped.toLocaleLowerCase();
-  const target=value.toLocaleLowerCase();
+  const lower=stripped.toLowerCase();
+  const target=value.toLowerCase();
   const index=lower.lastIndexOf(target);
   if(index<0||index+target.length!==lower.length)continue;
   const before=stripped.slice(0,index).replace(/[\s\-–—|,:]+$/,'').trim();
