@@ -641,69 +641,83 @@ async function findUnboxings(albumRows,artist,track=''){
   ...(albumRows||[]).map(item=>cleanAlbumTitle(item.album||item.title||'')).filter(name=>isUsableAlbumTitle(name,'',true))
  ])];
  const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames))].slice(0,4);
- if(!albums.length)albums.push('');
- if(!artistNames.length)return null;
- const found=new Map();
- for(const album of albums){
-  for(const artistName of artistNames){
-   for(const search of [
-    {term:'unboxing',language:'en'},
-    {term:'앨범깡',language:'ko'},
-    {term:'앨범 언박싱',language:'ko'},
-    {term:'앨범 개봉',language:'ko'},
-    {term:'개봉기',language:'ko'}
-   ]){
-    const query=[album,artistName,search.term].filter(Boolean).join(' ');
-    secondaryProgress('Searching YouTube '+(search.language==='ko'?'Korean':'English')+' album unboxings…');
-    try{
-     const videos=await ytCandidates(query,24,2);
-     for(const video of videos){
-      if(!video.id)continue;
-      const height=Number(video.maxHeight)||0;
-      if(height>0&&height<720)continue;
-      const relevance=unboxingRelevance(video,album,artist,track);
-      if(relevance<=0)continue;
-      const previous=found.get(video.id);
-      if(previous){
-       previous.searchLanguages=[...new Set([...(previous.searchLanguages||[]),search.language])];
-       if(relevance>previous.relevance){previous.relevance=relevance;previous.albumQuery=album||previous.albumQuery;previous.searchQuery=query}
-       continue;
-      }
-      found.set(video.id,{
-       ...video,
-       albumQuery:album,
-       searchQuery:query,
-       searchLanguage:search.language,
-       searchLanguages:[search.language],
-       relevance
-      });
-     }
-    }catch(_){}
+ const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));
+ if(!artistNames.length){
+  box.appendChild(E('div','muted','YouTube unboxing search was skipped because no artist name was available.'));
+  return box;
+ }
+ const searchTerms=[
+  {term:'unboxing',language:'en'},
+  {term:'album unboxing',language:'en'},
+  {term:'앨범깡',language:'ko'},
+  {term:'앨범 언박싱',language:'ko'},
+  {term:'앨범 개봉',language:'ko'},
+  {term:'개봉기',language:'ko'}
+ ];
+ const primaryAlbum=albums[0]||'';
+ const plans=[];
+ const addPlan=(album,artistName,search)=>{
+  const query=[album,artistName,search.term].filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
+  if(query&&!plans.some(plan=>plan.query===query))plans.push({query,album,search});
+ };
+ searchTerms.forEach(search=>addPlan(primaryAlbum,artistNames[0],search));
+ if(artistNames[1]){
+  addPlan(primaryAlbum,artistNames[1],searchTerms[0]);
+  addPlan(primaryAlbum,artistNames[1],searchTerms[2]);
+ }
+ const metadataAlbum=albums.find(album=>norm(album)!==norm(primaryAlbum));
+ if(metadataAlbum){
+  addPlan(metadataAlbum,artistNames[0],searchTerms[0]);
+  addPlan(metadataAlbum,artistNames[0],searchTerms[2]);
+ }
+ const found=new Map(),failures=[];
+ secondaryProgress('Searching YouTube for album unboxings ('+plans.length+' targeted searches)…');
+ const settled=await Promise.allSettled(plans.map(async plan=>{
+  const videos=await ytCandidates(plan.query,30,2);
+  return{plan,videos};
+ }));
+ for(let index=0;index<settled.length;index++){
+  const result=settled[index],plan=plans[index];
+  if(result.status==='rejected'){
+   failures.push(plan.query+': '+String(result.reason?.message||result.reason||'search failed'));
+   continue;
+  }
+  for(const video of result.value.videos){
+   if(!video.id)continue;
+   const height=Number(video.maxHeight)||0;
+   if(height>0&&height<720)continue;
+   const relevance=unboxingRelevance(video,plan.album,artist,track);
+   if(relevance<=0)continue;
+   const previous=found.get(video.id);
+   if(previous){
+    previous.searchLanguages=[...new Set([...(previous.searchLanguages||[]),plan.search.language])];
+    if(relevance>previous.relevance){previous.relevance=relevance;previous.albumQuery=plan.album||previous.albumQuery;previous.searchQuery=plan.query}
+    continue;
    }
+   found.set(video.id,{...video,albumQuery:plan.album,searchQuery:plan.query,searchLanguage:plan.search.language,searchLanguages:[plan.search.language],relevance});
   }
  }
  const results=[...found.values()];
- if(!results.length)return null;
  results.sort((a,b)=>b.relevance-a.relevance);
- const box=E('div');box.appendChild(H2('Album unboxings · YouTube'));
- results.slice(0,6).forEach(video=>{
-  const card=E('div','video-card'),image=E('img');
-  image.src=ok(video.thumb)||'https://i.ytimg.com/vi/'+video.id+'/hqdefault.jpg';
-  image.loading='lazy';image.alt=video.title;card.appendChild(image);
-  const body=E('div','video-main');
-  body.appendChild(E('h3','',video.title));
-  body.appendChild(E('div','muted',[
-   'Found for: '+(video.albumQuery||artist+' albums'),
-   video.author||'Unknown channel',
-   video.maxHeight?'up to '+video.maxHeight+'p':'',
-   video.views?Number(video.views).toLocaleString()+' views':''
-  ].filter(Boolean).join(' · ')));
-  const badges=E('div');
-  if(video.searchLanguages?.includes('en'))badges.appendChild(pill('English search'));
-  if(video.searchLanguages?.includes('ko'))badges.appendChild(pill('Korean search'));
-  body.appendChild(badges);
-  body.appendChild(A('https://www.youtube.com/watch?v='+video.id,'Open unboxing video'));
-  card.appendChild(body);box.appendChild(card);
- });
+ if(results.length){
+  results.slice(0,6).forEach(video=>{
+   const card=E('div','video-card'),image=E('img');
+   image.src=ok(video.thumb)||'https://i.ytimg.com/vi/'+video.id+'/hqdefault.jpg';
+   image.loading='lazy';image.alt=video.title;card.appendChild(image);
+   const body=E('div','video-main');
+   body.appendChild(E('h3','',video.title));
+   body.appendChild(E('div','muted',['Found for: '+(video.albumQuery||artist+' albums'),video.author||'Unknown channel',video.maxHeight?'up to '+video.maxHeight+'p':'',video.views?Number(video.views).toLocaleString()+' views':''].filter(Boolean).join(' · ')));
+   const badges=E('div');
+   if(video.searchLanguages?.includes('en'))badges.appendChild(pill('English search'));
+   if(video.searchLanguages?.includes('ko'))badges.appendChild(pill('Korean search'));
+   body.appendChild(badges);
+   body.appendChild(A('https://www.youtube.com/watch?v='+video.id,'Open unboxing video'));
+   card.appendChild(body);box.appendChild(card);
+  });
+ }else{
+  box.appendChild(E('div','muted','The YouTube unboxing search ran, but the available search providers returned no matching videos.'));
+  if(failures.length)box.appendChild(E('div','note','Search provider errors: '+failures.slice(0,3).join(' · ')));
+  box.appendChild(E('div','muted','Queries tried: '+plans.map(plan=>plan.query).join(' | ')));
+ }
  return box;
 }
