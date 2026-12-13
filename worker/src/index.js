@@ -2,11 +2,10 @@ const OWNER = 'Vuze33';
 const REPO = 'lyrics';
 const BRANCH = 'main';
 const FILE_PATH = 'data/contains-lyrics.txt';
-const RAW_URL = 'https://raw.githubusercontent.com/' + OWNER + '/' + REPO + '/' + BRANCH + '/' + FILE_PATH;
 const API_URL = 'https://api.github.com/repos/' + OWNER + '/' + REPO + '/contents/' + FILE_PATH;
 const MAX_URL_LENGTH = 2048;
 const MAX_QUERY_KEY_LENGTH = 512;
-const MAX_RECORDS = 5000;
+const MAX_RECORDS = 350;
 const WRITE_WINDOW_MS = 60_000;
 const WRITE_LIMIT = 30;
 const recentWrites = new Map();
@@ -214,14 +213,6 @@ async function updateRecords(token, action, queryKeyValue, values) {
   throw new Error('The shared file changed repeatedly. Please try again.');
 }
 
-async function getRecords() {
-  const response = await fetch(RAW_URL + '?v=' + Date.now(), {
-    headers: { Accept: 'text/plain' },
-    cf: { cacheTtl: 0, cacheEverything: false }
-  });
-  if (!response.ok) throw new Error('Could not read the shared GitHub file (HTTP ' + response.status + ').');
-  return parseRecords(await response.text());
-}
 
 export default {
   async fetch(request, env) {
@@ -236,9 +227,10 @@ export default {
     if (request.method === 'GET') {
       const origin = request.headers.get('Origin');
       if (origin && !isAllowedOrigin(request, env)) return json(request, env, { error: 'Origin not allowed' }, 403);
+      if (!env.GITHUB_TOKEN) return json(request, env, { error: 'The Worker owner has not configured the GitHub secret yet.' }, 503);
       try {
-        const records = await getRecords();
-        return json(request, env, { ok: true, records, count: records.length });
+        const current = await readGitHubFile(env.GITHUB_TOKEN);
+        return json(request, env, { ok: true, records: current.records, count: current.records.length });
       } catch (error) {
         return json(request, env, { ok: false, error: error.message || 'Unable to read shared records.' }, 502);
       }
