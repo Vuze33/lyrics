@@ -682,23 +682,33 @@ function dcardPageMetadata(raw){
  const markdownHeading=String(raw||'').match(/^\s*#{1,3}\s+(.+)$/m)?.[1]||'';
  return{title:heading||providerTextClean(markdownHeading),text:bodyText||descriptionToText(raw)};
 }
+function dcardTrackSearchNames(track){
+ const original=String(track||'').replace(/\s+/g,' ').trim();
+ if(!original)return[];
+ const names=[],seen=new Set();
+ const add=value=>{
+  const text=String(value||'').replace(/\s+/g,' ').trim();
+  const key=norm(text);
+  if(text&&key.length>=2&&!seen.has(key)){seen.add(key);names.push(text)}
+ };
+ const base=original.replace(/[\(\[][^)\]]+[)\]]/g,' ').replace(/\s+/g,' ').trim();
+ add(base);
+ for(const match of original.matchAll(/[\(\[]\s*([^\)\]]+?)\s*[)\]]/g))add(match[1]);
+ add(original);
+ return names.slice(0,6);
+}
 function dcardPostRelevant(text,track,artist,albums){
  const source=String(text||'');
- if(!/歌詞卡|歌詞/u.test(source))return false;
- const folded=norm(source);
- const trackMatches=cifraClubTrackSearchNames(track,artist).some(name=>{
-  const key=norm(name);
-  return key.length>=2&&folded.includes(key);
- });
- const artistMatches=artistSearchNames(artist).some(name=>{
-  const key=norm(name);
-  return key.length>=2&&folded.includes(key);
- });
- const albumMatches=(albums||[]).some(name=>{
-  const key=norm(name);
-  return key.length>=2&&folded.includes(key);
- });
- return trackMatches||artistMatches||albumMatches;
+ if(!/歌詞卡|歌詞|\blyrics?\b/iu.test(source))return false;
+ const folded=norm(source),compact=folded.replace(/\s+/g,'');
+ const contains=value=>{
+  const key=norm(value),shortKey=key.replace(/\s+/g,'');
+  return key.length>=2&&(folded.includes(key)||(shortKey.length>=4&&compact.includes(shortKey)));
+ };
+ const trackMatches=dcardTrackSearchNames(track).some(contains);
+ const artistMatches=artistSearchNames(artist).some(contains);
+ const albumMatches=(albums||[]).some(contains);
+ return trackMatches&&(artistMatches||albumMatches);
 }
 async function fetchDcardPostPage(url){
  const attempts=[
@@ -727,12 +737,10 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
   const query=String(value||'').trim();
   if(query&&!queries.includes(query))queries.push(query);
  };
- addQuery('site:dcard.tw/f/entertainer "'+track+'" "'+artist+'" "歌詞卡"');
- addQuery('site:dcard.tw "'+track+'" "'+artist+'" "歌詞"');
- albumNames.slice(0,2).forEach(album=>{
-  addQuery('site:dcard.tw "'+album+'" "'+artist+'" "歌詞卡"');
-  addQuery('site:dcard.tw "'+album+'" "歌詞"');
- });
+ const trackNames=dcardTrackSearchNames(track).slice(0,2);
+ trackNames.forEach(name=>addQuery('site:dcard.tw "'+name+'" "'+artist+'" 歌詞'));
+ if(trackNames[0])addQuery('site:dcard.tw/f/entertainer "'+trackNames[0]+'" "'+artist+'"');
+ albumNames.slice(0,1).forEach(album=>addQuery('site:dcard.tw "'+album+'" "'+artist+'" 歌詞'));
  const candidates=new Map();
  let lastSearchError=null;
  for(const query of queries.slice(0,4)){
