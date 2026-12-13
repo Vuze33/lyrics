@@ -11,7 +11,7 @@ async function run(){
  runningSearch=session;
  const button=$('#go');
  button.disabled=false;button.textContent='Stop search';button.classList.add('stop');
- const out=$('#out');out.replaceChildren();activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};
+ const out=$('#out');out.replaceChildren();activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};activeLrclibSyncedLyrics='';
  try{
   assertSearchActive(session);
   status('Resolving artist name and aliases…');
@@ -23,6 +23,7 @@ async function run(){
   assertSearchActive(session);
   const lyricRows=Array.isArray(lrclibResult)?lrclibResult:[];
   const selectedLyric=bestLrclib(lyricRows);
+  activeLrclibSyncedLyrics=String(selectedLyric?.syncedLyrics||'');
   const lyrics=renderLyrics(lyricRows,track,artist);if(lyrics.box)out.appendChild(lyrics.box);
   if(lrclibResult?.error)out.appendChild(E('div','note','LRCLIB could not be reached: '+(lrclibResult.error.message||'request failed')+'. Other lyric sources will still be searched.'));
 
