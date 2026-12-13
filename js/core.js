@@ -69,7 +69,7 @@ languageSelect.addEventListener('change',()=>store.set('vbf_language',languageSe
 const ok=u=>/^https?:\/\//i.test(u||'')?u:'';
 const norm=s=>(s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const searchFold=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/\u0307/g,'').replace(/\s+/g,' ').trim();
-let activeSearch={track:'',artist:'',albums:[],albumNames:[]},mbLast=0;
+let activeSearch={track:'',artist:'',albums:[],albumNames:[]},activeLrclibSyncedLyrics='',mbLast=0;
 const status=t=>{if(runningSearch?.stopped)return;$('#status').textContent=t};
 function secondaryProgress(t){if(runningSearch?.stopped)return;const el=$('#secondaryStatus');if(el)el.textContent=t;else status(t)}
 function assertSearchActive(session){
