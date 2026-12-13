@@ -1343,9 +1343,9 @@ function extractBugsLyricsFromPage(html){
    text=lines.slice(lyricMarker+1).join('\n');
   }
   if(requireMarker&&!hasMarker)return'';
-  text=text.replace(/(?:^|\n)\s*(?:#+\s*)?(?:이\s*곡의\s*영상|이\s*곡이\s*담긴\s*뮤직pd\s*앨범|함께\s*들으면\s*좋은\s*곡|곡\s*목록|기타\s*기능|뮤직비디오|가사\s*(?:오류\s*)?(?:제보|신고)|lyrics?\s*report|report\s*lyrics)\b[\s\S]*$/i,'');
+  text=text.replace(/(?:^|\n)\s*(?:#+\s*)?(?:이\s*곡의\s*영상|이\s*곡이\s*담긴\s*뮤직pd\s*앨범|함께\s*들으면\s*좋은\s*곡|곡\s*목록|기타\s*기능|뮤직비디오|가사\s*(?:오류\s*)?(?:제보|신고)|lyrics?\s*report|report\s*lyrics)(?=$|\s|[:：])[\s\S]*$/i,'');
   // Reader output can place the page's next section directly after the final lyric.
-  text=text.replace(/\s*(?:#{1,3}\s*)?(?:이\s*곡의\s*영상|이\s*곡이\s*담긴\s*뮤직pd\s*앨범|함께\s*들으면\s*좋은\s*곡|곡\s*목록|기타\s*기능)\b[\s\S]*$/i,'');
+  text=text.replace(/\s*(?:#{1,3}\s*)?(?:이\s*곡의\s*영상|이\s*곡이\s*담긴\s*뮤직pd\s*앨범|함께\s*들으면\s*좋은\s*곡|곡\s*목록|기타\s*기능)(?=$|\s|[:：])[\s\S]*$/i,'');
   text=text.split(/\r?\n/).filter(line=>!(/^(?:가사\s*(?:오류\s*)?(?:제보|신고)|lyrics?\s*report|report\s*lyrics)$/i.test(line.trim()))).join('\n');
   text=normalizeCopyText(text);
   const hangul=(text.match(/[\uAC00-\uD7AF]/g)||[]).length;
