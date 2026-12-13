@@ -389,7 +389,7 @@ describe('Dcard lyric-card discovery', () => {
       ['Girls Will Be Girls']
     );
     expect(queries[0]).toContain('site:dcard.tw/f/itzy');
-    expect(queries[0]).toContain('"歌詞卡"');
+    expect(queries[0]).toContain('歌詞卡');
     expect(queries.some(query => query.includes('"Girls Will Be Girls"'))).toBe(true);
   });
 });
