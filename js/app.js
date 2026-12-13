@@ -135,6 +135,12 @@ async function run(){
    .forEach(item=>addAlbum(item.album,(item.provider||'Lyrics')+' album metadata'));
   activeSearch.albums=candidates.slice(0,5);
   appendExtra(renderAlbums(activeSearch.albums,[]));
+  const unboxingPromise=(language==='en'||language==='ko')
+   ?findUnboxings(activeSearch.albums,queryArtist,queryTrack).catch(error=>{
+     if(session.stopped)throw error;
+     return null;
+    })
+   :Promise.resolve(null);
   secondaryProgress('Checking Cover Art Archive for booklet scans only…');
   const releaseMap=new Map();
   [...(mbData.coverArtReleases||[]),...(mbData.all||[])].forEach(r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)});
@@ -187,12 +193,10 @@ async function run(){
   }
 
   if(language==='en'||language==='ko'){
-   secondaryProgress('Searching YouTube for English and Korean album unboxings…');
-   try{
-    const unboxings=await findUnboxings(activeSearch.albums,queryArtist,queryTrack);
-    assertSearchActive(session);
-    appendExtra(unboxings);
-   }catch(error){if(session.stopped)throw error}
+   secondaryProgress('Adding English and Korean YouTube unboxings…');
+   const unboxings=await unboxingPromise;
+   assertSearchActive(session);
+   appendExtra(unboxings);
   }
   if(language==='id'){
    secondaryProgress('Indonesian selected — searching Irama Nusantara…');
