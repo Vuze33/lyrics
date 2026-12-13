@@ -2,8 +2,6 @@
 
 A browser-based tool for finding and comparing song lyrics.
 
-**Live demo:** https://vuze33.github.io/lyrics/
-
 ## Features
 
 - Search by track, artist, and lyric language.
