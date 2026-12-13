@@ -806,11 +806,17 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
    }
   }catch(error){lastPageError=error}
  }
+ const manualSearchUrl='https://www.google.com/search?q='+encodeURIComponent(queries.join(' OR '));
+ let error=!items.length?(lastPageError||lastSearchError||new Error(candidates.size?'No matching post contained a lyric keyword and usable image.':'No indexed Dcard posts were found.')):null;
+ if(error&&/HTTP 401|HTTP 403/.test(error.message||String(error))){
+  error=new Error('Automatic search was rejected by the search service ('+(error.message||String(error))+'). Open the manual search link to continue.');
+ }
  return{
   items,
   checked:candidates.size,
   matchedPosts,
-  error:!items.length?(lastPageError||lastSearchError||new Error(candidates.size?'No matching post contained a lyric keyword and usable image.':'No indexed Dcard posts were found.')):null
+  manualSearchUrl,
+  error
  };
 }
 
