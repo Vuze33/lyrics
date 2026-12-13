@@ -13,6 +13,12 @@ async function run(){
  const out=$('#out');out.replaceChildren();activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};
  try{
   assertSearchActive(session);
+  if(CONTAINS_API_URL){
+   status('Loading shared Contains marks…');
+   try{await loadSharedContainsMarks(true)}
+   catch(error){status('Shared Contains marks could not be loaded: '+(error?.message||'request failed'))}
+   assertSearchActive(session);
+  }
   status('Resolving artist name and aliases…');
   activeSearch.artistIdentity=await resolveArtistIdentity(queryArtist).catch(error=>{if(session.stopped)throw error;return{id:'',canonical:artist,names:[artist],aliases:[]}});
   assertSearchActive(session);
