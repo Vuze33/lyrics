@@ -81,7 +81,10 @@ function getSavedMark(key){
  const legacy=marks[value];
  return legacy&&String(legacy.queryKey||'')===activeMarkQueryKey()?legacy:null;
 }
-function hasSavedMark(key){return sharedMarkKeys.has(markStorageKey(key))||!!getSavedMark(key)}
+function hasSavedMark(key){
+ if(CONTAINS_API_URL&&sharedContainsLoaded)return sharedMarkKeys.has(markStorageKey(key));
+ return sharedMarkKeys.has(markStorageKey(key))||!!getSavedMark(key);
+ }
 function replaceSharedMarkKeys(records){
  const next=new Set();
  (Array.isArray(records)?records:[]).forEach(record=>{
@@ -94,9 +97,9 @@ function replaceSharedMarkKeys(records){
 function refreshContainsButtons(){
  document.querySelectorAll('.star').forEach(button=>button._sync&&button._sync());
 }
-async function loadSharedContainsMarks(){
+async function loadSharedContainsMarks(force=false){
  if(!CONTAINS_API_URL)return false;
- if(sharedContainsLoaded)return true;
+ if(sharedContainsLoaded&&!force)return true;
  if(sharedContainsLoading)return sharedContainsLoading;
  sharedContainsLoading=(async()=>{
   const response=await fetch(CONTAINS_API_URL,{headers:{Accept:'application/json'},cache:'no-store'});
@@ -139,6 +142,7 @@ async function toggleSharedContainsMark(item,key){
   refreshContainsButtons();
  }catch(error){
   sharedMarkKeys=previous;
+  sharedContainsLoaded=false;
   if(removing){
    delete marks[storageKey];
    if(marks[key]&&String(marks[key].queryKey||'')===queryKey)delete marks[key];
