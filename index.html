@@ -7,14 +7,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <title>Lyrics</title>
-<link rel="stylesheet" href="css/main.css?v=20261213.58">
+<link rel="stylesheet" href="css/main.css?v=20261213.59">
 </head>
 <body>
 <main>
 <h1><a id="home" href="#" aria-label="Return to Lyrics home">Lyrics</a></h1>
 <div id="searchForm" class="bar">
-<input id="track" placeholder="Track name" aria-label="Track name" enterkeyhint="search" autocomplete="off">
-<input id="artist" placeholder="Artist name" aria-label="Artist name" enterkeyhint="search" autocomplete="off">
+<input id="track" placeholder="Track name" aria-label="Track name" maxlength="50" title="Maximum 50 characters" enterkeyhint="search" autocomplete="off">
+<input id="artist" placeholder="Artist name" aria-label="Artist name" maxlength="50" title="Maximum 50 characters" enterkeyhint="search" autocomplete="off">
 <select id="language" aria-label="Lyrics language">
 <option value="en" selected>English</option>
 <option value="fr">French</option>
@@ -27,18 +27,18 @@
 <option value="it">Italian</option>
 <option value="tr">Turkish</option>
 </select>
-<button class="go" id="go" type="button">Search</button>
+<div class="bar-actions"><button class="go" id="go" type="button">Search</button><button class="clean" id="clean" type="button" title="Clear the page and start fresh">Clean</button></div>
 </div>
 <div id="status" class="muted" role="status" aria-live="polite"></div>
 <div id="compareMount"></div>
 <div id="out"></div>
 <button id="cacheVersion" type="button" aria-label="Asset cache version" title="Click to copy cache version"></button>
 </main>
-<script src="js/core.js?v=20261213.58"></script>
-<script src="js/catalog.js?v=20261213.58"></script>
-<script src="js/lyrics.js?v=20261213.58"></script>
-<script src="js/media.js?v=20261213.58"></script>
-<script src="js/compare.js?v=20261213.58"></script>
-<script src="js/app.js?v=20261213.58"></script>
+<script src="js/core.js?v=20261213.59"></script>
+<script src="js/catalog.js?v=20261213.59"></script>
+<script src="js/lyrics.js?v=20261213.59"></script>
+<script src="js/media.js?v=20261213.59"></script>
+<script src="js/compare.js?v=20261213.59"></script>
+<script src="js/app.js?v=20261213.59"></script>
 </body>
 </html>
