@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, dcardSearchQueryText, extractDcardPostUrls, extractDcardImageUrls' +
+      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, dcardSearchQueryText, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
     '};',
     context
   );
@@ -369,6 +369,36 @@ describe('Dcard lyric-card discovery', () => {
     expect(helpers.dcardSearchQueryText(
       'site:dcard.tw/f/itzy "ITZY" 歌詞卡'
     )).toBe('ITZY 歌詞卡');
+  });
+
+  it('finds Dcard posts through public search indexes without hitting blocked Dcard search pages', async () => {
+    const { sandbox, helpers } = createHarness();
+    const requested = [];
+    sandbox.fetch = async url => {
+      const requestUrl = String(url);
+      requested.push(requestUrl);
+      if (requestUrl.includes('r.jina.ai/')) {
+        throw new Error('HTTP 403');
+      }
+      if (requestUrl.includes('proxy.cors.dev/https://www.google.com/search')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '[ITZY album unboxing](https://www.dcard.tw/f/itzy/p/240689377)'
+        };
+      }
+      return { ok: true, status: 200, text: async () => '' };
+    };
+
+    const urls = await helpers.dcardSearchIndexedUrls(
+      'site:dcard.tw/f/itzy "ITZY" 歌詞卡',
+      8,
+      'ITZY'
+    );
+
+    expect(urls.map(url => url.pathname)).toContain('/f/itzy/p/240689377');
+    expect(requested.some(url => url.includes('www.dcard.tw/search'))).toBe(false);
+    expect(requested.some(url => url.includes('proxy.cors.dev/https://www.google.com/search'))).toBe(true);
   });
 
   it('extracts root Dcard post URLs from search results and normalizes reply links', () => {

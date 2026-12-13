@@ -872,64 +872,26 @@ function extractDcardPostUrls(raw,base='https://www.dcard.tw'){
  for(const match of source.matchAll(personaPattern))add(match[0]);
  return[...found.values()];
 }
-async function dcardSearchPageUrls(query,limit=8,artist=''){
- const searchText=dcardSearchQueryText(query);
- if(!searchText)return[];
- const targets=[
-  'https://www.dcard.tw/search/posts?'+new URLSearchParams({query:searchText}),
-  'https://www.dcard.tw/search?'+new URLSearchParams({query:searchText})
- ];
- const artistName=artistSearchNames(artist)[0]||'';
- const forumSlug=norm(artistName).replace(/\s+/g,'-');
- if(artistName&&forumSlug&&!forumSlug.includes(' ')){
-  targets.push('https://www.dcard.tw/topics/'+encodeURIComponent(artistName)+'?'+new URLSearchParams({forums:forumSlug}));
- }
- const found=new Map();
- let lastError=null;
- for(const target of targets){
-  const attempts=[
-   {url:'https://r.jina.ai/'+target,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Engine':'browser','X-No-Cache':'true','X-Timeout':'18'}},timeout:22000},
-   {url:'https://proxy.cors.dev/'+target,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:14000}
-  ];
-  for(const attempt of attempts){
-   try{
-    const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);
-    extractDcardPostUrls(body,target).forEach(url=>found.set(url.href,url));
-    if(found.size>=limit)break;
-   }catch(error){lastError=error}
-  }
-  if(found.size>=limit)break;
- }
- if(!found.size&&lastError)throw lastError;
- return[...found.values()].slice(0,limit);
-}
 async function dcardSearchIndexedUrls(query,limit=6,artist=''){
- let directError=null;
- try{
-  const direct=await dcardSearchPageUrls(query,limit,artist);
-  if(direct.length)return direct;
- }catch(error){directError=error}
- try{
-  return await indexedLyricPageUrls(
-   query,
-   'dcard.tw',
-   isDcardPostUrl,
-   limit,
-   async target=>{
-    let lastError=null;
-    for(const request of [
-     {url:'https://r.jina.ai/'+target,opts:{headers:{Accept:'text/plain','X-Timeout':'18'}},timeout:22000},
-     {url:'https://proxy.cors.dev/'+target,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:14000}
-    ]){
-     try{return await fetchText(request.url,request.opts,request.timeout)}
-     catch(error){lastError=error}
-    }
-    throw lastError||new Error('Search provider did not return a readable page.');
+ return await indexedLyricPageUrls(
+  query,
+  'dcard.tw',
+  isDcardPostUrl,
+  limit,
+  async target=>{
+   let lastError=null;
+   // Dcard's own search pages are frequently blocked with HTTP 403.
+   // Search public indexes instead, using Jina Reader first and a CORS proxy second.
+   for(const request of [
+    {url:'https://r.jina.ai/'+target,opts:{headers:{Accept:'text/plain','X-Timeout':'18'}},timeout:22000},
+    {url:'https://proxy.cors.dev/'+target,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:14000}
+   ]){
+    try{return await fetchText(request.url,request.opts,request.timeout)}
+    catch(error){lastError=error}
    }
-  );
- }catch(error){
-  throw directError||error;
- }
+   throw lastError||new Error('Search indexes did not return a readable results page.');
+  }
+ );
 }
 async function fetchDcardPostPage(url){
  const postId=String(url||'').match(/\/p\/(\d+)/i)?.[1]||String(url||'').match(/\/post\/(\d+)/i)?.[1]||'';
