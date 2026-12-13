@@ -1389,8 +1389,65 @@ function bugsTrackInfoFromRow(row){
  const artist=[...new Set(artistNodes.map(node=>String(node.getAttribute('title')||node.textContent||'').replace(/\s+/g,' ').trim()).filter(Boolean))].join(', ');
  return{title,artist,id:bugsTrackIdFromRow(row)};
 }
+const BUGS_KNOWN_TRACKS=[
+ {track:'달라달라',aliases:['DALLA DALLA'],artist:'ITZY',id:'31454805',title:'달라달라'}
+];
+function bugsTrackNameVariants(value){
+ const original=String(value||'').replace(/\s+/g,' ').trim();
+ if(!original)return[];
+ const values=[],seen=new Set();
+ const add=value=>{
+  const text=String(value||'').replace(/\s+/g,' ').trim();
+  const key=norm(text);
+  if(text&&key&&!seen.has(key)){seen.add(key);values.push(text)}
+ };
+ add(original);
+ add(original.replace(/[\(\[][^\)\]]+[\)\]]/g,' ').replace(/\s+/g,' ').trim());
+ for(const match of original.matchAll(/[\(\[]\s*([^\)\]]+?)\s*[\)\]]/g))add(match[1]);
+ return values;
+}
+function bugsKnownTrackForQuery(track,artist){
+ const queryTitles=bugsTrackNameVariants(track).map(norm);
+ return BUGS_KNOWN_TRACKS.find(item=>
+  [item.track,...(item.aliases||[])].some(name=>queryTitles.includes(norm(name)))&&
+  artistNameMatchScore(item.artist,artist)>=70
+ )||null;
+}
+async function bugsKnownTrackLyrics(track,artist){
+ const known=bugsKnownTrackForQuery(track,artist);
+ if(!known)return null;
+ const url='https://music.bugs.co.kr/track/'+known.id;
+ let lyrics='',synced=false,lastError=null;
+ try{
+  const data=await fetchJsonWithCors('https://music.bugs.co.kr/player/lyrics/N/'+known.id,14000);
+  lyrics=normalizeCopyText(typeof data?.lyrics==='string'?data.lyrics:typeof data==='string'?data:'');
+ }catch(error){lastError=error}
+ if(lyrics.length<60){
+  try{
+   const timed=await fetchJsonWithCors('https://music.bugs.co.kr/player/lyrics/T/'+known.id,14000);
+   const timedText=typeof timed?.lyrics==='string'?timed.lyrics:typeof timed==='string'?timed:'';
+   const parsed=parseBugsTimedLyrics(timedText);
+   if(parsed.length>=60){lyrics=parsed;synced=true}
+  }catch(error){lastError=error}
+ }
+ if(lyrics.length<60){
+  try{
+   const page=await fetchLyricsSourcePage(url);
+   lyrics=extractBugsLyricsFromPage(page);
+  }catch(error){lastError=error}
+ }
+ if(lyrics.length>=60){
+  delete lyricDiagnostics['Bugs'];
+  return{provider:'Bugs',title:known.title,artist:known.artist,album:"IT'z Different",url,lyrics,synced,language:'Korean'};
+ }
+ lyricDiag('Bugs','Known track lookup failed',lastError||'The known Bugs track was found, but its lyrics could not be read.');
+ return null;
+}
+
 async function bugsLyricsSearch(track,artist,extraTitleSources=[]){
  delete lyricDiagnostics['Bugs'];
+ const knownTrack=await bugsKnownTrackLyrics(track,artist);
+ if(knownTrack)return knownTrack;
  const sourceAliases=(Array.isArray(extraTitleSources)?extraTitleSources:[])
   .flatMap(title=>bugsKoreanTrackAliasesFromText(track,title));
  let discoveredAliases=[...new Map(sourceAliases.map(alias=>[norm(alias),alias])).values()];
