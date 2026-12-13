@@ -362,13 +362,13 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube')
    if(v._lyrics){const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(shownLyrics,cp);acts.appendChild(cp)}
    body.appendChild(acts);
    if(v._lyrics&&v._lyricsSource==='Video description'){
-    const details=E('details','details');
-    details.appendChild(E('summary','','Lyrics from video description'));
+    const details=E('details','details');details.open=false;
+    details.appendChild(E('summary','','Lyrics'));
     const pre=E('pre','description-lyrics');pre.textContent=shownLyrics;
     details.appendChild(pre);body.appendChild(details);
    }
    const fullDescription=descriptionToText(v.description);
-   if(fullDescription){const details=E('details','details');details.appendChild(E('summary','','Full video description'));const pre=E('pre','description-clean');pre.textContent=fullDescription;details.appendChild(pre);body.appendChild(details)}
+   if(fullDescription){const details=E('details','details');details.open=false;details.appendChild(E('summary','', 'Full video description'));const pre=E('pre','description-clean');pre.textContent=fullDescription;details.appendChild(pre);body.appendChild(details)}
    const comments=v._comments||{};const pinned=comments.pinned,mostLiked=comments.mostLiked;
    const sameComment=!!(pinned&&mostLiked&&((pinned.id&&pinned.id===mostLiked.id)||norm(pinned.author+' '+pinned.text)===norm(mostLiked.author+' '+mostLiked.text)));
    if(pinned){

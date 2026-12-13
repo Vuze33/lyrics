@@ -284,7 +284,7 @@ describe('text and matching helpers', () => {
     expect(official.label).toBe('Official lyric video');
   });
 
-  it('rechecks the enriched full video description and keeps found lyrics expandable', async () => {
+  it('keeps description lyrics and the full video description in separate collapsed dropdowns', async () => {
     const { sandbox, helpers } = createHarness();
     const description = [
       'Lyrics',
@@ -306,12 +306,17 @@ describe('text and matching helpers', () => {
     sandbox.ytDetail = async () => ({ description });
     sandbox.ytVideoComments = async () => ({ pinned: null, mostLiked: null, commentsCount: 0 });
     const result = await helpers.renderYoutubeLyrics('WILDFLOWER', 'Billie Eilish', 'en');
-    const lyricsDetails = result.box.querySelector('details.details');
+    const details = [...result.box.querySelectorAll('details.details')];
+    const lyricsDetails = details.find(node => node.querySelector('summary')?.textContent === 'Lyrics');
+    const descriptionDetails = details.find(node => node.querySelector('summary')?.textContent === 'Full video description');
+
     expect(result.found).toBe(true);
     expect(lyricsDetails).not.toBeNull();
     expect(lyricsDetails.open).toBe(false);
-    expect(lyricsDetails.querySelector('summary').textContent).toContain('Lyrics from video description');
     expect(lyricsDetails.querySelector('pre').textContent).toContain('I have been waiting in the dark');
+    expect(descriptionDetails).not.toBeNull();
+    expect(descriptionDetails.open).toBe(false);
+    expect(descriptionDetails.querySelector('pre').textContent).toContain('I have been waiting in the dark');
   });
 
   it('searches for unboxings using the entered title even without album metadata', async () => {
