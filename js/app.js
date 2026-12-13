@@ -241,12 +241,19 @@ let imeEnterPending=false;
   setTimeout(()=>{imeEnterPending=false},0);
  }
 }));
-$('#searchForm').addEventListener('submit',e=>{
- e.preventDefault();
- if(imeEnterPending||e.isComposing)return;
+function submitSearch(event){
+ if(event)event.preventDefault();
+ if(imeEnterPending||event?.isComposing)return;
  if(runningSearch){if(!runningSearch.stopped)stopSearch();return}
  run();
-});
+}
+$('#go').addEventListener('click',submitSearch);
+['track','artist'].forEach(id=>$('#'+id).addEventListener('keydown',event=>{
+ if(event.key!=='Enter')return;
+ if(event.isComposing||event.keyCode===229){imeEnterPending=true;setTimeout(()=>{imeEnterPending=false},0);return}
+ event.preventDefault();
+ submitSearch(event);
+}));
 $('#home').addEventListener('click',e=>{
  e.preventDefault();
  stopSearch();
