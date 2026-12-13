@@ -233,7 +233,7 @@ async function run(){
    const coverHeading='Cover track detected — searching with original recording: '+originalArtist;
    secondaryProgress('Cover track detected — searching YouTube and MusicBrainz with '+originalArtist+'…');
    const [originalYoutube,originalMbResult]=await Promise.all([
-    renderYoutubeLyrics(queryTrack,originalArtist,language,coverHeading+' · YouTube lyrics').catch(error=>{
+    renderYoutubeLyrics(queryTrack,originalArtist,language,coverHeading+' · YouTube lyrics',{excludeArtists:[queryArtist],prioritizeArtist:true}).catch(error=>{
      if(session.stopped)throw error;
      const box=E('div');box.appendChild(H2(coverHeading+' · YouTube lyrics'));
      box.appendChild(E('div','note','Original-recording YouTube search failed: '+(error.message||'request failed')));

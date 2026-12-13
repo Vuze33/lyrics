@@ -241,9 +241,10 @@ describe('text and matching helpers', () => {
       }
     };
     const versions = [
-      { uri: '/performance/581101', title: "Girl You Know It's True", performer: { name: 'Leo [NO]' }, date: '2016-02-22' },
+      { uri: '/performance/149513', title: "Girl You Know It's True", performer: { name: 'Sexton Blake' }, date: '1987' },
       { uri: '/performance/106077', title: "Girl You Know It's True", performer: { name: 'Milli Vanilli' }, date: '1988' },
-      { uri: '/performance/106078', title: "Girl You Know It's True", performer: { name: 'Stevie Brock' }, date: '2003-06-10' }
+      { uri: '/performance/106078', title: "Girl You Know It's True", performer: { name: 'Stevie Brock' }, date: '2003-06-10' },
+      { uri: '/performance/581101', title: "Girl You Know It's True", performer: { name: 'Leo [NO]' }, date: '2016-02-22' }
     ];
     sandbox.shsFetchPath = async (path, params = {}) => {
       requests.push({ path, params });
@@ -260,11 +261,14 @@ describe('text and matching helpers', () => {
 
     expect(result).not.toBeNull();
     expect(output).toContain('Numarx');
-    expect(output).toContain('Leo [NO]');
+    expect(output).toContain('Sexton Blake');
     expect(output).toContain('Milli Vanilli');
-    expect(output).toContain('Stevie Brock');
-    expect(result.box.querySelector('a[href="https://secondhandsongs.com/performance/581101"]')).not.toBeNull();
-    expect(result.box.querySelector('a[href="https://secondhandsongs.com/performance/106078"]')).not.toBeNull();
+    expect(output).not.toContain('Stevie Brock');
+    expect(output).not.toContain('Leo [NO]');
+    expect(result.box.querySelector('a[href="https://secondhandsongs.com/performance/149513"]')).not.toBeNull();
+    expect(result.box.querySelector('a[href="https://secondhandsongs.com/performance/106077"]')).not.toBeNull();
+    expect(result.box.querySelector('a[href="https://secondhandsongs.com/performance/106078"]')).toBeNull();
+    expect(result.box.querySelector('a[href="https://secondhandsongs.com/performance/581101"]')).toBeNull();
     expect(result.originalArtists).toContain('Numarx');
   });
 
@@ -446,6 +450,54 @@ describe('text and matching helpers', () => {
     );
     expect(queries).toContain("Girl You Know It's True Numarx");
     expect(result.videoTitles).toEqual([]);
+  });
+
+  it('prioritizes original-artist YouTube videos and excludes the already-searched cover artist', async () => {
+    const { sandbox, helpers } = createHarness();
+    const queries = [];
+    sandbox.ytCandidates = async query => {
+      queries.push(query);
+      return [
+        {
+          id: 'milli-official',
+          title: "Milli Vanilli - Girl You Know It's True (Official Video)",
+          author: 'Milli Vanilli',
+          verified: true,
+          description: ''
+        },
+        {
+          id: 'milli-live',
+          title: "Girl You Know It's True - Milli Vanilli",
+          author: 'Milli Vanilli',
+          verified: true,
+          description: ''
+        },
+        {
+          id: 'numarx-original',
+          title: "Numarx - Girl You Know It's True (1987)",
+          author: 'SMN Archive',
+          description: ''
+        },
+        {
+          id: 'other-version',
+          title: "Girl You Know It's True",
+          author: 'Other Archive',
+          description: ''
+        }
+      ];
+    };
+    const result = await helpers.renderYoutubeLyrics(
+      "Girl You Know It's True",
+      'Numarx',
+      'en',
+      'Cover track detected — searching with original recording: Numarx · YouTube lyrics',
+      { excludeArtists: ['Milli Vanilli'], prioritizeArtist: true }
+    );
+
+    expect(queries).toContain("Girl You Know It's True Numarx");
+    expect(result.videoTitles[0]).toContain('Numarx - Girl You Know');
+    expect(result.videoTitles.some(title => title.includes('Milli Vanilli'))).toBe(false);
+    expect(result.box.textContent).toContain('Numarx - Girl You Know');
   });
 
   it('prefers cleaned album metadata over the searched track title for unboxings', async () => {

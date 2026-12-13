@@ -264,6 +264,7 @@ function youtubeSourceRank(v,artist,track,language='en'){
  );
  const artistTopic=compactTargets.some(target=>compactChannel===target+'topic');
  const mentionsArtist=targets.some(target=>channel.includes(target));
+ const artistInTitle=targets.some(target=>(' '+title+' ').includes(' '+target+' '));
  const lyricsVideo=/\blyrics?\b/i.test(String(v.title||''));
  const officialLyric=lyricsVideo&&(artistChannel||artistTopic);
  const officialAudio=/\bofficial (?:audio|music video|video)\b/.test(title);
@@ -286,9 +287,9 @@ function youtubeSourceRank(v,artist,track,language='en'){
   const key=norm(value),tokens=key.split(' ').filter(token=>token.length>1);
   return !!key&&(title.includes(key)||(tokens.length>1&&tokens.every(token=>title.includes(token))));
  });
- return{score,label,officialLyric,artistChannel,artistTopic,lyricsVideo,usable:!junk.test(v.title||'')&&titleHasTrack};
+ return{score,label,officialLyric,artistChannel,artistTopic,mentionsArtist,artistInTitle,lyricsVideo,usable:!junk.test(v.title||'')&&titleHasTrack};
 }
-async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube'){
+async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',options={}){
  const koreanSearch=language==='ko';
  const box=E('div');box.appendChild(H2(heading));
  const exactQuery=koreanSearch?track+' '+artist+' lyrics':track+' '+artist;
@@ -302,9 +303,22 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube')
    searchArtists.slice(0,2).forEach(searchArtist=>searchQueries.push({query:track+' '+searchArtist+' lyrics',targeted:true}));
   }
   searchArtists.forEach(searchArtist=>searchQueries.push({query:track+' '+searchArtist,targeted:false}));
+  const excludedArtistKeys=(options.excludeArtists||[]).map(norm).filter(Boolean);
+  const compactName=value=>norm(value).replace(/\s+/g,'');
+  const excludedCoverArtist=video=>{
+   const source=' '+norm(String(video.title||'')+' '+String(video.author||''))+' ';
+   return excludedArtistKeys.some(key=>source.includes(' '+key+' '));
+  };
   for(const search of searchQueries){
    const candidates=await ytCandidates(search.query,search.targeted?18:12);
-   const ranked=candidates.map(v=>({...v,_source:youtubeSourceRank(v,artist,track,language)})).filter(v=>v._source.usable);
+   const ranked=candidates.map(v=>({...v,_source:youtubeSourceRank(v,artist,track,language)}))
+    .filter(v=>v._source.usable&&(!excludedArtistKeys.length||!excludedCoverArtist(v)))
+    .map(v=>({
+     ...v,
+     _originalArtistMatch:v._source.artistInTitle?3:
+      (v._source.artistChannel||v._source.artistTopic)?2:
+      v._source.mentionsArtist?1:0
+    }));
    const seen=new Set(videos.map(v=>v.id));
    ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
    if(videos.length>=16)break;
@@ -318,6 +332,7 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube')
    ?Math.min(video._source.score,80)
    :video._source.score;
   const sortVideos=(a,b)=>
+   (options.prioritizeArtist?b._originalArtistMatch-a._originalArtistMatch:0)||
    Number(b.id===primaryKoreanLyricsId)-Number(a.id===primaryKoreanLyricsId)||
    videoPriority(b)-videoPriority(a)||
    Number(!!b._lyrics)-Number(!!a._lyrics)||
@@ -558,7 +573,22 @@ async function secondHandSearch(track,artist){
      if((root?.uri||root?.url)&&!Array.isArray(root?.covers)){
       try{root=await shsFetchEntity(root.uri||root.url)||root}catch(_){}
      }
-     const candidates=[root,...(Array.isArray(root?.covers)?root.covers:[]),x].filter(Boolean);
+     const allVersions=[root,...(Array.isArray(root?.covers)?root.covers:[])].filter(Boolean);
+     const targetLink=shsRecordLink(x,'performance')||shsRecordLink(item.summary,'performance');
+     const isSearchedPerformance=version=>{
+      const link=shsRecordLink(version,'performance');
+      if(targetLink&&link===targetLink)return true;
+      return shsPerformerNames(version.performer||version.performers||version.artist)
+       .some(name=>artistNameMatchScore(name,artist)>=82);
+     };
+     let targetIndex=allVersions.findIndex(isSearchedPerformance);
+     if(targetIndex<0){
+      const searchedPerformer=shsPerformerNames(x.performer||x.performers||x.artist)
+       .some(name=>artistNameMatchScore(name,artist)>=82);
+      if(searchedPerformer)allVersions.push(x);
+      targetIndex=allVersions.length-1;
+     }
+     const candidates=targetIndex>=0?allVersions.slice(0,targetIndex+1):[root];
      for(const version of candidates){
       const link=shsRecordLink(version,'performance');
       const performer=shsPerformerNames(version.performer||version.performers||version.artist).join(', ');
