@@ -169,27 +169,8 @@ async function run(){
    const key=String(item.key||item.url||'').trim();
    if(key)mergedBooklets.set(key,{...item,key});
   });
-  // Keep marked booklet links visible only for the search they were saved under.
-  const activeQueryKey=norm(activeSearch.track)+'::'+norm(activeSearch.artist);
-  const savedBooklets=Object.values(marks).filter(item=>{
-   if(item?.booklet!==true||!item?.key||!item?.url)return false;
-   const savedQueryKey=String(item.queryKey||'').trim()||
-    norm(item.queryTrack||'')+'::'+norm(item.queryArtist||item.savedArtist||'');
-   return savedQueryKey===activeQueryKey;
-  });
-  savedBooklets.forEach(item=>{
-   const key=String(item.key||item.url||'').trim();
-   if(!key)return;
-   if(!mergedBooklets.has(key)){
-    mergedBooklets.set(key,{
-     ...item,key,url:ok(item.url)||key,thumb:ok(item.thumb)||key,
-     title:item.title||'Saved booklet',
-     sub:item.sub||'Contains lyrics · saved link'
-    });
-   }
-  });
   const sorted=[...mergedBooklets.values()].sort((a,b)=>
-   (Number(!!marks[b.key])-Number(!!marks[a.key]))||
+   (Number(hasSavedMark(b.key))-Number(hasSavedMark(a.key)))||
    (Number(!!b.booklet)-Number(!!a.booklet))||
    String(a.title||'').localeCompare(String(b.title||''))
   );
