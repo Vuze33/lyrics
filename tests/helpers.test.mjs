@@ -56,7 +56,7 @@ function createHarness({ compare = false } = {}) {
   vm.runInContext(
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
-      'normalizeCopyText, sentenceCaseYoutubeLyrics, descriptionToText, ' +
+      'normalizeCopyText, cleanGeniusLyricsText, sentenceCaseYoutubeLyrics, descriptionToText, ' +
       'youtubeSourceRank, ytCandidates' +
     '};',
     context
@@ -104,13 +104,24 @@ describe('text and matching helpers', () => {
     expect(helpers.isLyricSectionHeading('[not a whole line] trailing words')).toBe(false);
   });
 
-  it('preserves stanza gaps and joiners in lyric text', () => {
+  it('removes square-bracketed annotations and blank lines while preserving lyric line breaks', () => {
     const { helpers } = createHarness();
-    const text = 'First line\n\nक्‍ष stays joined';
+    const text = 'First line\n\n[Pre-Chorus: Chaeryeong, Yuna, Ryujin]\n\nSecond line\nक्‍ष stays joined';
     const normalized = helpers.normalizeCopyText(text);
-    expect(normalized).toContain('\n\n');
-    expect(normalized).toContain('क्‍ष');
+    expect(normalized).toBe('First line\nSecond line\nक्‍ष stays joined');
+    expect(normalized).not.toContain('Pre-Chorus');
+    expect(normalized).not.toContain('\n\n');
     expect(normalized).toContain('\u200d');
+  });
+
+  it('removes Genius section labels even when attached to lyric text', () => {
+    const { helpers } = createHarness();
+    const text = helpers.cleanGeniusLyricsText(
+      'First lyric line\n[Pre-Chorus: Chaeryeong, Yuna, Ryujin]Second lyric line\n[Chorus]Third lyric line',
+      'Example song'
+    );
+    expect(text).toBe('First lyric line\nSecond lyric line\nThird lyric line');
+    expect(text).not.toMatch(/\\[(?:Pre-Chorus|Chorus)/);
   });
 
   it('does not rewrite normally cased text, but sentence-cases all-caps text', () => {
