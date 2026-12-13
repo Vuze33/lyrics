@@ -639,7 +639,7 @@ function isCompilationArtworkTarget(item={}){
 }
 async function caaScan(rels,groups=[]){
  const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map();
- const MAX_GROUP_REQUESTS=4;
+ const MAX_GROUP_REQUESTS=6;
  (rels||[]).filter(r=>!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
   if(r?.id&&!uniqueReleases.has(r.id))uniqueReleases.set(r.id,r);
  });

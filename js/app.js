@@ -114,7 +114,7 @@ async function run(){
    byGroup.set(key,current);
   });
   const musicBrainzAlbums=[...byGroup.values()].sort((a,b)=>{
-   const score=x=>(x.primaryType==='Album'?12:x.primaryType==='EP'?9:x.primaryType==='Single'?-5:0)+(x.comp?-10:0)+(/live|soundtrack|spoken/i.test((x.secondaryTypes||[]).join(' '))?-4:0)+Math.min(x.editions,4);
+   const score=x=>(x.primaryType==='Album'?12:x.primaryType==='EP'?9:x.primaryType==='Single'?-5:0)+(x.comp?-10:0)+(/soundtrack|spoken/i.test((x.secondaryTypes||[]).join(' '))?-4:0)+Math.min(x.editions,4);
    return score(b)-score(a);
   });
   const candidates=[],seenAlbums=new Set();
@@ -126,7 +126,7 @@ async function run(){
    seenAlbums.add(key);candidates.push({...item,album:value,source:source||item.source||''});
   };
   (mbData.unboxingAlbums||[]).forEach(x=>addAlbum(x,x.directReleaseMatch?'MusicBrainz release match':'MusicBrainz parent album',!!x.directReleaseMatch||!!x.relatedFromSingle));
-  musicBrainzAlbums.filter(x=>/^(album|ep)$/i.test(x.primaryType||'')&&!x.comp&&!/live|soundtrack|spoken/i.test((x.secondaryTypes||[]).join(' '))).forEach(x=>addAlbum(x,'MusicBrainz album'));
+  musicBrainzAlbums.filter(x=>/^(album|ep)$/i.test(x.primaryType||'')&&!x.comp&&!/soundtrack|spoken/i.test((x.secondaryTypes||[]).join(' '))).forEach(x=>addAlbum(x,'MusicBrainz album'));
   if(selectedLyric?.albumName&&isUsableAlbumTitle(selectedLyric.albumName,track,false))addAlbum(selectedLyric.albumName,'LRCLIB album fallback');
   [...(additionalLyrics.results||[]),...regionalResults]
    .filter(item=>item?.album&&isUsableAlbumTitle(item.album,track,false))
@@ -160,7 +160,7 @@ async function run(){
    const rank=albumMatchRank(g);
    return (rank>=0?1200-rank*100:0)+(preferredGroupIds.has(g.gid||g.id)?500:0)+(g.directReleaseMatch?80:0)+(/^(album)$/i.test(g.primaryType||'')?30:20);
   };
-  const artGroups=[...(mbData.coverArtGroups||[])].filter(g=>!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g.primaryType||'')).sort((a,b)=>groupPriority(b)-groupPriority(a)).slice(0,4);
+  const artGroups=[...(mbData.coverArtGroups||[])].filter(g=>!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g.primaryType||'')).sort((a,b)=>groupPriority(b)-groupPriority(a)).slice(0,6);
   let caaResult={items:[],failed:0,checked:0};
   try{caaResult=await caaScan(rels,artGroups)}catch(error){if(session.stopped)throw error;secondaryProgress('Booklet scan lookup could not be completed: '+error.message)}
   assertSearchActive(session);
@@ -225,9 +225,53 @@ async function run(){
   }
 
   secondaryProgress('Finishing SecondHandSongs original-version and songwriting lookup…');
-  const shsBox=await secondHandPromise;
+  const shsResult=await secondHandPromise;
   assertSearchActive(session);
-  if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
+  if(shsResult?.box)shsSlot.appendChild(shsResult.box);else shsSlot.remove();
+
+  for(const originalArtist of (shsResult?.originalArtists||[])){
+   const coverHeading='Cover track detected — searching with original recording: '+originalArtist;
+   secondaryProgress('Cover track detected — searching YouTube and MusicBrainz with '+originalArtist+'…');
+   const [originalYoutube,originalMbResult]=await Promise.all([
+    renderYoutubeLyrics(queryTrack,originalArtist,language,coverHeading+' · YouTube lyrics').catch(error=>{
+     if(session.stopped)throw error;
+     const box=E('div');box.appendChild(H2(coverHeading+' · YouTube lyrics'));
+     box.appendChild(E('div','note','Original-recording YouTube search failed: '+(error.message||'request failed')));
+     return{box,found:false,videoTitles:[]};
+    }),
+    findReleases(queryTrack,originalArtist,'',null).catch(error=>{
+     if(session.stopped)throw error;
+     return{error};
+    })
+   ]);
+   assertSearchActive(session);
+   youtubeSlot.appendChild(originalYoutube.box);
+
+   const originalMb=originalMbResult?.error?{...originalMbResult,all:[],coverArtReleases:[],coverArtGroups:[]}:originalMbResult;
+   const originalReleaseMap=new Map();
+   [...(originalMb?.coverArtReleases||[]),...(originalMb?.all||[])].forEach(release=>{
+    if(release?.id&&!originalReleaseMap.has(release.id))originalReleaseMap.set(release.id,release);
+   });
+   const originalReleases=[...originalReleaseMap.values()].filter(release=>!isCompilationArtworkTarget(release)&&(!release.primaryType||/^(album|ep)$/i.test(release.primaryType)));
+   const originalGroups=[...(originalMb?.coverArtGroups||[])].filter(group=>!isCompilationArtworkTarget(group)&&/^(album|ep)$/i.test(group.primaryType||'Album')).slice(0,6);
+   const originalSection=E('section');
+   originalSection.appendChild(H2(coverHeading+' · MusicBrainz booklet scans'));
+   let originalCaa={items:[],failed:0,checked:0};
+   try{originalCaa=await caaScan(originalReleases,originalGroups)}
+   catch(error){
+    if(session.stopped)throw error;
+    originalSection.appendChild(E('div','note','Original-recording booklet lookup failed: '+(error.message||'request failed')));
+   }
+   assertSearchActive(session);
+   const originalItems=originalCaa.items||[];
+   if(originalItems.length){
+    const grid=E('div','grid');originalItems.forEach(item=>grid.appendChild(bookletCard(item,true)));
+    originalSection.appendChild(grid);
+   }else if(!originalSection.querySelector('.note')){
+    originalSection.appendChild(E('div','empty','No MusicBrainz booklet scans were found for the original recording.'));
+   }
+   bookletSlot.appendChild(originalSection);
+  }
 
   progress.textContent='';
   status('');

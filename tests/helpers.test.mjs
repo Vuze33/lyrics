@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, renderYoutubeLyrics, ytCandidates, unboxingRelevance, findUnboxings, isCompilationArtworkTarget, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
+      'youtubeSourceRank, renderYoutubeLyrics, ytCandidates, unboxingRelevance, findUnboxings, isCompilationArtworkTarget, caaScan, originalRecordingArtistNames, extractDarkLyricsTrack, darkLyricsLyricsSearch, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
     '};',
     context
   );
@@ -174,6 +174,74 @@ describe('text and matching helpers', () => {
     expect(text).toContain('Second verse');
     expect(text).not.toContain('window.__descriptionExecuted');
     expect(dom.window.__descriptionExecuted).toBeUndefined();
+  });
+
+  it('extracts the selected song only from a multi-track DarkLyrics album page', () => {
+    const { helpers } = createHarness();
+    const html = `
+      <h1><a>HIM LYRICS</a></h1>
+      <div class="albumlyrics"><h2>EP: "666 Ways To Love" (1997)</h2></div>
+      <div class="lyrics">
+        <h3><a name="1">1. Stigmata Diaboli</a></h3><br>
+        First song line one<br>First song line two<br>First song line three<br>First song line four<br><br>
+        <h3><a name="2">2. Wicked Game</a></h3><br>
+        The world was on fire, no one could save me but you<br>
+        It's strange what desire will make foolish people do<br>
+        I'd never dreamed that I'd need somebody like you<br>
+        And I'd never dreamed that I'd need somebody like you<br><br>
+        <h3><a name="3">3. Dark Sekret Love</a></h3><br>
+        For a moment the world turns its back<br>And you let me come closer<br>Though the hearts were filled with fear<br>For this dark sekret love<br><br>
+        <div class="thanks">Thanks for corrections.</div>
+      </div>`;
+    const extracted = helpers.extractDarkLyricsTrack(html, 'Wicked Game');
+    expect(extracted.title).toBe('Wicked Game');
+    expect(extracted.artist).toBe('HIM');
+    expect(extracted.album).toContain('666 Ways To Love');
+    expect(extracted.lyrics).toContain('The world was on fire');
+    expect(extracted.lyrics).not.toContain('First song line one');
+    expect(extracted.lyrics).not.toContain('For a moment the world turns its back');
+  });
+
+  it('detects an original recording performer only when it differs from the searched artist', () => {
+    const { helpers } = createHarness();
+    const artists = helpers.originalRecordingArtistNames([
+      {
+        work: { title: 'Wicked Game' },
+        original: { title: 'Wicked Game', performer: { name: 'Chris Isaak' } }
+      },
+      {
+        work: { title: 'Another Song' },
+        original: { title: 'Another Song', performer: { name: 'Different Artist' } }
+      },
+      {
+        work: { title: 'Wicked Game' },
+        original: { title: 'Wicked Game', performer: { name: 'HIM' } }
+      }
+    ], 'HIM', 'Wicked Game');
+    expect(artists).toEqual(['Chris Isaak']);
+  });
+
+  it('keeps live MusicBrainz releases eligible for Cover Art Archive booklet scans', async () => {
+    const { sandbox, helpers } = createHarness();
+    const image = 'https://coverartarchive.org/release/live-booklet/front';
+    sandbox.fetch = async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({
+        release: 'https://musicbrainz.org/release/live-booklet',
+        images: [{ types: ['Booklet'], image, thumbnails: { '500': image } }]
+      })
+    });
+    const result = await helpers.caaScan([{
+      id: 'live-release',
+      album: 'Live at Wembley',
+      primaryType: 'Album',
+      secondaryTypes: ['Live'],
+      fmts: ['CD']
+    }], []);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].album).toBe('Live at Wembley');
   });
 
   it('recognizes the Korean lyrics-video sample and leaves ordinary matches usable', () => {
@@ -335,6 +403,8 @@ describe('text and matching helpers', () => {
     const queries = [];
     sandbox.ytCandidates = async query => { queries.push(query); return []; };
     expect(helpers.isCompilationArtworkTarget({ album: 'Bravo Hits 125' })).toBe(true);
+    expect(helpers.isCompilationArtworkTarget({ album: 'Bravo Hits 128' })).toBe(true);
+    expect(helpers.isCompilationArtworkTarget({ album: 'BRAVO-HITS 203' })).toBe(true);
     expect(helpers.unboxingRelevance(
       {
         title: 'Billie Eilish WILDFLOWER Bravo Hits 125 Unboxing',

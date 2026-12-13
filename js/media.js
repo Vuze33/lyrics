@@ -288,9 +288,9 @@ function youtubeSourceRank(v,artist,track,language='en'){
  });
  return{score,label,officialLyric,artistChannel,artistTopic,lyricsVideo,usable:!junk.test(v.title||'')&&titleHasTrack};
 }
-async function renderYoutubeLyrics(track,artist,language='en'){
+async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube'){
  const koreanSearch=language==='ko';
- const box=E('div');box.appendChild(H2('YouTube'));
+ const box=E('div');box.appendChild(H2(heading));
  const exactQuery=koreanSearch?track+' '+artist+' lyrics':track+' '+artist;
  const searchLink='https://www.youtube.com/results?search_query='+encodeURIComponent(exactQuery);
  try{
@@ -399,6 +399,41 @@ async function shsFetchPath(path,params={}){const clean=String(path||'').replace
 async function shsFetchEntity(uri){if(!uri)return null;const path=shsApiPath(uri);if(shsEntityCache.has(path))return shsEntityCache.get(path);const request=shsFetchPath(path);shsEntityCache.set(path,request);try{return await request}catch(e){shsEntityCache.delete(path);throw e}}
 function listFromShs(d){if(Array.isArray(d))return d;if(Array.isArray(d?.resultPage))return d.resultPage;for(const k of ['items','results','result','content'])if(Array.isArray(d?.resultPage?.[k]))return d.resultPage[k];for(const k of ['items','results','result','content'])if(Array.isArray(d?.[k]))return d[k];return[]}
 function shsName(x){if(!x)return'';if(typeof x==='string')return x;return x.name||x.commonName||x.caption||x.title||''}
+function shsPerformerNames(value){
+ if(!value)return[];
+ if(Array.isArray(value))return value.flatMap(shsPerformerNames);
+ if(typeof value==='string')return[value.trim()].filter(Boolean);
+ if(typeof value==='object'){
+  if(Array.isArray(value.performers))return value.performers.flatMap(shsPerformerNames);
+  if(Array.isArray(value.artists))return value.artists.flatMap(shsPerformerNames);
+  if(value.artist)return shsPerformerNames(value.artist);
+  const name=shsName(value);
+  return name?[String(name).trim()]:[];
+ }
+ return[];
+}
+function originalRecordingArtistNames(entries,artist,track=''){
+ const found=new Map(),wanted=norm(track),wantedTokens=wanted.split(' ').filter(Boolean);
+ for(const entry of entries||[]){
+  const original=entry?.original||entry||{};
+  const work=entry?.work||{};
+  const titleKeys=[work.title,original.title,original.work?.title].map(norm).filter(Boolean);
+  if(wanted&&titleKeys.length){
+   const matches=titleKeys.some(key=>{
+    const tokens=key.split(' ').filter(Boolean);
+    return key===wanted||key.includes(wanted)||wanted.includes(key)||(wantedTokens.length>1&&wantedTokens.every(token=>tokens.includes(token)));
+   });
+   if(!matches)continue;
+  }
+  const performers=shsPerformerNames(original.performer||original.performers||original.artist);
+  performers.forEach(name=>{
+   if(artistNameMatchScore(name,artist)>=82)return;
+   const key=norm(name);
+   if(key&&!found.has(key))found.set(key,name);
+  });
+ }
+ return[...found.values()].slice(0,2);
+}
 function shsCredits(list){return(list||[]).map(c=>{const n=shsName(c.artist||c.person||c.credit||c);const role=(c.roles||c.role||c.type||'');return n?[n,Array.isArray(role)?role.join(', '):role].filter(Boolean).join(' — '):''}).filter(Boolean)}
 function shsRecordLink(x,kind){
  const raw=x?.uri||x?.url;
@@ -419,7 +454,7 @@ async function secondHandSearch(track,artist){const box=E('div');box.appendChild
    perfRefs=[...perfRefs,...listFromShs(pd)];workRefs=[...workRefs,...listFromShs(wd)];
   }
   if(!perfRefs.length&&!workRefs.length)return null
-  const items=[];const seen=new Set();
+  const items=[];const seen=new Set(),allOriginals=[];
   async function addRefs(refs,kind,max){for(const ref of refs.slice(0,max)){const link=shsRecordLink(ref,kind);const key=link||`${kind}:${ref.title}:${shsName(ref.performer)}`;if(seen.has(key))continue;seen.add(key);let full=ref;if(ref.uri||ref.url){try{full=await shsFetchEntity(ref.uri||ref.url)||ref}catch(e){full=ref}}items.push({kind,data:full,summary:ref,detailLoaded:full!==ref})}}
   await addRefs(perfRefs,'performance',5);await addRefs(workRefs,'work',4);
   if(!items.length)return null
@@ -427,13 +462,22 @@ async function secondHandSearch(track,artist){const box=E('div');box.appendChild
    let workList=Array.isArray(x.works)?x.works:[];if(item.kind==='work')workList=[x];if(!workList.length&&Array.isArray(x.originals))workList=x.originals;const originals=[];
    for(const w of workList.slice(0,5)){let wd=w;if(w.uri&&(!w.credits||!w.original)){try{wd=await shsFetchEntity(w.uri)||w}catch(e){wd=w}}const orig=wd.original||null;if(orig)originals.push({work:wd,original:orig});const credits=shsCredits(wd.credits||wd.creditedArtists||[]);if(credits.length)d.appendChild(E('div','',`Songwriting / work credits: ${credits.join('; ')}`));else if(wd.title)d.appendChild(E('div','muted','Work: '+wd.title))}
    const direct=(x.originals||[]).filter(w=>w.original).map(w=>({work:w,original:w.original}));direct.forEach(o=>{if(!originals.some(a=>a.original.uri===o.original.uri))originals.push(o)});
-   if(originals.length){const h=E('div');h.appendChild(E('strong','','Original performance(s):'));originals.forEach(o=>{const p=E('div');p.textContent=`${o.original.title||o.work.title||'Original work'} — ${shsName(o.original.performer)||'Performer not supplied'}${o.original.date?' · '+o.original.date:''}`;const originalUrl=shsRecordLink(o.original,'performance');if(originalUrl)p.append(' ',A(originalUrl,'Open original'));h.appendChild(p)});d.appendChild(h)}
+   if(originals.length){
+    allOriginals.push(...originals);
+    const h=E('div');h.appendChild(E('strong','','Original performance(s):'));
+    originals.forEach(o=>{
+     const performer=shsPerformerNames(o.original.performer||o.original.performers||o.original.artist).join(', ')||'Performer not supplied';
+     const p=E('div');p.textContent=`${o.original.title||o.work.title||'Original work'} — ${performer}${o.original.date?' · '+o.original.date:''}`;
+     const originalUrl=shsRecordLink(o.original,'performance');if(originalUrl)p.append(' ',A(originalUrl,'Open original'));h.appendChild(p)
+    });
+    d.appendChild(h)
+   }
    const credits=shsCredits(x.credits||[]);if(credits.length)d.appendChild(E('div','',`Credits: ${credits.join('; ')}`));
    if(!item.detailLoaded&&item.kind==='performance')d.appendChild(E('div','muted','Showing the search match; expanded original/work details were not available from this API request.'));
    box.appendChild(d)
   }
  }catch(e){return null}
- return box}
+ return{box,originalArtists:originalRecordingArtistNames(allOriginals,artist,track)}}
 
 const COLLECTOR_SOURCES={
  French:[['Passion Vinyls','passionvinyls.fr'],['Encyclopédisque','encyclopedisque.fr'],['45 Vinyl Vidi Vici','45vinylvidivici.net']],
