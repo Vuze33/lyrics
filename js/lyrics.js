@@ -1165,28 +1165,23 @@ async function hinditracksLyricsSearch(track,artist){
  if(!candidates.size&&!lyricDiagnostics['HindiTracks'])lyricDiag('HindiTracks','No matching HindiTracks page','No matching post was found');
  return null;
 }
-const GENIE_KNOWN_TRACKS=[
- {track:'달라달라',aliases:['DALLA DALLA'],artist:'ITZY',id:'88607738',title:'달라달라'}
-];
 function genieTrackNameVariants(value){
  const original=String(value||'').replace(/\s+/g,' ').trim();
  if(!original)return[];
  const variants=[],seen=new Set();
- const add=value=>{
-  const text=String(value||'').replace(/\s+/g,' ').trim(),key=norm(text);
-  if(text&&key&&!seen.has(key)){seen.add(key);variants.push(text)}
- };
+ const add=value=>{const text=String(value||'').replace(/\s+/g,' ').trim(),key=norm(text);if(text&&key&&!seen.has(key)){seen.add(key);variants.push(text)}};
  add(original);
  add(original.replace(/[\(\[][^)\]]+[\)\]]/g,' ').replace(/\s+/g,' ').trim());
  for(const match of original.matchAll(/[\(\[]\s*([^\)\]]+?)\s*[\)\]]/g))add(match[1]);
- return variants;
+ return variants.slice(0,5);
 }
-function genieKnownTrackForQuery(track,artist){
- const variants=genieTrackNameVariants(track).map(norm);
- return GENIE_KNOWN_TRACKS.find(item=>
-  [item.track,...(item.aliases||[])].some(name=>variants.includes(norm(name)))&&
-  artistNameMatchScore(item.artist,artist)>=70
- )||null;
+function genieTrackPageMetadata(html,track='',artist=''){
+ const doc=new DOMParser().parseFromString(String(html||''),'text/html');
+ const artistCandidates=[...doc.querySelectorAll('a[href*="artistInfo"],a[href*="/artist/"],.artist a,a.artist')].map(node=>providerTextClean(node.getAttribute('title')||node.textContent||'')).filter(Boolean);
+ const pageArtist=artistCandidates.map(value=>({value,score:artistNameMatchScore(value,artist)})).sort((a,b)=>b.score-a.score)[0]?.value||artist;
+ const titleCandidates=[...[...doc.querySelectorAll('h1,h2,h3,.song-title,.song-info .title,.info-zone .title,.title a,a.title')].map(node=>providerTextClean(node.getAttribute('title')||node.textContent||'')),providerTextClean(doc.querySelector('meta[property="og:title"]')?.getAttribute('content')||''),providerTextClean(doc.title||'')].filter(Boolean);
+ const ranked=titleCandidates.map(value=>({value:value.replace(/\s*[-|]\s*(?:genie|지니).*$/i,'').trim(),score:matchScore(value,pageArtist,track,artist)})).filter(item=>item.value);
+ return{title:ranked.sort((a,b)=>b.score-a.score)[0]?.value||track,artist:pageArtist};
 }
 function extractGenieLyricsFromPage(html,track=''){
  if(!html)return'';
@@ -1196,131 +1191,128 @@ function extractGenieLyricsFromPage(html,track=''){
    let lines=providerTextClean(value).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
    let marker=lines.findIndex(line=>/^(?:가사|lyrics?)$/i.test(line.replace(/^#+\s*/,'').trim()));
    let start=marker>=0?marker+1:-1;
-   if(start<0){
-    start=lines.findIndex(line=>norm(line).includes(norm(track))&&/\b\d{1,2}:\d{2}\b/.test(line));
-    if(start>=0)start++;
-   }
+   if(start<0){start=lines.findIndex(line=>norm(line).includes(norm(track))&&/\b\d{1,2}:\d{2}\b/.test(line));if(start>=0)start++}
    if(start>=0)lines=lines.slice(start);
+   const footer=/^(?:뮤직비디오|이 아티스트의 인기곡|댓글 운영 원칙|전체 청취자수|전체 재생수|공지사항|플레이리스트 담기)$/i;
+   const footerAt=lines.findIndex(line=>footer.test(line));if(footerAt>=0)lines=lines.slice(0,footerAt);
    lines=lines.filter(line=>!(/^(?:전체선택|프린트|닫기|듣기|담기|다운로드|선물하기|공유하기|오류신고하기|좋아요!?|가사)$/i.test(line)));
-   const footer=lines.findIndex(line=>/^(?:뮤직비디오|이 아티스트의 인기곡|댓글 운영 원칙|전체 청취자수|전체 재생수)$/i.test(line));
-   if(footer>=0)lines=lines.slice(0,footer);
    const text=normalizeCopyText(lines.join('\n'));
    const hangul=(text.match(/[\uAC00-\uD7AF]/g)||[]).length;
    return text.length>=60&&hangul>=20&&text.split('\n').filter(Boolean).length>=4?text:'';
   };
   const candidates=[];
-  const selectors=['#pLyrics','.lyrics','.lyric','.lyrics-area','.song-lyrics','[class*="lyrics"]','[id*="lyrics"]'];
-  for(const selector of selectors){
-   doc.querySelectorAll(selector).forEach(node=>{
-    const text=clean(textFromLyricsNode(node));
-    if(text)candidates.push(text);
-   });
-   if(candidates.length)break;
-  }
+  const selectors=['#pLyrics','#lyrics','.lyrics','.lyric','.lyrics-area','.song-lyrics','[class*="lyrics"]','[id*="lyrics"]'];
+  for(const selector of selectors){doc.querySelectorAll(selector).forEach(node=>{const text=clean(textFromLyricsNode(node));if(text)candidates.push(text)});if(candidates.length)break}
   if(candidates.length)return candidates.sort((a,b)=>b.length-a.length)[0];
   return clean(textFromLyricsNode(doc.body||doc.documentElement));
  }catch(_){return''}
 }
-
-async function genieKnownTrackLyrics(track,artist){
- const known=genieKnownTrackForQuery(track,artist);
- if(!known)return null;
- const endpoint='https://dn.genie.co.kr/app/purchase/get_msl.asp?'+new URLSearchParams({path:'a',songid:known.id});
- const pageUrl='https://www.genie.co.kr/detail/songInfo?xgnm='+known.id;
- let lyrics='',lastError=null;
- try{
-  const raw=await fetchTextWithCors(endpoint,{headers:{Accept:'application/json,text/javascript,text/plain,*/*'}},15000);
-  const source=String(raw||'').trim();
-  let data;
-  try{data=JSON.parse(source)}catch(_){
-   const open=source.indexOf('('),close=source.lastIndexOf(')');
-   if(open<0||close<=open)throw new Error('Genie lyric response is not valid JSONP');
-   data=JSON.parse(source.slice(open+1,close));
-  }
-  if(typeof data?.lyrics==='string')lyrics=normalizeCopyText(data.lyrics);
-  else{
-   let lyricMap=data?.lyrics&&typeof data.lyrics==='object'?data.lyrics:
-    (data?.data&&typeof data.data==='object'?data.data:data);
-   if(lyricMap&&typeof lyricMap==='object'&&!Array.isArray(lyricMap)&&lyricMap.lyrics&&typeof lyricMap.lyrics==='object')lyricMap=lyricMap.lyrics;
-   let lines=Object.entries(lyricMap||{}).filter(([key,value])=>/^\d+$/.test(key)&&typeof value==='string'&&value.trim());
-   if(!lines.length)lines=Object.entries(lyricMap||{}).filter(([,value])=>typeof value==='string'&&value.trim()&&String(value).length<800);
-   lines.sort((a,b)=>Number(a[0])-Number(b[0]));
-   lyrics=normalizeCopyText(lines.map(([,line])=>line).join('\n'));
-  }
- }catch(error){lastError=error}
- if(lyrics.length<60){
+function genieLyricsFromResponse(raw){
+ const source=String(raw||'').trim();if(!source)return'';
+ let data;
+ try{data=JSON.parse(source)}catch(_){const open=source.indexOf('('),close=source.lastIndexOf(')');if(open<0||close<=open)return'';try{data=JSON.parse(source.slice(open+1,close))}catch(_){return''}}
+ if(typeof data?.lyrics==='string')return normalizeCopyText(data.lyrics);
+ let lyricMap=data?.lyrics&&typeof data.lyrics==='object'?data.lyrics:(data?.data&&typeof data.data==='object'?data.data:data);
+ if(lyricMap&&typeof lyricMap==='object'&&!Array.isArray(lyricMap)&&lyricMap.lyrics&&typeof lyricMap.lyrics==='object')lyricMap=lyricMap.lyrics;
+ let rows=Object.entries(lyricMap||{}).filter(([key,value])=>/^\d+$/.test(key)&&typeof value==='string'&&value.trim());
+ if(!rows.length)rows=Object.entries(lyricMap||{}).filter(([,value])=>typeof value==='string'&&value.trim()&&String(value).length<800);
+ rows.sort((a,b)=>Number(a[0])-Number(b[0]));
+ return normalizeCopyText(rows.map(([,line])=>line).join('\n'));
+}
+function genieSearchCandidates(html,track,artist){
+ const doc=new DOMParser().parseFromString(String(html||''),'text/html');
+ const found=new Map();
+ const add=(id,titleValue,artistValue,context='')=>{
+  const key=String(id||'').trim();if(!/^\d+$/.test(key))return;
+  const title=providerTextClean(titleValue||'').replace(/\bTITLE\b/g,'').trim();
+  const songArtist=providerTextClean(artistValue||'').replace(/\s+/g,' ').trim();
+  const titleScore=matchScore(title,songArtist||artist,track,artist);
+  const artistScore=artistNameMatchScore(songArtist||context,artist);
+  if(title&&titleScore<105&&norm(title)!==norm(track))return;
+  if(songArtist&&artistScore<65&&!norm(context).includes(norm(artist)))return;
+  const previous=found.get(key),candidate={id:key,title:title||track,artist:songArtist||artist,score:titleScore+artistScore};
+  if(!previous||candidate.score>previous.score)found.set(key,candidate);
+ };
+ const rows=[...doc.querySelectorAll('table.list-wrap tr.list,div.search_song tr.list,tr.list[songid],tr[songid],.search_song .list')];
+ rows.forEach(row=>{
+  const href=row.querySelector('a[href*="songInfo?xgnm="]')?.getAttribute('href')||'';
+  const id=String(row.getAttribute('songid')||href.match(/[?&]xgnm=(\d+)/i)?.[1]||'');
+  const titleNode=row.querySelector('td.info a.title,a.title.ellipsis,a.title,.title a,[class*="title"] a');
+  const artistNodes=[...row.querySelectorAll('td.info a.artist,a.artist.ellipsis,a.artist,a[href*="artistInfo"]')];
+  const songArtist=[...new Set(artistNodes.map(node=>providerTextClean(node.getAttribute('title')||node.textContent||'')).filter(Boolean))].join(', ');
+  add(id,titleNode?.getAttribute('title')||titleNode?.textContent||'',songArtist,row.textContent||'');
+ });
+ doc.querySelectorAll('a[href*="songInfo?xgnm="]').forEach(anchor=>{
+  const href=String(anchor.getAttribute('href')||''),id=href.match(/[?&]xgnm=(\d+)/i)?.[1]||'';
+  const row=anchor.closest('tr,li,.list,.search_song,.song-item')||anchor.parentElement?.parentElement?.parentElement||anchor.parentElement;
+  if(!row)return;
+  const titleNode=row.querySelector('a.title,a[class*="title"],.title a')||anchor;
+  const artistNodes=[...row.querySelectorAll('a.artist,a[href*="artistInfo"],a[href*="/artist/"]')];
+  const songArtist=[...new Set(artistNodes.map(node=>providerTextClean(node.getAttribute('title')||node.textContent||'')).filter(Boolean))].join(', ');
+  add(id,titleNode?.getAttribute('title')||titleNode?.textContent||anchor.textContent,songArtist,row.textContent||'');
+ });
+ return[...found.values()].sort((a,b)=>b.score-a.score).slice(0,12);
+}
+async function genieIndexedSearch(track,artist){
+ const titles=genieTrackNameVariants(track);
+ const queries=titles.flatMap(title=>['site:genie.co.kr/detail/songInfo "'+title+'" "'+artist+'"','site:genie.co.kr/detail/songInfo "'+title+'"']);
+ for(const query of queries.slice(0,6)){
   try{
-   const page=await fetchLyricsSourcePage(pageUrl);
-   lyrics=extractGenieLyricsFromPage(page,known.title);
-  }catch(error){lastError=error}
+   const urls=await indexedLyricPageUrls(query,'genie.co.kr',url=>/\/detail\/songInfo\/?$/i.test(url.pathname)&&!!url.searchParams.get('xgnm'),8);
+   for(const url of urls){
+    try{
+     const html=await fetchLyricsSourcePage(url.href),meta=genieTrackPageMetadata(html,track,artist);
+     if(matchScore(meta.title,meta.artist,track,artist)<125||artistNameMatchScore(meta.artist,artist)<70)continue;
+     const lyrics=extractGenieLyricsFromPage(html,meta.title||track);
+     if(lyrics)return{provider:'Genie',title:meta.title||track,artist:meta.artist||artist,album:'',url:url.href,lyrics,synced:false,language:'Korean'};
+    }catch(_){}
+   }
+  }catch(_){}
  }
- if(lyrics.length<60){
-  lyricDiag('Genie','Known track lyric request failed',lastError||'Genie returned an empty or incomplete lyric block.');
-  return null;
- }
- delete lyricDiagnostics['Genie'];
- return{provider:'Genie',title:known.title,artist:known.artist,album:"IT'z Different",url:pageUrl,lyrics,synced:false,language:'Korean'};
+ return null;
 }
 
 async function genieLyricsSearch(track,artist){
  delete lyricDiagnostics['Genie'];
- const knownTrack=await genieKnownTrackLyrics(track,artist);
- if(knownTrack)return knownTrack;
- const queries=[...new Set([String(track+' '+artist).trim(),String(artist+' '+track).trim()])];
- const candidates=new Map();
- for(const query of queries){
+ const trackNames=genieTrackNameVariants(track),artistNames=artistSearchNames(artist).slice(0,4),queries=[];
+ const addQuery=value=>{const query=String(value||'').trim();if(query&&!queries.includes(query))queries.push(query)};
+ trackNames.slice(0,3).forEach(title=>artistNames.slice(0,3).forEach(name=>{addQuery(title+' '+name);addQuery(name+' '+title)}));
+ const candidates=new Map();let lastSearchError=null;
+ for(const query of queries.slice(0,6)){
   try{
    const url='https://www.genie.co.kr/search/searchMain?'+new URLSearchParams({query});
    const html=await fetchLyricsSourcePage(url);
-   const doc=new DOMParser().parseFromString(html,'text/html');
-   const rows=[...doc.querySelectorAll('table.list-wrap tr.list,div.search_song tr.list,tr.list[songid]')];
-   rows.forEach(row=>{
-    const id=String(row.getAttribute('songid')||'').trim();
-    if(!/^\d+$/.test(id))return;
-    const titleNode=row.querySelector('td.info a.title,a.title.ellipsis,a.title');
-    const artistNode=row.querySelector('td.info a.artist,a.artist.ellipsis,a.artist');
-    const title=String(titleNode?.getAttribute('title')||titleNode?.textContent||'').replace(/\bTITLE\b/g,'').trim();
-    const songArtist=String(artistNode?.getAttribute('title')||artistNode?.textContent||'').replace(/\s+/g,' ').trim();
-    if(!title)return;
-    const artistScore=lyricTokenRatio(songArtist,artist);
-    const score=matchScore(title,songArtist,track,artist);
-    if(artistScore<0.5&&artistNameMatchScore(songArtist,artist)<70)return;
-    if(score<145)return;
-    const previous=candidates.get(id);
-    if(!previous||previous.score<score)candidates.set(id,{id,title,artist:songArtist,score});
+   genieSearchCandidates(html,track,artist).forEach(candidate=>{
+    const old=candidates.get(candidate.id);
+    if(!old||candidate.score>old.score)candidates.set(candidate.id,candidate);
    });
-  }catch(error){lyricDiag('Genie','Song search failed',error)}
+  }catch(error){lastSearchError=error}
+  if(candidates.size>=10)break;
  }
- const ranked=[...candidates.values()].sort((a,b)=>b.score-a.score).slice(0,4);
+ const ranked=[...candidates.values()].sort((a,b)=>b.score-a.score).slice(0,10);let lastError=lastSearchError;
  for(const candidate of ranked){
+  const pageUrl='https://www.genie.co.kr/detail/songInfo?xgnm='+candidate.id;let lyrics='';
   try{
-   const endpoint='https://dn.genie.co.kr/app/purchase/get_msl.asp?'+new URLSearchParams({path:'a',songid:candidate.id});
-   const raw=await fetchTextWithCors(endpoint,{headers:{Accept:'application/json,text/javascript,text/plain,*/*'}},15000);
-   let data;
-   const source=String(raw||'').trim();
-   try{data=JSON.parse(source)}catch(_){
-    const open=source.indexOf('('),close=source.lastIndexOf(')');
-    if(open<0||close<=open)throw new Error('Genie lyric response is not valid JSONP');
-    data=JSON.parse(source.slice(open+1,close));
-   }
-   let lyrics='';
-   if(typeof data?.lyrics==='string')lyrics=normalizeCopyText(data.lyrics);
-   else{
-    let lyricMap=data?.lyrics&&typeof data.lyrics==='object'?data.lyrics:
-     (data?.data&&typeof data.data==='object'?data.data:data);
-    if(lyricMap&&typeof lyricMap==='object'&&!Array.isArray(lyricMap)&&lyricMap.lyrics&&typeof lyricMap.lyrics==='object')lyricMap=lyricMap.lyrics;
-    let lines=Object.entries(lyricMap||{}).filter(([key,value])=>/^\d+$/.test(key)&&typeof value==='string'&&value.trim());
-    if(!lines.length)lines=Object.entries(lyricMap||{}).filter(([,value])=>typeof value==='string'&&value.trim()&&String(value).length<800);
-    lines.sort((a,b)=>Number(a[0])-Number(b[0]));
-    lyrics=normalizeCopyText(lines.map(([,line])=>line).join('\n'));
-   }
-   if(lyrics.length<60)continue;
-   return{provider:'Genie',title:candidate.title,artist:candidate.artist,album:'',url:'https://www.genie.co.kr/detail/songInfo?xgnm='+candidate.id,lyrics,synced:false,language:'Korean'};
-  }catch(error){lyricDiag('Genie','Matched song lyrics could not be read',error)}
+   const raw=await fetchTextWithCors('https://dn.genie.co.kr/app/purchase/get_msl.asp?'+new URLSearchParams({path:'a',songid:candidate.id}),{headers:{Accept:'application/json,text/javascript,text/plain,*/*'}},15000);
+   lyrics=genieLyricsFromResponse(raw);
+  }catch(error){lastError=error}
+  if(lyrics.length<60){
+   try{
+    const page=await fetchLyricsSourcePage(pageUrl),meta=genieTrackPageMetadata(page,track,artist);
+    if(matchScore(meta.title,meta.artist,track,artist)>=120&&artistNameMatchScore(meta.artist,artist)>=65){
+     lyrics=extractGenieLyricsFromPage(page,meta.title||track);
+     if(lyrics&&lyrics.length>=60){delete lyricDiagnostics['Genie'];return{provider:'Genie',title:meta.title||candidate.title,artist:meta.artist||candidate.artist,album:'',url:pageUrl,lyrics,synced:false,language:'Korean'}}
+    }
+   }catch(error){lastError=error}
+  }
+  if(lyrics.length>=60){delete lyricDiagnostics['Genie'];return{provider:'Genie',title:candidate.title||track,artist:candidate.artist||artist,album:'',url:pageUrl,lyrics,synced:false,language:'Korean'}}
  }
- if(!ranked.length&&!lyricDiagnostics['Genie'])lyricDiag('Genie','No matching song','No matching Genie track was found');
+ const indexed=await genieIndexedSearch(track,artist).catch(error=>{lastError=error;return null});
+ if(indexed){delete lyricDiagnostics['Genie'];return indexed}
+ lyricDiag('Genie','Search, track API, and indexed-page lookup exhausted',lastError||'No matching Genie track with readable lyrics was found.');
  return null;
 }
+
 function parseBugsTimedLyrics(value){
  const source=String(value||'').replace(/&amp;/g,'&');
  const out=[];
