@@ -102,7 +102,10 @@ function textFromLyricsNode(node){
  const clone=node.cloneNode(true);
  clone.querySelectorAll('script,style,noscript,button,form,nav,aside,iframe,svg').forEach(x=>x.remove());
  clone.querySelectorAll('br').forEach(x=>x.replaceWith(document.createTextNode('\n')));
- clone.querySelectorAll('p,div,li,section').forEach(x=>x.appendChild(document.createTextNode('\n')));
+ clone.querySelectorAll('address,article,dd,div,dl,dt,footer,header,li,main,p,section,table,tbody,td,th,tr,ul,ol').forEach(x=>{
+  x.before(document.createTextNode('\n'));
+  x.after(document.createTextNode('\n'));
+ });
  return providerTextClean(clone.textContent||'');
 }
 function extractLyricsFromHtml(html){
@@ -1326,37 +1329,51 @@ function parseBugsTimedLyrics(value){
 }
 function extractBugsLyricsFromPage(html){
  const doc=new DOMParser().parseFromString(String(html||''),'text/html');
- const cleanCandidate=raw=>{
-  let text=normalizeCopyText(raw||'');
+ const cleanCandidate=(raw,requireMarker=false)=>{
+  let text=providerTextClean(raw||'');
+  if(!text)return'';
+  const attribution=/(?:Bugs|벅스)\s*(?:님이\s*)?(?:등록해\s*주신|등록한|제공한)\s*가사(?:입니다)?\.?/i;
+  const attributionMatch=attribution.exec(text);
+  let hasMarker=!!attributionMatch;
+  if(attributionMatch)text=text.slice(attributionMatch.index+attributionMatch[0].length);
   const lines=text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
-  const marker=lines.findIndex(line=>/^(?:가사|lyrics?)$/i.test(line.replace(/^#+\s*/,'').trim()));
-  if(marker>=0)text=lines.slice(marker+1).join('\n');
-  text=text.split(/\r?\n/).filter(line=>!(/^(?:가사 오류 제보|가사 신고|이 곡이 담긴 뮤직pd 앨범|lyrics report|report lyrics)$/i.test(line.trim()))).join('\n');
+  const lyricMarker=lines.findIndex(line=>/^(?:#+\s*)?(?:가사|lyrics?)\s*[:：]?$/i.test(line));
+  if(lyricMarker>=0){
+   hasMarker=true;
+   text=lines.slice(lyricMarker+1).join('\n');
+  }
+  if(requireMarker&&!hasMarker)return'';
+  text=text.replace(/(?:^|\n)\s*(?:#+\s*)?(?:이\s*곡의\s*영상|이\s*곡이\s*담긴\s*뮤직pd\s*앨범|함께\s*들으면\s*좋은\s*곡|곡\s*목록|기타\s*기능|뮤직비디오|가사\s*(?:오류\s*)?(?:제보|신고)|lyrics?\s*report|report\s*lyrics)\b[\s\S]*$/i,'');
+  // Reader output can place the page's next section directly after the final lyric.
+  text=text.replace(/\s*(?:#{1,3}\s*)?(?:이\s*곡의\s*영상|이\s*곡이\s*담긴\s*뮤직pd\s*앨범|함께\s*들으면\s*좋은\s*곡|곡\s*목록|기타\s*기능)\b[\s\S]*$/i,'');
+  text=text.split(/\r?\n/).filter(line=>!(/^(?:가사\s*(?:오류\s*)?(?:제보|신고)|lyrics?\s*report|report\s*lyrics)$/i.test(line.trim()))).join('\n');
   text=normalizeCopyText(text);
   const hangul=(text.match(/[\uAC00-\uD7AF]/g)||[]).length;
   return text.length>=60&&hangul>=20?text:'';
  };
  const selectors=[
   '.lyricsContainer xmp','.lyricsContainer','#lyrics','.lyrics','.lyric',
-  '.lyrics-content','.lyric-content','[class*="lyrics"]','[id*="lyrics"]'
+  '.lyrics-content','.lyric-content','[class*="lyrics"]','[class*="lyric"]'
  ];
+ const seen=new Set();
  for(const selector of selectors){
   const nodes=[...doc.querySelectorAll(selector)];
   for(const node of nodes){
+   if(seen.has(node))continue;
+   seen.add(node);
    const xmp=node.matches('xmp')?node:node.querySelector('xmp');
    const text=cleanCandidate(xmp?.textContent||textFromLyricsNode(node));
    if(text)return text;
   }
  }
- // Bugs has also served lyrics as ordinary page content beneath the Korean "가사" heading.
+ // The full page is a last resort only when Bugs explicitly labels the lyric block.
  try{
   const bodyText=textFromLyricsNode(doc.body||doc.documentElement);
-  const text=cleanCandidate(bodyText);
+  const text=cleanCandidate(bodyText,true);
   if(text)return text;
  }catch(_){}
  return '';
 }
-
 function bugsTrackPageMetadata(html,fallbackTitle='',fallbackArtist=''){
  const doc=new DOMParser().parseFromString(String(html||''),'text/html');
  const heading=providerTextClean(
