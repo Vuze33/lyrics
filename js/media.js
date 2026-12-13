@@ -13,11 +13,33 @@ const PIPED=[
  'https://piped-api.privacy.com.de',
  'https://pipedapi.adminforge.de',
  'https://api.piped.yt',
- 'https://pipedapi.drgns.space'
+ 'https://pipedapi.drgns.space',
+ 'https://pipedapi.owo.si',
+ 'https://pipedapi.ducks.party',
+ 'https://piped-api.codespace.cz',
+ 'https://pipedapi.reallyaweso.me',
+ 'https://api.piped.private.coffee',
+ 'https://pipedapi.darkness.services',
+ 'https://pipedapi.orangenet.cc'
 ];
 function firstWorkingSearch(bases,buildUrl,parseVideos,provider,query,limit){
- const attempts=bases.slice(0,3).map(async base=>{const data=await fetchJSON(buildUrl(base,query),{},6500);const videos=parseVideos(data).slice(0,limit);if(!videos.length)throw new Error('No videos returned');return{base,videos,provider}});
- return Promise.any(attempts);
+ const failures=[];
+ for(let offset=0;offset<bases.length;offset+=3){
+  const batch=bases.slice(offset,offset+3);
+  try{
+   return await Promise.any(batch.map(async base=>{
+    const data=await fetchJSON(buildUrl(base,query),{},6500);
+    const videos=parseVideos(data).slice(0,limit);
+    if(!videos.length)throw new Error('No videos returned');
+    return{base,videos,provider};
+   }));
+  }catch(error){
+   if(error?.errors)failures.push(...error.errors);
+   else failures.push(error);
+  }
+ }
+ const messages=failures.map(error=>String(error?.message||error)).filter(Boolean).slice(0,3);
+ throw new Error(messages.length?'No public video search instance responded: '+messages.join(' · '):'No public video search instance responded.');
 }
 async function invidiousSearch(query,limit=10){return firstWorkingSearch(INVIDIOUS,(base,q)=>base+'/api/v1/search?'+new URLSearchParams({q,type:'video'}),data=>(Array.isArray(data)?data:[]).filter(x=>x.type==='video'||x.videoId),'invidious',query,limit)}
 async function pipedSearch(query,limit=10){return firstWorkingSearch(PIPED,(base,q)=>base+'/search?'+new URLSearchParams({q,filter:'videos'}),data=>{const arr=data.items||data.results||[];return arr.filter(x=>x.type==='stream'||x.type==='video'||x.videoId||x.url).map(x=>({...x,videoId:x.videoId||((x.url||'').match(/[?&]v=([^&]+)/)||[])[1]})).filter(x=>x.videoId)},'piped',query,limit)}
