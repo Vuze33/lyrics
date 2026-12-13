@@ -14,9 +14,39 @@ function renderCacheVersion(){
  const unique=[...new Set(versions)];
  const version=unique.length===1&&unique[0]!=='(missing)'?unique[0]:
   unique.every(value=>value==='(missing)')?'unversioned':'mismatch';
+ badge.dataset.cacheVersion=version;
  badge.textContent='cache '+version;
- badge.setAttribute('aria-label','Asset cache version: '+version);
- badge.title=version==='mismatch'?'Asset versions differ: '+unique.join(', '):'';
+ badge.setAttribute('aria-label','Asset cache version: '+version+'. Click to copy.');
+ badge.title='Click to copy '+(version==='mismatch'?unique.join(', '):version);
+ badge.addEventListener('click',async()=>{
+  const value=badge.dataset.cacheVersion||'';
+  const copyValue=value==='mismatch'?unique.join(', '):value;
+  if(!copyValue)return;
+  try{
+   if(navigator.clipboard&&navigator.clipboard.writeText){
+    await navigator.clipboard.writeText(copyValue);
+   }else{
+    const field=document.createElement('textarea');
+    field.value=copyValue;
+    field.setAttribute('readonly','');
+    field.style.position='fixed';
+    field.style.opacity='0';
+    document.body.appendChild(field);
+    field.select();
+    const copied=document.execCommand('copy');
+    field.remove();
+    if(!copied)throw new Error('Clipboard copy was unavailable');
+   }
+   badge.textContent='copied '+copyValue;
+   badge.setAttribute('aria-label','Copied cache version '+copyValue);
+   setTimeout(()=>{
+    badge.textContent='cache '+(badge.dataset.cacheVersion||'');
+    badge.setAttribute('aria-label','Asset cache version: '+(badge.dataset.cacheVersion||'')+'. Click to copy.');
+   },1000);
+  }catch(error){
+   badge.title='Could not copy automatically. Select the cache text to copy it.';
+  }
+ });
 }
 renderCacheVersion();
 const A=(h,x)=>{const a=E('a','',x),url=ok(h);if(url){a.href=url;a.target='_blank';a.rel='noopener noreferrer'}return a};
