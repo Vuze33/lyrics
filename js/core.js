@@ -69,7 +69,7 @@ const ok=u=>/^https?:\/\//i.test(u||'')?u:'';
 const norm=s=>(s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const searchFold=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/\u0307/g,'').replace(/\s+/g,' ').trim();
 let marks=store.get('vbf_marks',{}),activeSearch={track:'',artist:'',albums:[],albumNames:[]},mbLast=0;
-const CONTAINS_API_URL='';
+const CONTAINS_API_URL=''; // Set the deployed Worker endpoint plus /links here.
 let sharedMarkKeys=new Set(),sharedContainsLoaded=false,sharedContainsLoading=null;
 function activeMarkQueryKey(){return norm(activeSearch.track)+'::'+norm(activeSearch.artist)}
 function markStorageKey(key,queryKey=activeMarkQueryKey()){return JSON.stringify([queryKey,String(key||'').trim()])}
