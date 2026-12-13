@@ -100,6 +100,7 @@ function sentenceCaseYoutubeLyrics(value,language='en'){
   let lower=line.toLowerCase();
   lower=lower.replace(/^(\s*[\p{P}\p{S}]*)(\p{Ll})/u,(_,prefix,ch)=>prefix+ch.toUpperCase());
   lower=lower.replace(/([.!?…]\s+[\p{P}\p{S}]*)(\p{Ll})/gu,(_,prefix,ch)=>prefix+ch.toUpperCase());
+  if(language==='en')lower=lower.replace(/\bi\b/g,'I');
   return lower;
  }).join('\n').trim();
 }
