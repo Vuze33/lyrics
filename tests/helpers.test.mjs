@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, renderYoutubeLyrics, ytCandidates, unboxingRelevance, findUnboxings, isBravoHitsAlbum, isCompilationArtworkTarget, caaScan, originalRecordingArtistNames, extractDarkLyricsTrack, darkLyricsLyricsSearch, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
+      'youtubeSourceRank, renderYoutubeLyrics, ytCandidates, unboxingRelevance, findUnboxings, isBravoHitsAlbum, isCompilationArtworkTarget, caaScan, originalRecordingArtistNames, secondHandSearch, extractDarkLyricsTrack, darkLyricsLyricsSearch, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
     '};',
     context
   );
@@ -219,6 +219,53 @@ describe('text and matching helpers', () => {
       }
     ], 'HIM', 'Wicked Game');
     expect(artists).toEqual(['Chris Isaak']);
+  });
+
+  it('expands a matched SecondHandSongs work into its original and all known cover performances', async () => {
+    const { sandbox, helpers } = createHarness();
+    const requests = [];
+    const performance = {
+      uri: '/performance/106077',
+      title: "Girl You Know It's True",
+      performer: { name: 'Milli Vanilli' },
+      works: [{ uri: '/work/106077', title: "Girl You Know It's True" }]
+    };
+    const work = {
+      uri: '/work/106077',
+      title: "Girl You Know It's True",
+      original: {
+        uri: '/performance/209281',
+        title: "Girl You Know It's True",
+        performer: { name: 'Numarx' },
+        date: '1987'
+      }
+    };
+    const versions = [
+      { uri: '/performance/581101', title: "Girl You Know It's True", performer: { name: 'Leo [NO]' }, date: '2016-02-22' },
+      { uri: '/performance/106077', title: "Girl You Know It's True", performer: { name: 'Milli Vanilli' }, date: '1988' },
+      { uri: '/performance/106078', title: "Girl You Know It's True", performer: { name: 'Stevie Brock' }, date: '2003-06-10' }
+    ];
+    sandbox.shsFetchPath = async (path, params = {}) => {
+      requests.push({ path, params });
+      if (path === '/search/performance') return { resultPage: [performance] };
+      if (path === '/search/work') return { resultPage: [] };
+      if (path === '/performance/106077') return performance;
+      if (path === '/work/106077') return work;
+      if (path === '/performance/209281') return { ...work.original, covers: versions };
+      throw new Error('Unexpected SHS request: ' + path);
+    };
+
+    const result = await helpers.secondHandSearch("Girl You Know It's True", 'Milli Vanilli');
+    const output = result.box.textContent;
+
+    expect(result).not.toBeNull();
+    expect(output).toContain('Numarx');
+    expect(output).toContain('Leo [NO]');
+    expect(output).toContain('Milli Vanilli');
+    expect(output).toContain('Stevie Brock');
+    expect(result.box.querySelector('a[href="https://secondhandsongs.com/performance/581101"]')).not.toBeNull();
+    expect(result.box.querySelector('a[href="https://secondhandsongs.com/performance/106078"]')).not.toBeNull();
+    expect(result.originalArtists).toContain('Numarx');
   });
 
   it('keeps live MusicBrainz releases eligible for Cover Art Archive booklet scans', async () => {

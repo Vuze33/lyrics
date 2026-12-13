@@ -464,12 +464,35 @@ async function secondHandSearch(track,artist){const box=E('div');box.appendChild
    const direct=(x.originals||[]).filter(w=>w.original).map(w=>({work:w,original:w.original}));direct.forEach(o=>{if(!originals.some(a=>a.original.uri===o.original.uri))originals.push(o)});
    if(originals.length){
     allOriginals.push(...originals);
-    const h=E('div');h.appendChild(E('strong','','Original performance(s):'));
-    originals.forEach(o=>{
-     const performer=shsPerformerNames(o.original.performer||o.original.performers||o.original.artist).join(', ')||'Performer not supplied';
-     const p=E('div');p.textContent=`${o.original.title||o.work.title||'Original work'} — ${performer}${o.original.date?' · '+o.original.date:''}`;
-     const originalUrl=shsRecordLink(o.original,'performance');if(originalUrl)p.append(' ',A(originalUrl,'Open original'));h.appendChild(p)
-    });
+    const h=E('div');h.appendChild(E('strong','','Versions of this work:'));
+    const versionMap=new Map();
+    for(const o of originals){
+     let root=o.original;
+     if(root?.uri||root?.url){try{root=await shsFetchEntity(root.uri||root.url)||root}catch(e){}}
+     const candidates=[
+      root,
+      ...(Array.isArray(root?.covers)?root.covers:[]),
+      ...(Array.isArray(o.work?.performances)?o.work.performances:[]),
+      ...(Array.isArray(o.work?.versions)?o.work.versions:[]),
+      ...(Array.isArray(x?.covers)?x.covers:[]),
+      x
+     ].filter(Boolean);
+     for(const version of candidates){
+      const link=shsRecordLink(version,'performance');
+      const performer=shsPerformerNames(version.performer||version.performers||version.artist).join(', ');
+      const key=link||`${norm(version.title||o.work.title)}:${norm(performer)}:${version.date||version.firstReleaseDate||''}`;
+      if(!versionMap.has(key))versionMap.set(key,{version,link,isOriginal:version===root||!!version.isOriginal,workTitle:o.work.title||title});
+     }
+    }
+    for(const row of versionMap.values()){
+     const v=row.version;
+     const performer=shsPerformerNames(v.performer||v.performers||v.artist).join(', ')||'Performer not supplied';
+     const date=v.date||v.firstReleaseDate||'';
+     const p=E('div');
+     p.textContent=`${v.title||row.workTitle||title} — ${performer}${date?' · '+date:''}${row.isOriginal?' · Original':''}`;
+     if(row.link)p.append(' ',A(row.link,'Open performance'));
+     h.appendChild(p);
+    }
     d.appendChild(h)
    }
    const credits=shsCredits(x.credits||[]);if(credits.length)d.appendChild(E('div','',`Credits: ${credits.join('; ')}`));
