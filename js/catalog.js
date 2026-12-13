@@ -872,13 +872,18 @@ function extractDcardPostUrls(raw,base='https://www.dcard.tw'){
  for(const match of source.matchAll(personaPattern))add(match[0]);
  return[...found.values()];
 }
-async function dcardSearchPageUrls(query,limit=8){
+async function dcardSearchPageUrls(query,limit=8,artist=''){
  const searchText=dcardSearchQueryText(query);
  if(!searchText)return[];
  const targets=[
   'https://www.dcard.tw/search/posts?'+new URLSearchParams({query:searchText}),
   'https://www.dcard.tw/search?'+new URLSearchParams({query:searchText})
  ];
+ const artistName=artistSearchNames(artist)[0]||'';
+ const forumSlug=norm(artistName).replace(/\\s+/g,'-');
+ if(artistName&&forumSlug&&!forumSlug.includes(' ')){
+  targets.push('https://www.dcard.tw/topics/'+encodeURIComponent(artistName)+'?'+new URLSearchParams({forums:forumSlug}));
+ }
  const found=new Map();
  let lastError=null;
  for(const target of targets){
@@ -898,10 +903,10 @@ async function dcardSearchPageUrls(query,limit=8){
  if(!found.size&&lastError)throw lastError;
  return[...found.values()].slice(0,limit);
 }
-async function dcardSearchIndexedUrls(query,limit=6){
+async function dcardSearchIndexedUrls(query,limit=6,artist=''){
  let directError=null;
  try{
-  const direct=await dcardSearchPageUrls(query,limit);
+  const direct=await dcardSearchPageUrls(query,limit,artist);
   if(direct.length)return direct;
  }catch(error){directError=error}
  try{
@@ -960,7 +965,7 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
  let searchFailures=0,lastSearchError=null;
  for(const query of queries){
   try{
-   const urls=await dcardSearchIndexedUrls(query,8);
+   const urls=await dcardSearchIndexedUrls(query,8,artist);
    urls.forEach(url=>candidates.set(url.href,url));
   }catch(error){searchFailures++;lastSearchError=error}
   if(candidates.size>=16)break;
