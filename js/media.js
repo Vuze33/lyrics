@@ -262,7 +262,7 @@ function youtubeSourceRank(v,artist,track,language='en'){
 async function renderYoutubeLyrics(track,artist,language='en'){
  const koreanSearch=language==='ko';
  const box=E('div');box.appendChild(H2(koreanSearch?'YouTube · color-coded Korean lyrics prioritized':'YouTube · official videos prioritized'));
- const exactQuery=koreanSearch?track+' '+artist+' Color Coded Lyrics Eng Rom Han 가사:track+' '+artist;
+ const exactQuery=koreanSearch?track+' '+artist+' Color Coded Lyrics Eng Rom Han 가사':track+' '+artist;
  const searchLink='https://www.youtube.com/results?search_query='+encodeURIComponent(exactQuery);
  try{
   status(koreanSearch?'Searching YouTube for color-coded Korean lyrics…':'Searching YouTube by track name and artist…');
