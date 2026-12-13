@@ -833,12 +833,13 @@ function dcardSearchQueries(track,artist,albums=[]){
 function isDcardPostUrl(url){
  if(!url)return false;
  const parts=url.pathname.split('/').filter(Boolean);
- if(parts.length===6&&parts[0]==='f'&&parts[2]==='p'&&/^\\d+$/.test(parts[3])&&parts[4]==='b'&&/^\\d+$/.test(parts[5])){
+ const numericId=value=>!!value&&[...value].every(char=>char>='0'&&char<='9');
+ if(parts.length===6&&parts[0]==='f'&&parts[2]==='p'&&numericId(parts[3])&&parts[4]==='b'&&numericId(parts[5])){
   parts.length=4;
   url.pathname='/'+parts.join('/');
  }
- const forumPost=parts.length===4&&parts[0]==='f'&&parts[2]==='p'&&/^\\d+$/.test(parts[3]);
- const personaPost=parts.length===3&&parts[0].startsWith('@')&&parts[1]==='post'&&/^\\d+$/.test(parts[2]);
+ const forumPost=parts.length===4&&parts[0]==='f'&&parts[2]==='p'&&numericId(parts[3]);
+ const personaPost=parts.length===3&&parts[0].startsWith('@')&&parts[1]==='post'&&numericId(parts[2]);
  return forumPost||personaPost;
 }
 async function dcardSearchIndexedUrls(query,limit=6){
