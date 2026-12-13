@@ -801,7 +801,7 @@ function dcardSearchQueries(track,artist,albums=[]){
  // Search artist-level lyric-card posts first. Dcard unboxings often show
  // the album's lyric card without mentioning an individual song title.
  for(const performer of artistNames.slice(0,2)){
-  const slug=norm(performer).replace(/\\s+/g,'-');
+  const slug=norm(performer).replace(/\s+/g,'-');
   if(slug)addQuery('site:dcard.tw/f/'+slug+' "'+performer+'" "歌詞卡"');
   addQuery('site:dcard.tw "'+performer+'" "歌詞卡"');
   addQuery('site:dcard.tw "'+performer+'" "開箱" "歌詞卡"');
