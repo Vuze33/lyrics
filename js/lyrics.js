@@ -1459,15 +1459,23 @@ function bugsSearchListFromResponse(data){
  return[];
 }
 function bugsTrackIdFromRow(row){
- const anchors=[...row.querySelectorAll('a[href]')];
+ const anchors=[...(row?.matches?.('a[href]')?[row]:[]),...(row?.querySelectorAll?.('a[href]')||[])];
  for(const anchor of anchors){
   const href=String(anchor.getAttribute('href')||'');
   const match=href.match(/\/track\/(\d+)(?:[/?#]|$)/i);
   if(match)return match[1];
  }
- const attr=row.getAttribute('trackid')||row.getAttribute('trackId')||row.getAttribute('data-track-id')||'';
- if(/^\d+$/.test(String(attr)))return String(attr);
- const input=row.querySelector('input[type="checkbox"][value],input[name="check"][value]');
+ const attributes=[
+  row?.getAttribute?.('trackid'),
+  row?.getAttribute?.('trackId'),
+  row?.getAttribute?.('data-track-id'),
+  row?.getAttribute?.('data-trackid'),
+  row?.dataset?.trackId,
+  row?.dataset?.trackid
+ ];
+ const attr=attributes.find(value=>/^\d+$/.test(String(value||'')));
+ if(attr)return String(attr);
+ const input=row?.querySelector?.('input[type="checkbox"][value],input[name="check"][value]');
  const value=String(input?.value||'').trim();
  return/^\d+$/.test(value)?value:'';
 }
