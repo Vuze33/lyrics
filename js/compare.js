@@ -163,7 +163,7 @@ function createCompareWidget(){
   };
   return{a:classify(a,b),b:classify(b,a)};
  }
- function renderSide(ops,side,lineState){
+ function renderSide(ops,side,lineState,otherLineState){
   let html='',marked=0;const softLines=new Set();let cursor=0,otherCursor=0;
   const isA=side==='a';
   for(let i=0;i<ops.length;){
@@ -183,7 +183,7 @@ function createCompareWidget(){
     while(i<ops.length&&ops[i].t===otherType){missing.push(ops[i++].s);otherCursor++}
     if(!isA){
      const phrase=missing.join('');
-     const sourceState=lineState.a.status[startOther]||'changed';
+     const sourceState=otherLineState.status[startOther]||'changed';
      const wordCount=(phrase.match(/[\p{L}\p{N}]+/gu)||[]).length;
      if(sourceState==='changed'&&wordCount>=2){
       html+='<span class="compare-soft" title="Missing from B">'+visible(phrase)+'</span>';
@@ -315,7 +315,7 @@ function createCompareWidget(){
   }
   lastOps=makeDiff(a,b);hasCompared=true;copyButton.disabled=false;
   const lineStates=buildLineStates(a,b);
-  const ra=renderSide(lastOps,'a',lineStates.a),rb=renderSide(lastOps,'b',lineStates.b);
+  const ra=renderSide(lastOps,'a',lineStates.a,lineStates.b),rb=renderSide(lastOps,'b',lineStates.b,lineStates.a);
   outputA.innerHTML=ra.html||'<span class="empty">(empty)</span>';
   outputB.innerHTML=rb.html||'<span class="empty">(empty)</span>';
   const changeInfo=renderChanges(lastOps,lineStates);
