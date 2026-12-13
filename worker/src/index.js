@@ -2,8 +2,8 @@ const OWNER = 'Vuze33';
 const REPO = 'lyrics';
 const BRANCH = 'main';
 const FILE_PATH = 'data/contains-lyrics.txt';
-const RAW_URL = \`https://raw.githubusercontent.com/\${OWNER}/\${REPO}/\${BRANCH}/\${FILE_PATH}\`;
-const API_URL = \`https://api.github.com/repos/\${OWNER}/\${REPO}/contents/\${FILE_PATH}\`;
+const RAW_URL = 'https://raw.githubusercontent.com/' + OWNER + '/' + REPO + '/' + BRANCH + '/' + FILE_PATH;
+const API_URL = 'https://api.github.com/repos/' + OWNER + '/' + REPO + '/contents/' + FILE_PATH;
 const MAX_URL_LENGTH = 2048;
 const MAX_QUERY_KEY_LENGTH = 512;
 const MAX_RECORDS = 5000;
@@ -97,7 +97,7 @@ function parseRecords(text) {
 
 function serializeRecords(records) {
   const lines = records.map(record =>
-    record.queryKey ? \`\${record.queryKey}\t\${record.url}\` : record.url
+    record.queryKey ? record.queryKey + '\t' + record.url : record.url
   );
   return [
     '# Shared Contains records: normalized song + artist key, then an HTTPS image URL.',
@@ -121,10 +121,10 @@ function encodeBase64Utf8(value) {
 }
 
 async function readGitHubFile(token) {
-  const response = await fetch(\`\${API_URL}?ref=\${encodeURIComponent(BRANCH)}\`, {
+  const response = await fetch(API_URL + '?ref=' + encodeURIComponent(BRANCH), {
     headers: {
       Accept: 'application/vnd.github+json',
-      Authorization: \`Bearer \${token}\`,
+      Authorization: 'Bearer ' + token,
       'X-GitHub-Api-Version': '2022-11-28'
     },
     cache: 'no-store'
@@ -133,7 +133,7 @@ async function readGitHubFile(token) {
   if (response.status === 404) return { sha: null, records: [] };
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(payload.message || \`GitHub returned HTTP \${response.status}\`);
+    const error = new Error(payload.message || 'GitHub returned HTTP ' + response.status);
     error.status = response.status;
     throw error;
   }
@@ -166,7 +166,7 @@ async function updateRecords(token, action, queryKeyValue, values) {
   const requested = [...new Set(values.map(validImageUrl).filter(Boolean))]
     .map(url => ({ queryKey, url }));
   if (!requested.length) throw new Error('No valid HTTPS image URLs were supplied.');
-  if (requested.length > MAX_RECORDS) throw new Error(\`A single update cannot contain more than \${MAX_RECORDS} records.\`);
+  if (requested.length > MAX_RECORDS) throw new Error('A single update cannot contain more than ' + MAX_RECORDS + ' records.');
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const current = await readGitHubFile(token);
@@ -181,14 +181,14 @@ async function updateRecords(token, action, queryKeyValue, values) {
     const records = [...next.values()].sort((a, b) =>
       a.queryKey.localeCompare(b.queryKey) || a.url.localeCompare(b.url)
     );
-    if (records.length > MAX_RECORDS) throw new Error(\`The shared file is limited to \${MAX_RECORDS} records.\`);
+    if (records.length > MAX_RECORDS) throw new Error('The shared file is limited to ' + MAX_RECORDS + ' records.');
     if (records.length === current.records.length &&
         records.every((record, index) => recordKey(record) === recordKey(current.records[index]))) {
       return records;
     }
 
     const body = {
-      message: \`Update shared Contains records (\${action})\`,
+      message: 'Update shared Contains records (' + action + ')',
       content: encodeBase64Utf8(serializeRecords(records)),
       branch: BRANCH
     };
@@ -198,7 +198,7 @@ async function updateRecords(token, action, queryKeyValue, values) {
       method: 'PUT',
       headers: {
         Accept: 'application/vnd.github+json',
-        Authorization: \`Bearer \${token}\`,
+        Authorization: 'Bearer ' + token,
         'X-GitHub-Api-Version': '2022-11-28',
         'Content-Type': 'application/json'
       },
@@ -207,7 +207,7 @@ async function updateRecords(token, action, queryKeyValue, values) {
     const payload = await response.json().catch(() => ({}));
     if (response.ok) return records;
     if (response.status === 409 || response.status === 422) continue;
-    const error = new Error(payload.message || \`GitHub returned HTTP \${response.status}\`);
+    const error = new Error(payload.message || 'GitHub returned HTTP ' + response.status);
     error.status = response.status;
     throw error;
   }
@@ -215,11 +215,11 @@ async function updateRecords(token, action, queryKeyValue, values) {
 }
 
 async function getRecords() {
-  const response = await fetch(\`\${RAW_URL}?v=\${Date.now()}\`, {
+  const response = await fetch(RAW_URL + '?v=' + Date.now(), {
     headers: { Accept: 'text/plain' },
     cf: { cacheTtl: 0, cacheEverything: false }
   });
-  if (!response.ok) throw new Error(\`Could not read the shared GitHub file (HTTP \${response.status}).\`);
+  if (!response.ok) throw new Error('Could not read the shared GitHub file (HTTP ' + response.status + ').');
   return parseRecords(await response.text());
 }
 
