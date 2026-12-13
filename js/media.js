@@ -229,16 +229,26 @@ function lyricTextFromLooseText(raw,track=''){
  const compact=out.filter(Boolean).join('\n').trim();
  return nonEmpty(out)>=4&&compact.length>=60?compact:'';
 }
-function youtubeSourceRank(v,artist,track){
+function isKoreanColorCodedLyricsVideo(video){
+ const title=String(video?.title||'');
+ return /color coded lyrics?/i.test(title)&&
+  /\b(?:eng|english)\b/i.test(title)&&
+  /\b(?:rom|romanized?|romanization)\b/i.test(title)&&
+  /\b(?:han|hangul)\b/i.test(title)&&
+  /가사/u.test(title);
+}
+function youtubeSourceRank(v,artist,track,language='en'){
  const channel=norm(v.author),targets=artistSearchNames(artist).map(norm).filter(Boolean),title=norm(v.title),trackName=norm(track);
  const artistChannel=targets.some(target=>channel===target||channel.startsWith(target+' official')||channel.startsWith(target+' vevo'));
  const artistTopic=targets.some(target=>channel===target+' topic');
  const mentionsArtist=targets.some(target=>channel.includes(target));
+ const colorCodedKorean=language==='ko'&&isKoreanColorCodedLyricsVideo(v);
  const lyricVideo=/\blyric(?:s)? video\b/.test(title);
  const officialLyric=lyricVideo&&(/\bofficial\b/.test(title)||artistChannel||artistTopic||v.verified);
  const officialAudio=/\bofficial (?:audio|music video|video)\b/.test(title);
  let score=0,label='Other matching video';
- if(officialLyric){score=artistChannel?160:(v.verified?150:120);label='Official lyric video'}
+ if(colorCodedKorean){score=260;label='Color-coded lyrics · Eng/Rom/Han'}
+ else if(officialLyric){score=artistChannel?160:(v.verified?150:120);label='Official lyric video'}
  else if(artistChannel){score=130;label='Artist channel'}
  else if(officialAudio&&(v.verified||artistChannel||mentionsArtist)){score=108;label='Official video'}
  else if(artistTopic){score=105;label='Artist Topic channel'}
@@ -247,17 +257,27 @@ function youtubeSourceRank(v,artist,track){
  const junk=/\b(?:karaoke|instrumental|cover|reaction|reacts|review|tutorial|meaning explained|nightcore|slowed(?:\s*\+\s*reverb)?|reverb|sped up|speed up|8d audio|fan made|fanmade|dance challenge|shorts)\b/i;
  const trackTokens=trackName.split(' ').filter(x=>x.length>1);
  const titleHasTrack=!!trackName&&(title.includes(trackName)||(trackTokens.length>1&&trackTokens.every(token=>title.includes(token))));
- return{score,label,officialLyric,artistChannel,artistTopic,usable:!junk.test(v.title||'')&&titleHasTrack};
+ return{score,label,officialLyric,artistChannel,artistTopic,colorCodedKorean,usable:!junk.test(v.title||'')&&titleHasTrack};
 }
 async function renderYoutubeLyrics(track,artist,language='en'){
- const box=E('div');box.appendChild(H2('YouTube · official videos prioritized'));
- const exactQuery=`${track} ${artist}`;const searchLink='https://www.youtube.com/results?search_query='+encodeURIComponent(exactQuery);
+ const koreanSearch=language==='ko';
+ const box=E('div');box.appendChild(H2(koreanSearch?'YouTube · color-coded Korean lyrics prioritized':'YouTube · official videos prioritized'));
+ const exactQuery=koreanSearch?track+' '+artist+' Color Coded Lyrics Eng Rom Han 가사:track+' '+artist;
+ const searchLink='https://www.youtube.com/results?search_query='+encodeURIComponent(exactQuery);
  try{
-  status('Searching YouTube by track name and artist…');
+  status(koreanSearch?'Searching YouTube for color-coded Korean lyrics…':'Searching YouTube by track name and artist…');
   let videos=[];
-  for(const searchArtist of artistSearchNames(artist).slice(0,4)){
-   const candidates=await ytCandidates(track+' '+searchArtist,12);
-   const ranked=candidates.map(v=>({...v,_source:youtubeSourceRank(v,artist,track)})).filter(v=>v._source.usable);
+  const searchArtists=artistSearchNames(artist).slice(0,4);
+  const searchQueries=[];
+  if(koreanSearch){
+   searchArtists.slice(0,2).forEach(searchArtist=>{
+    searchQueries.push({query:track+' '+searchArtist+' Color Coded Lyrics Eng Rom Han 가사,targeted:true});
+   });
+  }
+  searchArtists.forEach(searchArtist=>searchQueries.push({query:track+' '+searchArtist,targeted:false}));
+  for(const search of searchQueries){
+   const candidates=await ytCandidates(search.query,search.targeted?18:12);
+   const ranked=candidates.map(v=>({...v,_source:youtubeSourceRank(v,artist,track,language)})).filter(v=>v._source.usable);
    const seen=new Set(videos.map(v=>v.id));
    ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
    if(videos.length>=5)break;
