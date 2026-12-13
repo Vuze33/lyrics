@@ -121,7 +121,7 @@ describe('text and matching helpers', () => {
       'Example song'
     );
     expect(text).toBe('First lyric line\nSecond lyric line\nThird lyric line');
-    expect(text).not.toMatch(/\\[(?:Pre-Chorus|Chorus)/);
+    expect(text).not.toContain('[Pre-Chorus');
   });
 
   it('does not rewrite normally cased text, but sentence-cases all-caps text', () => {
