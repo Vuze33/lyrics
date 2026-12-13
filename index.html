@@ -2585,7 +2585,7 @@ function isLyricSectionHeading(line){
 function stripLyricSectionHeadings(value){
  return normalizeCopyText(value);
 }
-function sentenceCaseYoutubeLyrics(value,track='',artist='',language='en'){
+function sentenceCaseYoutubeLyrics(value,language='en'){
  const text=stripLyricSectionHeadings(value);if(!text)return'';
  const locale=language||'en';
  return text.split('\n').map(line=>{
@@ -2784,7 +2784,7 @@ async function renderYoutubeLyrics(track,artist,language='en'){
    if(v._lyrics){const lyricLabel=v._lyricsSource==='Pinned comment'?'Lyrics found in pinned comment':v._lyricsSource==='Most liked comment'?'Lyrics found in most-liked comment':'Lyrics found in description';badges.appendChild(pill(lyricLabel,'good'));found=true}
    body.appendChild(badges);
    const acts=E('div','acts');acts.appendChild(A('https://www.youtube.com/watch?v='+v.id,'Open YouTube video'));
-   if(v._lyrics){const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(sentenceCaseYoutubeLyrics(v._lyrics,track,artist,language),cp);acts.appendChild(cp)}
+   if(v._lyrics){const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(sentenceCaseYoutubeLyrics(v._lyrics,language),cp);acts.appendChild(cp)}
    body.appendChild(acts);
    if(v._lyrics){const sourceLabel=v._lyricsSource==='Pinned comment'?`Lyrics from pinned comment${v._commentAuthor?' · '+v._commentAuthor:''}`:v._lyricsSource==='Most liked comment'?`Lyrics from most-liked comment${v._commentAuthor?' · '+v._commentAuthor:''}`:'Lyrics from video description';const label=E('div','muted',sourceLabel);const pre=E('pre','description-lyrics');pre.textContent=normalizeCopyText(v._lyrics);body.append(label,pre)}
    const fullDescription=descriptionToText(v.description);
