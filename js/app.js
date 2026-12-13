@@ -225,8 +225,16 @@ function stopSearch(){
  $('#go').disabled=true;
  session.controller.abort();
 }
+let imeEnterPending=false;
+['track','artist'].forEach(id=>$('#'+id).addEventListener('keydown',event=>{
+ if(event.key==='Enter'&&(event.isComposing||event.keyCode===229)){
+  imeEnterPending=true;
+  setTimeout(()=>{imeEnterPending=false},0);
+ }
+}));
 $('#searchForm').addEventListener('submit',e=>{
  e.preventDefault();
+ if(imeEnterPending||e.isComposing)return;
  if(runningSearch){if(!runningSearch.stopped)stopSearch();return}
  run();
 });
