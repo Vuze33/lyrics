@@ -13,12 +13,6 @@ async function run(){
  const out=$('#out');out.replaceChildren();activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};
  try{
   assertSearchActive(session);
-  if(CONTAINS_API_URL){
-   status('Loading shared Contains marks…');
-   try{await loadSharedContainsMarks(true)}
-   catch(error){status('Shared Contains marks could not be loaded: '+(error?.message||'request failed'))}
-   assertSearchActive(session);
-  }
   status('Resolving artist name and aliases…');
   activeSearch.artistIdentity=await resolveArtistIdentity(queryArtist).catch(error=>{if(session.stopped)throw error;return{id:'',canonical:artist,names:[artist],aliases:[]}});
   assertSearchActive(session);
@@ -176,13 +170,12 @@ async function run(){
    if(key)mergedBooklets.set(key,{...item,key});
   });
   const sorted=[...mergedBooklets.values()].sort((a,b)=>
-   (Number(hasSavedMark(b.key))-Number(hasSavedMark(a.key)))||
    (Number(!!b.booklet)-Number(!!a.booklet))||
    String(a.title||'').localeCompare(String(b.title||''))
   );
   if(sorted.length){
    const art=E('div');art.appendChild(H2(`Booklet scans · Cover Art Archive (${sorted.length})`));
-   const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid);bookletSlot.appendChild(art);
+   const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i)));art.appendChild(grid);bookletSlot.appendChild(art);
   }
 
   let dcardResult={items:[],checked:0,matchedPosts:0,error:null};
@@ -201,7 +194,7 @@ async function run(){
     :'Dcard lyric-card images'));
    if(dcardResult.items.length){
     const grid=E('div','grid');
-    dcardResult.items.forEach(item=>grid.appendChild(bookletCard(item,true)));
+    dcardResult.items.forEach(item=>grid.appendChild(bookletCard(item)));
     section.appendChild(grid);
    }else{
     const rateLimited=Number(dcardResult.error?.status)===429||/HTTP 429/.test(String(dcardResult.error?.message||''));
@@ -276,7 +269,7 @@ async function run(){
    if(originalItems.length){
     const originalSection=E('section');
     originalSection.appendChild(H2(coverHeading+' · MusicBrainz booklet scans'));
-    const grid=E('div','grid');originalItems.forEach(item=>grid.appendChild(bookletCard(item,true)));
+    const grid=E('div','grid');originalItems.forEach(item=>grid.appendChild(bookletCard(item)));
     originalSection.appendChild(grid);
     bookletSlot.appendChild(originalSection);
    }
