@@ -345,7 +345,7 @@ describe('Dcard lyric-card discovery', () => {
       '內容物 五大送的卡',
       '歌詞卡',
       '個人認為有點大張，下次可以弄小張一點'
-    ].join('\\n');
+    ].join('\n');
     expect(helpers.dcardPostRelevant(
       post,
       '달라달라 (dalla dalla)',
@@ -357,7 +357,7 @@ describe('Dcard lyric-card discovery', () => {
   it('rejects an unrelated artist even when a post contains a lyric-card label', () => {
     const { helpers } = createHarness();
     expect(helpers.dcardPostRelevant(
-      '# Album unboxing\\n歌詞卡',
+      '# Album unboxing\n歌詞卡',
       '달라달라',
       'ITZY',
       []
