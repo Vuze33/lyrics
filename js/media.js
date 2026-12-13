@@ -234,11 +234,11 @@ function youtubeSourceRank(v,artist,track,language='en'){
  const artistChannel=targets.some(target=>channel===target||channel.startsWith(target+' official')||channel.startsWith(target+' vevo'));
  const artistTopic=targets.some(target=>channel===target+' topic');
  const mentionsArtist=targets.some(target=>channel.includes(target));
- const lyricTitle=/\blyrics?\b|가사/u.test(String(v.title||''));
- const officialLyric=lyricTitle&&(/\bofficial\b/.test(title)||artistChannel||artistTopic||v.verified);
+ const lyricsVideo=/\blyrics?\b/i.test(String(v.title||''));
+ const officialLyric=lyricsVideo&&(/\bofficial\b/.test(title)||artistChannel||artistTopic||v.verified);
  const officialAudio=/\bofficial (?:audio|music video|video)\b/.test(title);
  let score=0,label='Other matching video';
- if(language==='ko'&&lyricTitle){score=230;label='Lyrics video'}
+ if(language==='ko'&&lyricsVideo){score=230;label='Lyrics video'}
  else if(officialLyric){score=160;label='Official lyric video'}
  else if(artistChannel){score=130;label='Artist channel'}
  else if(officialAudio&&(v.verified||artistChannel||mentionsArtist)){score=108;label='Official video'}
@@ -248,22 +248,20 @@ function youtubeSourceRank(v,artist,track,language='en'){
  const junk=/\b(?:karaoke|instrumental|cover|reaction|reacts|review|tutorial|meaning explained|nightcore|slowed(?:\s*\+\s*reverb)?|reverb|sped up|speed up|8d audio|fan made|fanmade|dance challenge|shorts)\b/i;
  const trackTokens=trackName.split(' ').filter(x=>x.length>1);
  const titleHasTrack=!!trackName&&(title.includes(trackName)||(trackTokens.length>1&&trackTokens.every(token=>title.includes(token))));
- return{score,label,officialLyric,artistChannel,artistTopic,lyricTitle,usable:!junk.test(v.title||'')&&titleHasTrack};
+ return{score,label,officialLyric,artistChannel,artistTopic,lyricsVideo,usable:!junk.test(v.title||'')&&titleHasTrack};
 }
 async function renderYoutubeLyrics(track,artist,language='en'){
  const koreanSearch=language==='ko';
- const box=E('div');box.appendChild(H2(koreanSearch?'YouTube · lyrics prioritized':'YouTube · official videos prioritized'));
- const exactQuery=koreanSearch?track+' '+artist+' lyrics 가사':track+' '+artist;
+ const box=E('div');box.appendChild(H2('YouTube'));
+ const exactQuery=koreanSearch?track+' '+artist+' lyrics':track+' '+artist;
  const searchLink='https://www.youtube.com/results?search_query='+encodeURIComponent(exactQuery);
  try{
-  status(koreanSearch?'Searching YouTube for lyric videos…':'Searching YouTube by track name and artist…');
+  status('Searching YouTube by track name and artist…');
   let videos=[];
   const searchArtists=artistSearchNames(artist).slice(0,4);
   const searchQueries=[];
   if(koreanSearch){
-   searchArtists.slice(0,2).forEach(searchArtist=>{
-    searchQueries.push({query:track+' '+searchArtist+' lyrics 가사',targeted:true});
-   });
+   searchArtists.slice(0,2).forEach(searchArtist=>searchQueries.push({query:track+' '+searchArtist+' lyrics',targeted:true}));
   }
   searchArtists.forEach(searchArtist=>searchQueries.push({query:track+' '+searchArtist,targeted:false}));
   for(const search of searchQueries){
@@ -271,7 +269,12 @@ async function renderYoutubeLyrics(track,artist,language='en'){
    const ranked=candidates.map(v=>({...v,_source:youtubeSourceRank(v,artist,track,language)})).filter(v=>v._source.usable);
    const seen=new Set(videos.map(v=>v.id));
    ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
-   if(videos.length>=5)break;
+   if(videos.length>=8)break;
+  }
+  if(koreanSearch){
+   videos=videos.filter(v=>v._source.lyricsVideo);
+   videos.sort((a,b)=>Number(b.views||0)-Number(a.views||0));
+   videos=videos.slice(0,1);
   }
   videos.forEach(v=>{v._lyrics=lyricTextFromLooseText(v.description,track);v._lyricsSource=v._lyrics?'Video description':'';});
   videos=videos.filter(v=>v._source.usable);
