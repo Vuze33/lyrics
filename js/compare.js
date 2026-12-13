@@ -1,0 +1,253 @@
+'use strict';
+function createCompareWidget(){
+ const widget=E('details','compare-widget');
+ widget.innerHTML=
+  '<summary>Compare lyrics</summary>'+
+  '<div class="compare-body">'+
+   '<div class="compare-input-grid">'+
+    '<section class="compare-side"><div class="compare-side-head">Lyrics A <span class="compare-count" data-count="a">0 characters</span></div><textarea class="compare-textarea" data-input="a" placeholder="Paste lyrics A…" spellcheck="false"></textarea></section>'+
+    '<section class="compare-side"><div class="compare-side-head">Lyrics B <span class="compare-count" data-count="b">0 characters</span></div><textarea class="compare-textarea" data-input="b" placeholder="Paste lyrics B…" spellcheck="false"></textarea></section>'+
+   '</div>'+
+   '<div class="compare-controls">'+
+    '<button type="button" class="compare-primary" data-action="compare">Compare</button>'+
+    '<button type="button" data-action="swap">Swap A ↔ B</button>'+
+    '<button type="button" data-action="copy">Copy comparison</button>'+
+    '<button type="button" data-action="clear">Clear</button>'+
+    '<label class="compare-option"><input type="checkbox" data-option="case"> Ignore case</label>'+
+    '<label class="compare-option"><input type="checkbox" data-option="space"> Ignore whitespace</label>'+
+    '<label class="compare-option"><input type="checkbox" data-option="punct"> Ignore punctuation</label>'+
+    '<label class="compare-option"><input type="checkbox" data-option="marks" checked> Show whitespace marks</label>'+
+   '</div>'+
+   '<div class="compare-summary" data-stats></div>'+
+   '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span><i class="compare-swatch" style="background:#fff3d6"></i>Extra repeat / placement-neutral</span><span>· space　⇥ tab　↵ line break</span></div>'+
+   '<div class="compare-diff-grid">'+
+    '<section class="compare-diff-panel"><div class="compare-diff-title">A — original <span class="compare-diff-count" data-diff-count="a"></span></div><div class="compare-output" data-output="a"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
+    '<section class="compare-diff-panel"><div class="compare-diff-title">B — comparison <span class="compare-diff-count" data-diff-count="b"></span></div><div class="compare-output" data-output="b"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
+   '</div>'+
+   '<div class="compare-change-list"><div class="compare-change-head">Exact change list <span class="compare-diff-count" data-change-total></span></div><div class="compare-change-items" data-change-items><span class="empty">Differences will appear here.</span></div></div>'+
+  '</div>';
+
+ const q=s=>widget.querySelector(s);
+ const inputA=q('[data-input="a"]'),inputB=q('[data-input="b"]');
+ const outputA=q('[data-output="a"]'),outputB=q('[data-output="b"]');
+ const stats=q('[data-stats]'),changeItems=q('[data-change-items]');
+ const segmenter=(typeof Intl!=='undefined'&&Intl.Segmenter)?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
+ const split=text=>segmenter?Array.from(segmenter.segment(text),x=>x.segment):Array.from(text);
+ let lastOps=[],hasCompared=false;
+ function count(){
+  q('[data-count="a"]').textContent=split(inputA.value).length.toLocaleString()+' characters';
+  q('[data-count="b"]').textContent=split(inputB.value).length.toLocaleString()+' characters';
+ }
+ function tokenKey(token){
+  let value=token;
+  if(q('[data-option="case"]').checked)value=value.toLocaleLowerCase();
+  if(q('[data-option="space"]').checked&&/^\s+$/u.test(value))return '\u0000IGNORED_SPACE';
+  if(q('[data-option="punct"]').checked&&/^\p{P}+$/u.test(value))return '\u0000IGNORED_PUNCT';
+  return value;
+ }
+ function backtrack(trace,a,b){
+  let x=a.length,y=b.length,ops=[];
+  for(let d=trace.length-1;d>=0;d--){
+   const v=trace[d],k=x-y;let prevK;
+   if(k===-d||(k!==d&&(v.get(k-1)??-Infinity)<(v.get(k+1)??-Infinity)))prevK=k+1;
+   else prevK=k-1;
+   const prevX=v.get(prevK)??0,prevY=prevX-prevK;
+   while(x>prevX&&y>prevY){ops.push({t:'eq',a:a[x-1],b:b[y-1]});x--;y--}
+   if(d===0)break;
+   if(x===prevX){ops.push({t:'add',s:b[y-1]});y--}
+   else{ops.push({t:'del',s:a[x-1]});x--}
+  }
+  return ops.reverse();
+ }
+ function makeDiff(a,b){
+  const n=a.length,m=b.length,max=n+m,v=new Map([[1,0]]),trace=[];
+  for(let d=0;d<=max;d++){
+   trace.push(new Map(v));
+   for(let k=-d;k<=d;k+=2){
+    let x;
+    if(k===-d||(k!==d&&(v.get(k-1)??-Infinity)<(v.get(k+1)??-Infinity)))x=v.get(k+1)??0;
+    else x=(v.get(k-1)??0)+1;
+    let y=x-k;
+    while(x<n&&y<m&&tokenKey(a[x])===tokenKey(b[y])){x++;y++}
+    v.set(k,x);
+    if(x>=n&&y>=m)return backtrack(trace,a,b);
+   }
+  }
+  return [];
+ }
+ function esc(text){return String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+ function visible(token){
+  if(!q('[data-option="marks"]').checked)return esc(token);
+  if(token===' ')return '<span class="compare-ws" title="Space">·</span>';
+  if(token==='\t')return '<span class="compare-ws" title="Tab">⇥</span>';
+  if(token==='\n')return '<span class="compare-ws" title="Line feed">↵</span>\n';
+  if(token==='\r')return '<span class="compare-ws" title="Carriage return">␍</span>';
+  if(token==='\r\n')return '<span class="compare-ws" title="CRLF line ending">␍↵</span>\n';
+  if(/^\s+$/u.test(token))return '<span class="compare-ws">'+esc(token).replace(/ /g,'·').replace(/\t/g,'⇥')+'</span>';
+  return esc(token);
+ }
+ function buildLineStates(a,b){
+  const ranges=tokens=>{
+   const out=[];let start=0;
+   for(let i=0;i<tokens.length;i++){
+    if(tokens[i]==='\n'||tokens[i]==='\r'||tokens[i]==='\r\n'){
+     out.push({start,end:i,fullEnd:i+1});start=i+1;
+    }
+   }
+   if(start<tokens.length||!out.length)out.push({start,end:tokens.length,fullEnd:tokens.length});
+   return out;
+  };
+  const lineKey=(tokens,range)=>tokens.slice(range.start,range.end).map(token=>{
+   let value=token;
+   if(q('[data-option="case"]').checked)value=value.toLocaleLowerCase();
+   if(q('[data-option="space"]').checked&&/^\s+$/u.test(value))return '';
+   if(q('[data-option="punct"]').checked&&/^\p{P}+$/u.test(value))return '';
+   return value;
+  }).join('');
+  const classify=(own,other)=>{
+   const otherCounts=new Map();
+   ranges(other).forEach(range=>{
+    const key=lineKey(other,range);if(key)otherCounts.set(key,(otherCounts.get(key)||0)+1);
+   });
+   const ownCounts=new Map(),status=new Array(own.length).fill('changed'),lineStart=new Array(own.length).fill(0);
+   ranges(own).forEach(range=>{
+    const key=lineKey(own,range);
+    const occurrence=key?(ownCounts.set(key,(ownCounts.get(key)||0)+1),ownCounts.get(key)):0;
+    const available=key?(otherCounts.get(key)||0):0;
+    const state=!key?'changed':occurrence<=available?'matched':available>0?'duplicate':'changed';
+    for(let i=range.start;i<range.fullEnd;i++){status[i]=state;lineStart[i]=range.start}
+   });
+   return{status,lineStart};
+  };
+  return{a:classify(a,b),b:classify(b,a)};
+ }
+ function renderSide(ops,side,lineState){
+  let html='',marked=0;const softLines=new Set();let cursor=0;
+  const isA=side==='a';
+  for(const op of ops){
+   if(op.t==='eq'){html+=visible(isA?op.a:op.b);cursor++}
+   else if((isA&&op.t==='del')||(!isA&&op.t==='add')){
+    const state=lineState.status[cursor]||'changed';
+    const line=lineState.lineStart[cursor]??cursor;cursor++;
+    if(state==='matched'){html+=visible(op.s);continue}
+    if(state==='duplicate'){
+     html+='<span class="compare-soft">'+visible(op.s)+'</span>';softLines.add(line);continue;
+    }
+    html+='<span class="'+(isA?'compare-removed':'compare-added')+'">'+visible(op.s)+'</span>';marked++;
+   }
+  }
+  return{html,marked,softLines:softLines.size};
+ }
+ function advance(pos,token){return token==='\r\n'||token==='\n'||token==='\r'?{line:pos.line+1,col:1}:{line:pos.line,col:pos.col+1}}
+ function showToken(text){return split(text).map(ch=>ch===' '?'·':ch==='\t'?'⇥':ch==='\n'?'↵':ch==='\r'?'␍':ch==='\r\n'?'␍↵':ch).join('')}
+ function renderChanges(ops,lineStates){
+  changeItems.replaceChildren();
+  let posA={line:1,col:1},posB={line:1,col:1},cursorA=0,cursorB=0,groups=[],ignoredMoved=0;
+  for(let i=0;i<ops.length;){
+   if(ops[i].t==='eq'){
+    posA=advance(posA,ops[i].a);posB=advance(posB,ops[i].b);cursorA++;cursorB++;i++;continue;
+   }
+   const startA={...posA},startB={...posB},del=[],add=[],delSoft=[],addSoft=[];
+   while(i<ops.length&&ops[i].t!=='eq'){
+    const op=ops[i++];
+    if(op.t==='del'){
+     const state=lineStates.a.status[cursorA]||'changed';cursorA++;
+     if(state==='matched')ignoredMoved++;
+     else if(state==='duplicate')delSoft.push(op.s);
+     else del.push(op.s);
+     posA=advance(posA,op.s);
+    }else{
+     const state=lineStates.b.status[cursorB]||'changed';cursorB++;
+     if(state==='matched')ignoredMoved++;
+     else if(state==='duplicate')addSoft.push(op.s);
+     else add.push(op.s);
+     posB=advance(posB,op.s);
+    }
+   }
+   if(del.length||add.length||delSoft.length||addSoft.length)groups.push({startA,startB,del:del.join(''),add:add.join(''),delSoft:delSoft.join(''),addSoft:addSoft.join('')});
+  }
+  q('[data-change-total]').textContent=groups.length?groups.length+' difference group(s)':'';
+  if(!groups.length){
+   changeItems.appendChild(E('span','empty',ignoredMoved?'No text changes. Matching lines are treated as the same regardless of placement.':'No differences found. The texts are identical.'));
+   return{ignoredMoved};
+  }
+  groups.forEach((group,index)=>{
+   const row=E('div','compare-change-item');
+   const onlySoft=!group.del&&!group.add;
+   row.appendChild(E('strong','',onlySoft?'Repeat-count difference '+(index+1):'Difference '+(index+1)));
+   if(group.del){
+    const line=E('div');line.appendChild(E('span','compare-pos','A · line '+group.startA.line+', column '+group.startA.col+' — removed: '));
+    line.appendChild(E('span','compare-minus',showToken(group.del)));row.appendChild(line);
+   }
+   if(group.add){
+    const line=E('div');line.appendChild(E('span','compare-pos','B · line '+group.startB.line+', column '+group.startB.col+' — added: '));
+    line.appendChild(E('span','compare-plus',showToken(group.add)));row.appendChild(line);
+   }
+   if(group.delSoft){
+    const line=E('div');line.appendChild(E('span','compare-pos','A · extra occurrence: '));
+    line.appendChild(E('span','compare-soft-change',showToken(group.delSoft)));row.appendChild(line);
+   }
+   if(group.addSoft){
+    const line=E('div');line.appendChild(E('span','compare-pos','B · extra occurrence: '));
+    line.appendChild(E('span','compare-soft-change',showToken(group.addSoft)));row.appendChild(line);
+   }
+   changeItems.appendChild(row);
+  });
+  return{ignoredMoved};
+ }
+ function plainSide(ops,side){
+  let text='';
+  for(const op of ops){
+   if(op.t==='eq')text+=side==='a'?op.a:op.b;
+   else if((side==='a'&&op.t==='del')||(side==='b'&&op.t==='add'))text+=op.s;
+  }
+  return text;
+ }
+ function compare(){
+  const a=split(inputA.value),b=split(inputB.value);
+  if(!inputA.value&&!inputB.value){
+   lastOps=[];hasCompared=false;
+   outputA.innerHTML=outputB.innerHTML='<span class="empty">Paste both lyrics and press Compare.</span>';
+   changeItems.innerHTML='<span class="empty">Differences will appear here.</span>';
+   q('[data-change-total]').textContent='';stats.textContent='';
+   q('[data-diff-count="a"]').textContent='';q('[data-diff-count="b"]').textContent='';
+   return;
+  }
+  lastOps=makeDiff(a,b);hasCompared=true;
+  const lineStates=buildLineStates(a,b);
+  const ra=renderSide(lastOps,'a',lineStates.a),rb=renderSide(lastOps,'b',lineStates.b);
+  outputA.innerHTML=ra.html||'<span class="empty">(empty)</span>';
+  outputB.innerHTML=rb.html||'<span class="empty">(empty)</span>';
+  const changeInfo=renderChanges(lastOps,lineStates);
+  const removed=ra.marked,added=rb.marked,repeated=ra.softLines+rb.softLines;
+  stats.textContent='A: '+a.length.toLocaleString()+' · B: '+b.length.toLocaleString()+' characters · '+removed+' removed · '+added+' added'+(repeated?' · '+repeated+' extra repeated line(s)':'')+(changeInfo.ignoredMoved?' · line placement ignored':'')+(removed===0&&added===0&&repeated===0?' · No text changes':'');
+  q('[data-diff-count="a"]').textContent=removed?removed+' removed':'';
+  q('[data-diff-count="b"]').textContent=added?added+' added':'';
+ }
+ function clear(){
+  inputA.value='';inputB.value='';count();compare();
+  stats.textContent='';
+ }
+ async function copy(){
+  const text='=== LYRICS A ===\n'+plainSide(lastOps,'a')+'\n\n=== LYRICS B ===\n'+plainSide(lastOps,'b');
+  const button=q('[data-action="copy"]');
+  try{await navigator.clipboard.writeText(text);button.textContent='Copied'}
+  catch(e){
+   const ta=E('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+   try{document.execCommand('copy');button.textContent='Copied'}catch(_){button.textContent='Copy unavailable'}
+   ta.remove();
+  }
+  setTimeout(()=>{button.textContent='Copy comparison'},1800);
+ }
+ inputA.addEventListener('input',count);inputB.addEventListener('input',count);
+ q('[data-action="compare"]').addEventListener('click',compare);
+ q('[data-action="swap"]').addEventListener('click',()=>{const value=inputA.value;inputA.value=inputB.value;inputB.value=value;count();compare()});
+ q('[data-action="clear"]').addEventListener('click',clear);
+ q('[data-action="copy"]').addEventListener('click',copy);
+ widget.querySelectorAll('[data-option]').forEach(el=>el.addEventListener('change',()=>{if(hasCompared||inputA.value||inputB.value)compare()}));
+ count();
+ return widget;
+}
+$('#compareMount').appendChild(createCompareWidget());
+
+
