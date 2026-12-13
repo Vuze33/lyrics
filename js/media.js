@@ -138,7 +138,7 @@ async function detailSet(sr){
  const rows=await Promise.all(sr.videos.map(async v=>{try{return await ytDetail(sr.base,sr.provider,v)}catch(e){return searchVideoFallback(v,sr.provider,sr.base)}}));
  return rows.filter(x=>x&&x.id);
 }
-async async function ytCandidates(query,limit=8,detailLimit=4){
+async function ytCandidates(query,limit=8,detailLimit=4){
  const searches=await Promise.allSettled([invidiousSearch(query,limit),pipedSearch(query,limit)]);
  const available=searches.filter(x=>x.status==='fulfilled').map(x=>x.value);
  const byId=new Map();
