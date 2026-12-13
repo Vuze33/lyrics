@@ -1,26 +1,84 @@
 'use strict';
-async function mb(path){
- const wait=1500-(Date.now()-mbLast);
- if(wait>0)await sleep(wait);
- mbLast=Date.now();
+let mbQueue=Promise.resolve();
+const mbResponseCache=new Map();
+function readMbCache(path){
+ const cached=mbResponseCache.get(path);
+ if(cached&&cached.expires>Date.now())return cached.value;
+ try{
+  const stored=JSON.parse(sessionStorage.getItem('vbf_mb_'+encodeURIComponent(path))||'null');
+  if(stored&&stored.expires>Date.now()){
+   mbResponseCache.set(path,stored);
+   return stored.value;
+  }
+  if(stored)sessionStorage.removeItem('vbf_mb_'+encodeURIComponent(path));
+ }catch(_){}
+ return null;
+}
+function writeMbCache(path,value){
+ const entry={value,expires:Date.now()+6*60*60*1000};
+ mbResponseCache.set(path,entry);
+ try{sessionStorage.setItem('vbf_mb_'+encodeURIComponent(path),JSON.stringify(entry))}catch(_){}
+}
+function retryAfterMs(response){
+ const value=response.headers?.get('Retry-After');
+ if(!value)return 0;
+ const seconds=Number(value);
+ if(Number.isFinite(seconds)&&seconds>=0)return Math.min(seconds*1000,120000);
+ const date=Date.parse(value);
+ return Number.isFinite(date)?Math.max(0,Math.min(date-Date.now(),120000)):0;
+}
+function mb(path){
+ const task=mbQueue.then(()=>mbRequest(path));
+ mbQueue=task.then(()=>undefined,()=>undefined);
+ return task;
+}
+async function mbRequest(path){
+ const cached=readMbCache(path);
+ if(cached!==null)return cached;
  const url='https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json';
  let lastError=null;
  for(let attempt=0;attempt<4;attempt++){
+  const wait=Math.max(0,1500-(Date.now()-mbLast));
+  if(wait)await sleep(wait);
+  mbLast=Date.now();
+  let retryDelay=0;
   for(const requestUrl of [url,'https://proxy.cors.dev/'+url]){
+   const parentSignal=runningSearch?.controller?.signal||null;
+   const controller=typeof AbortController!=='undefined'?new AbortController():null;
+   let timer=null,onAbort=null,timedOut=false;
+   if(controller){
+    timer=setTimeout(()=>{timedOut=true;controller.abort()},12000);
+    if(parentSignal){
+     if(parentSignal.aborted)controller.abort();
+     else{onAbort=()=>controller.abort();parentSignal.addEventListener('abort',onAbort,{once:true})}
+    }
+   }
    try{
-    const response=await fetch(requestUrl,{headers:{Accept:'application/json'},cache:'no-store',...(runningSearch?.controller?.signal?{signal:runningSearch.controller.signal}:{})});
-    if(response.status===404)return null;
+    const response=await fetch(requestUrl,{headers:{Accept:'application/json'},...(controller?{signal:controller.signal}:{})});
+    if(response.status===404){writeMbCache(path,null);return null}
+    if(response.status===429||response.status===503){
+     retryDelay=retryAfterMs(response)||1500*(attempt+1);
+     lastError=new Error('MusicBrainz rate limit or temporary overload (HTTP '+response.status+').');
+     break;
+    }
     if(!response.ok){lastError=new Error('MusicBrainz HTTP '+response.status);continue}
     const data=await response.json();
     if(data?.error||data?.errors){lastError=new Error(String(data.error||data.errors));continue}
+    writeMbCache(path,data);
     return data;
-   }catch(error){if(runningSearch?.controller?.signal?.aborted)throw error;lastError=error}
+   }catch(error){
+    if(parentSignal?.aborted){const stopped=new Error('Search stopped');stopped.name='AbortError';throw stopped}
+    lastError=timedOut?new Error('MusicBrainz did not respond within 12 seconds.'):error;
+   }finally{
+    if(timer)clearTimeout(timer);
+    if(onAbort)parentSignal.removeEventListener('abort',onAbort);
+   }
   }
-  if(attempt<3)await sleep(1400*(attempt+1));
+  if(attempt<3)await sleep(retryDelay||1400*(attempt+1));
  }
  throw lastError||new Error('MusicBrainz did not answer. Try again shortly.');
 }
-const q=s=>'"'+String(s).replace(/["\\]/g,'\\$&')+'"';
+const q=s=>'"'+String(s).replace(/[+\-!(){}\[\]^"~*?:\\/]/g,'\\$&')+'"';
 
 const artistIdentityCache=new Map();
 const artistNameStopWords=new Set(['de','del','la','las','el','los','y','the','of','and','a','an','da','das','do','dos','di','du','le','les','van','von']);
