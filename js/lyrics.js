@@ -93,22 +93,6 @@ async function copyText(t,b){
  copyFeedbackTimers.set(b,timer);
 }
 
-function jsonpRequest(url,timeout=10000,callbackParam='callback'){
- return new Promise((resolve,reject)=>{
-  const callback='__lyricsJsonp_'+Date.now()+'_'+Math.random().toString(36).slice(2);
-  const u=new URL(url);u.searchParams.set(callbackParam,callback);
-  const script=document.createElement('script');let settled=false;
-  const finish=(err,value)=>{
-   if(settled)return;settled=true;clearTimeout(timer);script.onerror=null;script.remove();
-   try{delete window[callback]}catch(_){window[callback]=undefined}
-   if(err)reject(err);else resolve(value);
-  };
-  const timer=setTimeout(()=>finish(new Error('JSONP request timed out.')),timeout);
-  window[callback]=data=>finish(null,data);
-  script.async=true;script.onerror=()=>finish(new Error('JSONP source could not be loaded.'));script.src=u.toString();
-  document.head.appendChild(script);
- });
-}
 function providerTextClean(value){
  return String(value||'').replace(/\r\n?/g,'\n').replace(/[\u200e\u200f\u200b\ufeff]/g,'')
   .split('\n').map(x=>x.replace(/\u00a0/g,' ').trim()).filter(Boolean).join('\n').trim();
@@ -460,28 +444,23 @@ async function letrasMusSearchForArtist(track,artist,searchArtist){
  if(!q)return null;
  const solrUrl='https://solr.sscdn.co/letras/m1/?'+new URLSearchParams({q,wt:'json'});
  let data=null,lastError=null;
- lyricDiag('Letras.mus.br','Solr search started');
- try{data=await jsonpRequest(solrUrl,9000,'json.wrf')}
- catch(jsonpError){
-  lastError=jsonpError;
-  lyricDiag('Letras.mus.br','JSONP failed; retrying JSON endpoint',jsonpError);
-  try{data=await fetchJSON(solrUrl,{},6500)}
-  catch(jsonError){
-   lastError=jsonError;
-   lyricDiag('Letras.mus.br','Direct JSON request failed; trying CORS proxy',jsonError);
+ lyricDiag('Letras.mus.br','Solr JSON search started');
+ try{data=await fetchJSON(solrUrl,{headers:{Accept:'application/json'}},6500)}
+ catch(jsonError){
+  lastError=jsonError;
+  lyricDiag('Letras.mus.br','Direct JSON request failed; trying indexed fallback',jsonError);
+  try{
+   const raw=await fetchText('https://r.jina.ai/'+solrUrl,{headers:{Accept:'application/json'}},14000);
+   data=parseLetrasMusSolrResponse(raw);
+  }catch(readerError){
+   lastError=readerError;
+   lyricDiag('Letras.mus.br','Reader lookup failed; trying the alternate public endpoint',readerError);
    try{
-    const raw=await fetchText('https://r.jina.ai/'+solrUrl,{headers:{Accept:'application/json'}},14000);
+    const raw=await fetchText('https://proxy.cors.dev/'+solrUrl,{headers:{Accept:'application/json'}},13000);
     data=parseLetrasMusSolrResponse(raw);
-   }catch(readerError){
-    lastError=readerError;
-    lyricDiag('Letras.mus.br','Jina Reader Solr request failed; trying CORS proxy',readerError);
-    try{
-     const raw=await fetchText('https://proxy.cors.dev/'+solrUrl,{headers:{Accept:'application/json'}},13000);
-     data=parseLetrasMusSolrResponse(raw);
-    }catch(proxyError){
-     lastError=proxyError;
-     lyricDiag('Letras.mus.br','Solr JSONP, JSON, Jina Reader, and CORS proxy requests failed',proxyError);
-    }
+   }catch(proxyError){
+    lastError=proxyError;
+    lyricDiag('Letras.mus.br','Direct and alternate JSON requests failed',proxyError);
    }
   }
  }
@@ -1037,7 +1016,7 @@ async function fetchJsonWithCors(url,timeout=14000){
    for(const candidate of candidates){
     try{return JSON.parse(candidate.replace(/^\uFEFF/,''))}catch(_){}
    }
-   throw new Error('The source returned an invalid JSON/JSONP response.');
+   throw new Error('The source returned an invalid JSON response.');
   }catch(error){lastError=error}
  }
  throw lastError||new Error('JSON source could not be fetched.');
@@ -2085,8 +2064,3 @@ async function searchAdditionalLyrics(track,artist,language='en'){
  }));
  return{box:renderAdditionalLyrics(results,checks),lyrics:results.map(x=>x.lyrics).filter(Boolean),results,checks};
 }
-
-
-const INVIDIOUS=['https://inv.nadeko.net','https://invidious.nerdvpn.de','https://yt.chocolatemoo53.com','https://invidious.tiekoetter.com'];
-const PIPED=['https://pipedapi.kavin.rocks','https://pipedapi.leptons.xyz','https://pipedapi.nosebs.ru','https://pipedapi-libre.kavin.rocks','https://pipedapi.adminforge.de','https://piped-api.privacy.com.de'];
-async 
