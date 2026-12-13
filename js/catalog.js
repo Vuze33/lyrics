@@ -897,7 +897,7 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
    }
   }catch(_){}
  }
- return{items,checked:candidates.size,matchedPosts,error:null};
+ return{items,checked:candidates.size,matchedPosts,queryCount:queries.length,error:null};
 }
 
 function renderAlbums(albums){
