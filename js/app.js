@@ -174,9 +174,6 @@ async function run(){
     dcardResult.items.forEach(item=>grid.appendChild(bookletCard(item,true)));
     section.appendChild(grid);
     bookletSlot.appendChild(section);
-   }else{
-    const note=E('div','muted','No matching Dcard lyric image was found in the available results.'); 
-    bookletSlot.appendChild(note);
    }
   }
 
