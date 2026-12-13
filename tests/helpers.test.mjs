@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings' +
+      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries' +
     '};',
     context
   );
@@ -332,6 +332,48 @@ describe('text and matching helpers', () => {
     expect(result).toHaveLength(9);
     expect(result[0].id).toBe('video-0');
     expect(context.__helpers).toBeDefined();
+  });
+});
+
+
+describe('Dcard lyric-card discovery', () => {
+  it('accepts an artist-matched album unboxing with a lyric card even without the searched track title', () => {
+    const { helpers } = createHarness();
+    const post = [
+      '#開箱 ITZY 迷你六輯 Cheshire limit edition album',
+      '內頁部分 Yeji',
+      '內容物 五大送的卡',
+      '歌詞卡',
+      '個人認為有點大張，下次可以弄小張一點'
+    ].join('\\n');
+    expect(helpers.dcardPostRelevant(
+      post,
+      '달라달라 (dalla dalla)',
+      'ITZY',
+      ['Girls Will Be Girls']
+    )).toBe(true);
+  });
+
+  it('rejects an unrelated artist even when a post contains a lyric-card label', () => {
+    const { helpers } = createHarness();
+    expect(helpers.dcardPostRelevant(
+      '# Album unboxing\\n歌詞卡',
+      '달라달라',
+      'ITZY',
+      []
+    )).toBe(false);
+  });
+
+  it('prioritizes artist-level Dcard lyric-card searches before track-only queries', () => {
+    const { helpers } = createHarness();
+    const queries = helpers.dcardSearchQueries(
+      '달라달라 (dalla dalla)',
+      'ITZY',
+      ['Girls Will Be Girls']
+    );
+    expect(queries[0]).toContain('site:dcard.tw/f/itzy');
+    expect(queries[0]).toContain('"歌詞卡"');
+    expect(queries.some(query => query.includes('"Girls Will Be Girls"'))).toBe(true);
   });
 });
 
