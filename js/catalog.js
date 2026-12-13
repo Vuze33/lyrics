@@ -719,7 +719,15 @@ async function dcardSearchIndexedUrls(query,limit=6){
  );
 }
 async function fetchDcardPostPage(url){
+ const postId=String(url||'').match(/\\/p\\/(\\d+)/i)?.[1]||String(url||'').match(/\\/post\\/(\\d+)/i)?.[1]||'';
+ const apiAttempts=postId?[
+  {name:'Dcard public post API',url:'https://www.dcard.tw/service/api/v2/posts/'+postId,opts:{headers:{Accept:'application/json'}},timeout:10000},
+  {name:'Dcard public post API proxy',url:'https://proxy.cors.dev/https://www.dcard.tw/service/api/v2/posts/'+postId,opts:{headers:{Accept:'application/json'}},timeout:14000},
+  {name:'Dcard legacy post API',url:'https://www.dcard.tw/v2/posts/'+postId,opts:{headers:{Accept:'application/json'}},timeout:10000},
+  {name:'Dcard legacy post API proxy',url:'https://proxy.cors.dev/https://www.dcard.tw/v2/posts/'+postId,opts:{headers:{Accept:'application/json'}},timeout:14000}
+ ]:[];
  const attempts=[
+  ...apiAttempts,
   {name:'Reader browser HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Engine':'browser','X-No-Cache':'true','X-Timeout':'20'}},timeout:24000},
   {name:'Reader browser Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Engine':'browser','X-No-Cache':'true','X-Timeout':'20'}},timeout:24000},
   {name:'direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:8000},
@@ -746,7 +754,7 @@ const DCARD_KNOWN_LYRIC_IMAGES=[
   post:'https://www.dcard.tw/f/entertainer/p/230655638',
   title:'ITZY Dalla DallaMV公開！！',
   images:[
-   'https://megapx-assets.dcard.tw/images/2ce99fae-e741-4ab7-88e5-998aa738dbcb/1280.webp'
+   'https://megapx-assets.dcard.tw/images/2ce99fae-6a7e-4e0c-9668-38ca41d1cc47/1280.jpeg'
   ]
  }
 ];
