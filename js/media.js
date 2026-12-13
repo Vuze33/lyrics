@@ -108,12 +108,16 @@ function normalizeCopyText(value){
   .trim();
 }
 function normalizeAdditionalLyricsText(value){
- const musical=/[\\u2669-\\u266f\\u{1D100}-\\u{1D1FF}\\u{1F3A4}-\\u{1F3B8}\\u{1F3BC}-\\u{1F3BF}\\uFE0F]/gu;
- return String(value||'').replace(musical,'').replace(/[\\u200b\\ufeff]/g,'')
-  .split(/\\r?\\n/)
-  .map(line=>line.replace(/[ \\t]{2,}/g,' ').trim())
-  .join('\\n')
-  .replace(/\\n{3,}/g,'\\n\\n')
+ const musical=/[\u2669-\u266f\u{1D100}-\u{1D1FF}\u{1F3A4}-\u{1F3B8}\u{1F3BC}-\u{1F3BF}\uFE0F]/gu;
+ return String(value||'')
+  .replace(musical,'')
+  .replace(/[\u200b\ufeff]/g,'')
+  .replace(/\u00a0/g,' ')
+  .replace(/\r\n?/g,'\n')
+  .split('\n')
+  .map(line=>line.replace(/[ \t]{2,}/g,' ').trim())
+  .join('\n')
+  .replace(/\n{3,}/g,'\n\n')
   .trim();
 }
 function isLyricSectionHeading(line){
@@ -819,32 +823,35 @@ function unboxingAlbumSearchNames(value){
  return [...new Set([base,original].filter(x=>x&&isUsableAlbumTitle(x,'',true)))];
 }
 function unboxingRelevance(video,album,artist,track=''){
- const title=norm(video.title||''),author=norm(video.author||''),description=norm((video.description||'').slice(0,5000));
+ const rawTitle=String(video.title||''),title=norm(rawTitle),author=norm(video.author||'');
  const unboxing=/\b(?:unbox(?:ing|ed)?|unpack(?:ing|ed)?)\b/i;
  const koreanUnboxing=/(?:언박싱|개봉기|앨범깡|앨범\s*개봉)/i;
- if(isBravoHitsAlbum(video.title)||isBravoHitsAlbum(video.description))return 0;
- if(!unboxing.test(video.title||'')&&!koreanUnboxing.test(video.title||''))return 0;
+ if(isBravoHitsAlbum(rawTitle)||isBravoHitsAlbum(video.description))return 0;
+ if(!unboxing.test(rawTitle)&&!koreanUnboxing.test(rawTitle))return 0;
+
  const albumWords=unboxingTokens(unboxingAlbumBase(album)||album);
  const artistVariants=artistSearchNames(artist).map(unboxingTokens).filter(words=>words.length);
  if(!artistVariants.length)return 0;
- const titleDesc=title+' '+description;
- const artistText=title+' '+author+' '+description;
- const titleDescTokens=new Set(titleDesc.split(/\s+/));
- const artistTokens=new Set(artistText.split(/\s+/));
- const titleTokens=new Set(title.split(/\s+/));
+ const titleTokens=new Set(title.split(/\s+/).filter(Boolean));
+ const artistTokens=new Set((title+' '+author).split(/\s+/).filter(Boolean));
  const artistRatio=Math.max(...artistVariants.map(words=>words.filter(word=>artistTokens.has(word)).length/words.length));
  if(artistRatio<0.75)return 0;
- if(!albumWords.length){
-  const trackWords=unboxingTokens(track);
-  const trackHits=trackWords.filter(word=>titleDescTokens.has(word)).length;
-  return 4+artistRatio*4+(trackWords.length?trackHits/trackWords.length:0)*2+Math.min(1,Number(video.views||0)/1000000);
+
+ if(albumWords.length){
+  const titleAlbumHits=albumWords.filter(word=>titleTokens.has(word)).length;
+  const titleAlbumRatio=titleAlbumHits/albumWords.length;
+  if(titleAlbumRatio<0.65)return 0;
+  return 6+titleAlbumRatio*3+artistRatio*2+(video.verified?1:0)+Math.min(1,Number(video.views||0)/1000000);
  }
- const albumHits=albumWords.filter(word=>titleDescTokens.has(word)).length;
- const albumRatio=albumHits/albumWords.length;
- const titleAlbumHits=albumWords.filter(word=>titleTokens.has(word)).length;
- const titleAlbumRatio=titleAlbumHits/albumWords.length;
- if(albumRatio<0.7||titleAlbumRatio<0.5)return 0;
- return albumRatio*4+artistRatio*4+titleAlbumRatio*2+(video.verified?1:0)+Math.min(1,Number(video.views||0)/1000000);
+
+ // Without a confirmed album title, require the searched track itself in the video title.
+ // Artist-only matches are unsafe for names that are also common words, such as "grandson".
+ const trackWords=unboxingTokens(track);
+ if(!trackWords.length)return 0;
+ const trackHits=trackWords.filter(word=>titleTokens.has(word)).length;
+ const requiredHits=Math.min(trackWords.length,2);
+ if(trackHits<requiredHits||trackHits/trackWords.length<0.8)return 0;
+ return 5+(trackHits/trackWords.length)*3+artistRatio*2+(video.verified?1:0)+Math.min(1,Number(video.views||0)/1000000);
 }
 async function findUnboxings(albumRows,artist,track=''){
  const artistNames=artistSearchNames(artist).slice(0,2);
