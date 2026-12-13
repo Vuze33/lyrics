@@ -2632,7 +2632,7 @@ async function cifraClubArtistListingCandidates(artist,trackNames){
  return[...found.values()];
 }
 
-async function cifraClubLyricsSearch(track,artist){
+async function cifraClubLyricsSearch(track,artist,language='pt'){
  delete lyricDiagnostics['CifraClub'];
  const trackNames=cifraClubTrackSearchNames(track,artist);
  const artistNames=artistSearchNames(artist).slice(0,4);
@@ -2701,7 +2701,7 @@ async function cifraClubLyricsSearch(track,artist){
     url:candidate.href,
     lyrics,
     synced:false,
-    language:'Portuguese'
+    language:language==='es'?'Spanish':'Portuguese'
    };
   }catch(error){lastError=error}
  }
@@ -2717,8 +2717,8 @@ async function searchLanguageSpecificLyrics(track,artist,language,koreanArtist=a
    ?[['Genie',()=>genieLyricsSearch(track,artist)],['Bugs',()=>bugsLyricsSearch(track,koreanArtist,titleSources)]]
    :language==='fr'
     ?[['Paroles.net',()=>parolesNetSearch(track,artist)]]
-    :language==='pt'
-     ?[['CifraClub',()=>cifraClubLyricsSearch(track,artist)]]
+    :(language==='pt'||language==='es')
+     ?[['CifraClub',()=>cifraClubLyricsSearch(track,artist,language)]]
      :[];
  if(!providers.length)return[];
  const tasks=await Promise.allSettled(providers.map(([,search])=>search()));
@@ -2777,25 +2777,28 @@ function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sour
  return box;
 }
 
-async function searchAdditionalLyrics(track,artist){
+async function searchAdditionalLyrics(track,artist,language='en'){
  Object.keys(lyricDiagnostics).forEach(key=>delete lyricDiagnostics[key]);
  // Baseline lyric sources intentionally run for every language.
  const providers=[
   ['Genius',()=>geniusLyricsSearch(track,artist)],
   ['Letras.com',()=>letrasComSearch(track,artist)],
-  ['Musica.com',()=>musicaComSearch(track,artist)],
-  ['Letras.mus.br',()=>letrasMusSearch(track,artist)]
+  ['Musica.com',()=>musicaComSearch(track,artist)]
  ];
+ if(language==='pt'||language==='es')providers.push(['Letras.mus.br',()=>letrasMusSearch(track,artist)]);
  const tasks=await Promise.allSettled(providers.map(([,search])=>Promise.resolve().then(()=>search())));
  const value=i=>tasks[i].status==='fulfilled'?tasks[i].value:null;
  const geniusResults=Array.isArray(value(0))?value(0):[];
- const results=[...geniusResults,...[value(1),value(2),value(3)].filter(Boolean)]
+ const results=providers.flatMap(([,search],index)=>{
+  const result=value(index);
+  return index===0?(Array.isArray(result)?result:result?[result]:[]):(result?[result]:[]);
+ })
   .map((item,index)=>({item,index}))
   .sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index)
   .map(x=>x.item);
  const checks=providers.map(([provider],i)=>({
   provider,
-  found:i===0?geniusResults.length>0:!!value(i),
+  found:Array.isArray(value(i))?value(i).length>0:!!value(i),
   note:tasks[i].status==='rejected'
    ?`request failed · ${tasks[i].reason?.message||'unknown error'}`
    :(lyricDiagnostics[provider]?`${lyricDiagnostics[provider].stage} · ${lyricDiagnostics[provider].error}`:'No matching lyrics found')
@@ -3717,7 +3720,7 @@ async function run(){
   const lyrics=renderLyrics(lyricRows,track,artist);if(lyrics.box)out.appendChild(lyrics.box);
 
   const additionalLyricsSlot=E('section');additionalLyricsSlot.id='additionalLyricsSlot';out.appendChild(additionalLyricsSlot);
-  const additionalLyricsPromise=searchAdditionalLyrics(queryTrack,queryArtist).then(result=>{
+  const additionalLyricsPromise=searchAdditionalLyrics(queryTrack,queryArtist,language).then(result=>{
    assertSearchActive(session);
    if(result.box)additionalLyricsSlot.appendChild(result.box);
    return result;
@@ -3751,7 +3754,8 @@ async function run(){
    hi:'Adding HindiTracks to the regular Genius/Letras lyric results…',
    ko:'Adding Genie and Bugs using the MusicBrainz Korean artist name…',
    fr:'Adding Paroles.net for French lyrics…',
-   pt:'Searching CifraClub for Portuguese lyrics…'
+   pt:'Searching CifraClub for Portuguese lyrics…',
+   es:'Searching CifraClub for Spanish lyrics…'
   };
   if(regionalStatus[language])status(regionalStatus[language]);
   const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]);
