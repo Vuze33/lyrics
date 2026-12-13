@@ -874,12 +874,11 @@ async function findUnboxings(albumRows,artist,track=''){
  const metadataAlbums=[...new Set((albumRows||[])
   .map(item=>normalizeSearchAlbum(item.album||item.title||''))
   .filter(name=>isUsableAlbumTitle(name,track,false)&&!isTrackTitle(name)&&!isCompilationArtworkTarget({album:name})))];
- const albumInputs=metadataAlbums.length?metadataAlbums:
-  [normalizeSearchAlbum(track)].filter(name=>isUsableAlbumTitle(name,'',true));
- const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames).map(normalizeSearchAlbum)
+ if(!metadataAlbums.length||!artistNames.length)return null;
+ const albums=[...new Set(metadataAlbums.flatMap(unboxingAlbumSearchNames).map(normalizeSearchAlbum)
   .filter(name=>isUsableAlbumTitle(name,track,false)&&!isTrackTitle(name)))].slice(0,4);
+ if(!albums.length)return null;
  const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));
- if(!artistNames.length)return null;
  const searchTerms=[
   {term:'unboxing',language:'en'},
   {term:'album unboxing',language:'en'},
