@@ -711,7 +711,13 @@ function dcardTrackSearchNames(track){
 }
 function dcardPostRelevant(text,track,artist,albums){
  const source=String(text||'');
- if(!/歌詞卡|歌詞|\blyrics?\b/iu.test(source))return false;
+ const cardSignal=/歌詞卡|歌詞圖片|歌詞圖|lyrics?\s*card|lyrics?\s*image|lyric\s*sheet/iu.test(source);
+ const lyricLines=source.split(/\r?\n/).map(line=>line.trim()).filter(line=>{
+  const hangul=(line.match(/[\uAC00-\uD7AF]/g)||[]).length;
+  return hangul>=8&&line.length>=10;
+ });
+ const lyricSignal=/(?:歌詞|\blyrics?\b)/iu.test(source)&&lyricLines.length>=4;
+ if(!cardSignal&&!lyricSignal)return false;
  const folded=norm(source),compact=folded.replace(/\s+/g,'');
  const contains=value=>{
   const key=norm(value),shortKey=key.replace(/\s+/g,'');
