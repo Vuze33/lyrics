@@ -147,12 +147,12 @@ async function run(){
    const formatPriority=/\bcd\b/i.test(formats)?120:/\b(?:blu[ -]?ray|dvd)\b/i.test(formats)?100:/\bvinyl\b/i.test(formats)?60:/\bcassette\b/i.test(formats)?30:/\b(?:digital media|file|streaming)\b/i.test(formats)?-40:0;
    return (rank>=0?1200-rank*100:0)+(preferredGroupIds.has(r.gid)?500:0)+formatPriority;
   };
-  const rels=[...releaseMap.values()].filter(r=>!isBravoHitsTitle(r.album,r.title,r.name)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).sort((a,b)=>releasePriority(b)-releasePriority(a));
+  const rels=[...releaseMap.values()].filter(r=>!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).sort((a,b)=>releasePriority(b)-releasePriority(a));
   const groupPriority=g=>{
    const rank=albumMatchRank(g);
    return (rank>=0?1200-rank*100:0)+(preferredGroupIds.has(g.gid||g.id)?500:0)+(g.directReleaseMatch?80:0)+(/^(album)$/i.test(g.primaryType||'')?30:20);
   };
-  const artGroups=[...(mbData.coverArtGroups||[])].filter(g=>!isBravoHitsTitle(g.album,g.title,g.name)&&!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g.primaryType||'')).sort((a,b)=>groupPriority(b)-groupPriority(a)).slice(0,4);
+  const artGroups=[...(mbData.coverArtGroups||[])].filter(g=>!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g.primaryType||'')).sort((a,b)=>groupPriority(b)-groupPriority(a)).slice(0,4);
   let caaResult={items:[],failed:0,checked:0};
   try{caaResult=await caaScan(rels,artGroups)}catch(error){if(session.stopped)throw error;secondaryProgress('Booklet scan lookup could not be completed: '+error.message)}
   assertSearchActive(session);
