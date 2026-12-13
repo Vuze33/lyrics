@@ -176,6 +176,7 @@ function bookletCard(item,withStar=true){const c=E('div','card'+(marks[item.key]
 const SHARED_CONTAINS_FILE='data/contains-lyrics.txt';
 const SHARED_CONTAINS_API='https://api.github.com/repos/Vuze33/lyrics/contents/data/contains-lyrics.txt';
 const SHARED_CONTAINS_TOKEN_KEY='vbf_github_sync_token';
+let activeGithubSyncToken='';
 const sharedContainsUrls=new Set();
 let githubContainsWriteQueue=Promise.resolve();
 let sharedContainsLoadPromise=null;
@@ -189,6 +190,7 @@ function validSharedContainsUrl(value){
  }catch(_){return''}
 }
 function getGitHubSyncToken(){
+ if(activeGithubSyncToken)return activeGithubSyncToken;
  try{return sessionStorage.getItem(SHARED_CONTAINS_TOKEN_KEY)||''}catch(_){return''}
 }
 function setGitHubSyncStatus(message){
@@ -204,17 +206,23 @@ function addSharedContainsMark(url){
  sharedContainsUrls.add(key);
  if(!marks[key]){
   marks[key]={key,url:key,thumb:key,title:'Saved booklet',sub:'Contains lyrics · shared GitHub list',booklet:true,shared:true};
+ }else{
+  marks[key].shared=true;
  }
 }
 async function loadSharedContainsLyrics(){
  if(sharedContainsLoadPromise)return sharedContainsLoadPromise;
  sharedContainsLoadPromise=(async()=>{
   try{
-   const url=new URL(SHARED_CONTAINS_FILE,document.baseURI);
-   url.searchParams.set('v',String(Date.now()));
-   const response=await fetch(url.toString(),{cache:'no-store'});
+   const url='https://raw.githubusercontent.com/Vuze33/lyrics/main/'+SHARED_CONTAINS_FILE+'?v='+Date.now();
+   const response=await fetch(url,{cache:'no-store'});
    if(!response.ok)throw new Error('HTTP '+response.status);
    const links=parseSharedContainsLinks(await response.text());
+   const incoming=new Set(links);
+   for(const previous of sharedContainsUrls){
+    if(!incoming.has(previous)&&marks[previous]?.shared)delete marks[previous];
+   }
+   sharedContainsUrls.clear();
    links.forEach(addSharedContainsMark);
    store.set('vbf_marks',marks);
    document.querySelectorAll('.star').forEach(button=>button._sync&&button._sync());
@@ -286,7 +294,7 @@ async function writeGitHubContainsFile(token,add=[],remove=[]){
   const payload=await response.json().catch(()=>({}));
   if(response.ok){
    sharedContainsUrls.clear();
-   links.forEach(url=>{sharedContainsUrls.add(url);if(!marks[url])addSharedContainsMark(url)});
+   links.forEach(url=>{sharedContainsUrls.add(url);addSharedContainsMark(url)});
    store.set('vbf_marks',marks);
    return links.length;
   }
@@ -324,16 +332,19 @@ function mountGitHubSyncControls(){
    store.set('vbf_marks',marks);
    const localLinks=Object.keys(marks).map(validSharedContainsUrl).filter(Boolean);
    const count=await writeGitHubContainsFile(token,localLinks,[]);
+   activeGithubSyncToken=token;
    try{sessionStorage.setItem(SHARED_CONTAINS_TOKEN_KEY,token)}catch(_){}
    input.value='';
    document.querySelectorAll('.star').forEach(button=>button._sync&&button._sync());
    setGitHubSyncStatus('Connected for this tab. GitHub now contains '+count+' Contains lyrics image link(s).');
   }catch(error){
+   activeGithubSyncToken='';
    try{sessionStorage.removeItem(SHARED_CONTAINS_TOKEN_KEY)}catch(_){}
    setGitHubSyncStatus('GitHub connection failed: '+(error.message||'request failed'));
   }finally{connect.disabled=false}
  });
  disconnect.addEventListener('click',()=>{
+  activeGithubSyncToken='';
   try{sessionStorage.removeItem(SHARED_CONTAINS_TOKEN_KEY)}catch(_){}
   input.value='';
   setGitHubSyncStatus('Disconnected. Shared links remain saved in GitHub and will still load read-only.');
