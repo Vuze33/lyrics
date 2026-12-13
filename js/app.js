@@ -169,8 +169,14 @@ async function run(){
    const key=String(item.key||item.url||'').trim();
    if(key)mergedBooklets.set(key,{...item,key});
   });
-  // Keep marked booklet links visible inside this single CAA section, even if CAA drops them later.
-  const savedBooklets=Object.values(marks).filter(item=>item?.booklet===true&&item?.key&&item?.url);
+  // Keep marked booklet links visible only for the search they were saved under.
+  const activeQueryKey=norm(activeSearch.track)+'::'+norm(activeSearch.artist);
+  const savedBooklets=Object.values(marks).filter(item=>{
+   if(item?.booklet!==true||!item?.key||!item?.url)return false;
+   const savedQueryKey=String(item.queryKey||'').trim()||
+    norm(item.queryTrack||'')+'::'+norm(item.queryArtist||item.savedArtist||'');
+   return savedQueryKey===activeQueryKey;
+  });
   savedBooklets.forEach(item=>{
    const key=String(item.key||item.url||'').trim();
    if(!key)return;
