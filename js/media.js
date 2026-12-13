@@ -256,15 +256,21 @@ function lyricTextFromLooseText(raw,track=''){
 }
 function youtubeSourceRank(v,artist,track,language='en'){
  const channel=norm(v.author),targets=artistSearchNames(artist).map(norm).filter(Boolean),title=norm(v.title),trackName=norm(track);
- const artistChannel=targets.some(target=>channel===target||channel.startsWith(target+' official')||channel.startsWith(target+' vevo'));
- const artistTopic=targets.some(target=>channel===target+' topic');
+ const compactName=value=>norm(value).replace(/\s+/g,'');
+ const compactChannel=compactName(v.author);
+ const compactTargets=targets.map(compactName).filter(Boolean);
+ const artistChannel=compactTargets.some(target=>
+  compactChannel===target||['official','vevo','music'].some(suffix=>compactChannel===target+suffix)
+ );
+ const artistTopic=compactTargets.some(target=>compactChannel===target+'topic');
  const mentionsArtist=targets.some(target=>channel.includes(target));
  const lyricsVideo=/\blyrics?\b/i.test(String(v.title||''));
- const officialLyric=lyricsVideo&&(/\bofficial\b/.test(title)||artistChannel||artistTopic||v.verified);
+ const officialLyric=lyricsVideo&&(artistChannel||artistTopic);
  const officialAudio=/\bofficial (?:audio|music video|video)\b/.test(title);
  let score=0,label='Other matching video';
  if(language==='ko'&&lyricsVideo){score=230;label='Lyrics video'}
  else if(officialLyric){score=160;label='Official lyric video'}
+ else if(lyricsVideo){score=90;label='Lyrics video'}
  else if(artistChannel){score=130;label='Artist channel'}
  else if(officialAudio&&(v.verified||artistChannel||mentionsArtist)){score=108;label='Official video'}
  else if(artistTopic){score=105;label='Artist Topic channel'}
@@ -273,9 +279,9 @@ function youtubeSourceRank(v,artist,track,language='en'){
  const junk=/\b(?:karaoke|instrumental|cover|reaction|reacts|review|tutorial|meaning explained|nightcore|slowed(?:\s*\+\s*reverb)?|reverb|sped up|speed up|8d audio|fan made|fanmade|dance challenge|shorts)\b/i;
  const trackVariants=[String(track||'')];
  const original=String(track||'');
- const stripped=original.replace(/[\(\[][^)\]]+[\)\]]/g,' ').replace(/\s+/g,' ').trim();
+ const stripped=original.replace(/[\(\[][^)\]]+[)\]]/g,' ').replace(/\s+/g,' ').trim();
  if(stripped&&norm(stripped)!==trackName)trackVariants.push(stripped);
- for(const match of original.matchAll(/[\(\[]\s*([^\)\]]+?)\s*[\)\]]/g))trackVariants.push(match[1]);
+ for(const match of original.matchAll(/[\(\[]\s*([^)\]]+?)\s*[)\]]/g))trackVariants.push(match[1]);
  const titleHasTrack=trackVariants.some(value=>{
   const key=norm(value),tokens=key.split(' ').filter(token=>token.length>1);
   return !!key&&(title.includes(key)||(tokens.length>1&&tokens.every(token=>title.includes(token))));
@@ -327,6 +333,8 @@ async function renderYoutubeLyrics(track,artist,language='en'){
       if(fullDetail?.description)v.description=descriptionToText(fullDetail.description);
      }catch(_){}
     }
+    const refreshedDescriptionLyrics=lyricTextFromLooseText(v.description,track);
+    if(refreshedDescriptionLyrics){v._lyrics=refreshedDescriptionLyrics;v._lyricsSource='Video description'}
     v._comments=await ytVideoComments(v);
     if(!v._lyrics){
      const pinnedLyrics=extractCommentLyrics(v._comments?.pinned,track);
@@ -353,7 +361,12 @@ async function renderYoutubeLyrics(track,artist,language='en'){
    const acts=E('div','acts');acts.appendChild(A('https://www.youtube.com/watch?v='+v.id,'Open YouTube video'));
    if(v._lyrics){const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(shownLyrics,cp);acts.appendChild(cp)}
    body.appendChild(acts);
-   if(v._lyrics){const sourceLabel=v._lyricsSource==='Pinned comment'?`Lyrics from pinned comment${v._commentAuthor?' · '+v._commentAuthor:''}`:v._lyricsSource==='Most liked comment'?`Lyrics from most-liked comment${v._commentAuthor?' · '+v._commentAuthor:''}`:'Lyrics from video description';const label=E('div','muted',sourceLabel);const pre=E('pre','description-lyrics');pre.textContent=shownLyrics;body.append(label,pre)}
+   if(v._lyrics&&v._lyricsSource==='Video description'){
+    const details=E('details','details');
+    details.appendChild(E('summary','','Lyrics from video description'));
+    const pre=E('pre','description-lyrics');pre.textContent=shownLyrics;
+    details.appendChild(pre);body.appendChild(details);
+   }
    const fullDescription=descriptionToText(v.description);
    if(fullDescription){const details=E('details','details');details.appendChild(E('summary','','Full video description'));const pre=E('pre','description-clean');pre.textContent=fullDescription;details.appendChild(pre);body.appendChild(details)}
    const comments=v._comments||{};const pinned=comments.pinned,mostLiked=comments.mostLiked;
@@ -659,7 +672,7 @@ async function findUnboxings(albumRows,artist,track=''){
  };
  const metadataAlbums=[...new Set((albumRows||[])
   .map(item=>normalizeSearchAlbum(item.album||item.title||''))
-  .filter(name=>isUsableAlbumTitle(name,track,false)&&!isTrackTitle(name)))];
+  .filter(name=>isUsableAlbumTitle(name,track,false)&&!isTrackTitle(name)&&!isCompilationArtworkTarget({album:name})))];
  const albumInputs=metadataAlbums.length?metadataAlbums:
   [normalizeSearchAlbum(track)].filter(name=>isUsableAlbumTitle(name,'',true));
  const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames).map(normalizeSearchAlbum)

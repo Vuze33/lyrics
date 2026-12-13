@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
+      'youtubeSourceRank, renderYoutubeLyrics, ytCandidates, unboxingRelevance, findUnboxings, isCompilationArtworkTarget, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
     '};',
     context
   );
@@ -199,6 +199,53 @@ describe('text and matching helpers', () => {
     expect(ordinary.usable).toBe(true);
   });
 
+  it('does not call a verified third-party lyrics uploader official, but recognizes the artist VEVO channel', () => {
+    const { helpers } = createHarness();
+    const thirdParty = helpers.youtubeSourceRank(
+      { title: '@BillieEilish - WILDFLOWER (Lyrics)', author: 'Dan Music', verified: true },
+      'Billie Eilish', 'WILDFLOWER', 'en'
+    );
+    const official = helpers.youtubeSourceRank(
+      { title: 'Billie Eilish - WILDFLOWER (Official Lyric Video)', author: 'BillieEilishVEVO' },
+      'Billie Eilish', 'WILDFLOWER', 'en'
+    );
+    expect(thirdParty.officialLyric).toBe(false);
+    expect(thirdParty.label).toBe('Lyrics video');
+    expect(official.artistChannel).toBe(true);
+    expect(official.officialLyric).toBe(true);
+    expect(official.label).toBe('Official lyric video');
+  });
+
+  it('rechecks the enriched full video description and keeps found lyrics expandable', async () => {
+    const { sandbox, helpers } = createHarness();
+    const description = [
+      'Lyrics',
+      'I have been waiting in the dark',
+      'The flowers are growing under my skin',
+      'Every little memory comes alive',
+      'And I can feel it pulling me in'
+    ].join('\n');
+    sandbox.ytCandidates = async () => [{
+      id: 'wildflower-video',
+      title: 'Billie Eilish - WILDFLOWER (Lyrics)',
+      author: 'Dan Music',
+      verified: true,
+      description: '',
+      views: 1000,
+      base: 'https://instance.test',
+      provider: 'invidious'
+    }];
+    sandbox.ytDetail = async () => ({ description });
+    sandbox.ytVideoComments = async () => ({ pinned: null, mostLiked: null, commentsCount: 0 });
+    const result = await helpers.renderYoutubeLyrics('WILDFLOWER', 'Billie Eilish', 'en');
+    const lyricsDetails = result.box.querySelector('details.details');
+    expect(result.found).toBe(true);
+    expect(lyricsDetails).not.toBeNull();
+    expect(lyricsDetails.open).toBe(false);
+    expect(lyricsDetails.querySelector('summary').textContent).toContain('Lyrics from video description');
+    expect(lyricsDetails.querySelector('pre').textContent).toContain('I have been waiting in the dark');
+  });
+
   it('searches for unboxings using the entered title even without album metadata', async () => {
     const { sandbox, helpers } = createHarness();
     const queries = [];
@@ -281,6 +328,20 @@ describe('text and matching helpers', () => {
     expect(queries[0]).toBe('Girls Will Be Girls ITZY unboxing');
     expect(queries.some(query => query.includes('달라달라'))).toBe(false);
     expect(queries.some(query => query.includes('𖡎') || query.includes('ITZY - Girls Will Be Girls itzy'))).toBe(false);
+  });
+
+  it('excludes Bravo Hits compilation albums from artwork and unboxing results', async () => {
+    const { sandbox, helpers } = createHarness();
+    const queries = [];
+    sandbox.ytCandidates = async query => { queries.push(query); return []; };
+    expect(helpers.isCompilationArtworkTarget({ album: 'Bravo Hits 125' })).toBe(true);
+    await helpers.findUnboxings(
+      [{ album: 'Bravo Hits 125' }, { album: 'Bravo Hits 126' }],
+      'Billie Eilish',
+      'WILDFLOWER'
+    );
+    expect(queries.length).toBeGreaterThan(0);
+    expect(queries.some(query => /bravo\s+hits/i.test(query))).toBe(false);
   });
 
   it('accepts the supplied ITZY album-unboxing title through relevance filtering', () => {
@@ -392,6 +453,37 @@ describe('Dcard lyric-card discovery', () => {
     expect(urls.map(url => url.pathname)).toContain('/f/itzy/p/240689377');
     expect(requested.some(url => url.includes('www.dcard.tw/search'))).toBe(false);
     expect(requested.some(url => url.includes('proxy.cors.dev/https://www.google.com/search'))).toBe(true);
+  });
+
+  it('falls back to the CORS search provider after a Dcard index request returns HTTP 429', async () => {
+    const { sandbox, helpers } = createHarness();
+    let jinaCalls = 0, proxyCalls = 0;
+    sandbox.fetch = async url => {
+      const requestUrl = String(url);
+      if (requestUrl.includes('r.jina.ai/')) {
+        jinaCalls++;
+        return {
+          ok: false,
+          status: 429,
+          headers: { get: name => name === 'Retry-After' ? '0' : null }
+        };
+      }
+      if (requestUrl.includes('proxy.cors.dev/https://www.google.com/search')) {
+        proxyCalls++;
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '[ITZY unboxing](https://www.dcard.tw/f/itzy/p/240689377)'
+        };
+      }
+      throw new Error('Unexpected search provider: ' + requestUrl);
+    };
+    const urls = await helpers.dcardSearchIndexedUrls(
+      'site:dcard.tw/f/itzy "ITZY" 歌詞卡', 8, 'ITZY'
+    );
+    expect(jinaCalls).toBe(1);
+    expect(proxyCalls).toBe(1);
+    expect(urls.map(url => url.pathname)).toContain('/f/itzy/p/240689377');
   });
 
   it('extracts root Dcard post URLs from search results and normalizes reply links', () => {

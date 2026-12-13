@@ -270,7 +270,7 @@ async function fetchLetrasComPage(url){
  }
  throw new Error(failures.join(' | ').slice(0,240)||'Letras.com page was not readable.');
 }
-async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPage=null){
+async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPage=null,options={}){
  const found=new Map();
  let lastSearchError=null;
  const add=value=>{
@@ -301,11 +301,13 @@ async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPa
    if(!found.has(url.href))found.set(url.href,url);
   }catch(_){}
  };
- const engines=[
-  'https://www.google.com/search?q=',
-  'https://www.bing.com/search?q=',
-  'https://www.bing.com/search?format=rss&q='
- ];
+ const engines=Array.isArray(options.engines)&&options.engines.length
+  ?options.engines
+  :[
+   'https://www.google.com/search?q=',
+   'https://www.bing.com/search?q=',
+   'https://www.bing.com/search?format=rss&q='
+  ];
  for(const engine of engines){
   const target=engine+encodeURIComponent(query);
   try{
@@ -315,7 +317,10 @@ async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPa
    const doc=new DOMParser().parseFromString(html,'text/html');
    doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
    for(const match of html.matchAll(/https?:\/\/[^\s"'<>]+/g))add(match[0].replace(/[.,;]+$/,'').replace(/[)\]]+$/,''));
-  }catch(error){lastSearchError=error}
+  }catch(error){
+   lastSearchError=error;
+   if(options.stopOnRateLimit&&Number(error?.status)===429)break;
+  }
   if(found.size>=limit)break;
  }
  if(!found.size&&fetchSearchPage&&lastSearchError)throw lastSearchError;

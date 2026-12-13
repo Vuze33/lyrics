@@ -190,8 +190,11 @@ async function run(){
     dcardResult.items.forEach(item=>grid.appendChild(bookletCard(item,true)));
     section.appendChild(grid);
    }else{
+    const rateLimited=Number(dcardResult.error?.status)===429||/HTTP 429/.test(String(dcardResult.error?.message||''));
     const message=dcardResult.error
-     ?'Dcard search could not be completed: '+(dcardResult.error.message||'the search providers were unavailable')+'.'
+     ?rateLimited
+      ?'Dcard search providers are temporarily rate-limiting requests (HTTP 429). Requests are now spaced out and cached; try again shortly.'
+      :'Dcard search could not be completed: '+(dcardResult.error.message||'the search providers were unavailable')+'.'
      :!dcardResult.checked
       ?'Dcard search and public indexes did not return any post URLs.'
       :!dcardResult.readablePosts

@@ -364,13 +364,20 @@ async function getReleaseGroupReleases(groupId){
  }
  return{...(detail||{}),releases:[...releaseMap.values()],fetchErrors:errors};
 }
+function isBravoHitsAlbum(value){
+ return /\bbravo[\s-]*hits\b/i.test(String(value||''));
+}
 async function findReleases(track,artist,albumTitle='',artistIdentity=null){
  const errors=[],releaseMap=new Map(),groupMap=new Map(),directAlbumGroups=[],directSeen=new Set(),relatedAlbums=[],recordingCollaborators=new Map();
  let recordingCount=0,artistId=String(artistIdentity?.id||''),artistBrowsePages=0,browseResultCount=0,browseSample=[],browseResponseKeys=[],groupSearchResults=0,releaseSearchResults=0,artistPageMatches=0,artistLookupGroupCount=0,artistLookupSample=[];
- const addRelease=r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)};
+ const addRelease=r=>{
+  const groupTitle=r?.['release-group']?.title||r?.releaseGroup?.title||'';
+  if(isBravoHitsAlbum(groupTitle)||isBravoHitsAlbum(r?.title))return;
+  if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r);
+ };
  const addGroup=(g,direct=false)=>{
   const gid=g?.gid||g?.id,title=String(g?.album||g?.title||'').trim(),primaryType=String(g?.primaryType||g?.['primary-type']||'Album');
-  if(!gid||!isUsableAlbumTitle(title,'',true)||!/^(album|ep|single)$/i.test(primaryType))return;
+  if(!gid||isBravoHitsAlbum(title)||!isUsableAlbumTitle(title,'',true)||!/^(album|ep|single)$/i.test(primaryType))return;
   const item={...g,gid,album:title,primaryType};
   if(!groupMap.has(gid))groupMap.set(gid,item);
   if(direct&&!directSeen.has(gid)){directSeen.add(gid);directAlbumGroups.push({...item,directReleaseMatch:true})}
@@ -627,7 +634,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
 function isCompilationArtworkTarget(item={}){
  const title=[item.album,item.title,item.name].filter(Boolean).join(' ');
  const secondary=Array.isArray(item.secondaryTypes)?item.secondaryTypes:[];
- return !!item.comp||secondary.some(value=>/compilation/i.test(String(value)))||
+ return !!item.comp||secondary.some(value=>/compilation/i.test(String(value)))||isBravoHitsAlbum(title)||
   /\b(?:greatest hits|best of|the hits|hits? collection|anthology|compilation|complete collection|essential(?:s)?|definitive collection)\b/i.test(title);
 }
 async function caaScan(rels,groups=[]){
@@ -798,37 +805,25 @@ function dcardSearchQueries(track,artist,albums=[]){
   const query=String(value||'').trim();
   if(query&&!queries.includes(query))queries.push(query);
  };
- // Dcard unboxings are usually indexed by artist/forum, not by individual
- // song title. Search the forum's lyric material and unboxing vocabulary first.
+ const cardTerms='(歌詞卡 OR 歌詞本 OR 歌詞紙 OR 歌詞海報 OR 歌詞冊 OR 開箱)';
  const primaryArtist=artistNames[0]||'';
  if(primaryArtist){
   const slug=norm(primaryArtist).replace(/\s+/g,'-');
-  if(slug){
-   addQuery('site:dcard.tw/f/'+slug+' "'+primaryArtist+'" 歌詞卡');
-   addQuery('site:dcard.tw/f/'+slug+' "'+primaryArtist+'" 歌詞本');
-   addQuery('site:dcard.tw/f/'+slug+' "'+primaryArtist+'" 歌詞紙');
-   addQuery('site:dcard.tw/f/'+slug+' "'+primaryArtist+'" 開箱');
-  }
-  addQuery('site:dcard.tw "'+primaryArtist+'" 歌詞卡 開箱');
+  if(slug)addQuery('site:dcard.tw/f/'+slug+' "'+primaryArtist+'" '+cardTerms);
+  addQuery('site:dcard.tw "'+primaryArtist+'" '+cardTerms);
  }
- if(artistNames[1]){
-  addQuery('site:dcard.tw "'+artistNames[1]+'" 歌詞卡');
-  addQuery('site:dcard.tw "'+artistNames[1]+'" 歌詞本');
- }
+ if(artistNames[1])addQuery('site:dcard.tw "'+artistNames[1]+'" '+cardTerms);
  albumNames.slice(0,2).forEach(album=>{
   artistNames.slice(0,2).forEach(performer=>{
-   addQuery('site:dcard.tw "'+album+'" "'+performer+'" 歌詞卡');
-   addQuery('site:dcard.tw "'+album+'" "'+performer+'" 開箱');
+   addQuery('site:dcard.tw "'+album+'" "'+performer+'" '+cardTerms);
   });
  });
- for(const title of trackNames.slice(0,3)){
+ for(const title of trackNames.slice(0,2)){
   for(const performer of artistNames.slice(0,2)){
-   addQuery('site:dcard.tw "'+title+'" "'+performer+'" 歌詞卡');
-   addQuery('site:dcard.tw "'+title+'" "'+performer+'" 歌詞');
-   addQuery('site:dcard.tw "'+title+'" "'+performer+'" lyrics');
+   addQuery('site:dcard.tw "'+title+'" "'+performer+'" (歌詞卡 OR 歌詞 OR lyrics)');
   }
  }
- return queries.slice(0,14);
+ return queries.slice(0,10);
 }
 function isDcardPostUrl(url){
  if(!url)return false;
@@ -865,19 +860,62 @@ function extractDcardPostUrls(raw,base='https://www.dcard.tw'){
  for(const match of source.matchAll(personaPattern))add(match[0]);
  return[...found.values()];
 }
+const dcardSearchCache=new Map();
+let dcardSearchQueue=Promise.resolve(),dcardSearchLastRequest=0,dcardSearchCooldownUntil=0;
+function dcardRetryAfterMs(error){
+ const raw=String(error?.retryAfter||'').trim();
+ const seconds=Number(raw);
+ if(raw&&Number.isFinite(seconds)&&seconds>=0)return Math.max(400,Math.min(12000,seconds*1000));
+ const date=Date.parse(raw);
+ if(raw&&Number.isFinite(date))return Math.max(400,Math.min(12000,date-Date.now()));
+ return 2500;
+}
+async function dcardSearchFetchText(url,opts={},timeout=22000){
+ const task=dcardSearchQueue.then(async()=>{
+  const spacing=Math.max(0,800-(Date.now()-dcardSearchLastRequest));
+  const cooldown=Math.max(0,dcardSearchCooldownUntil-Date.now());
+  const wait=Math.max(spacing,cooldown);
+  if(wait)await sleep(wait);
+  dcardSearchLastRequest=Date.now();
+  try{
+   return await fetchText(url,opts,timeout);
+  }catch(error){
+   if(Number(error?.status)===429||/HTTP 429/.test(String(error?.message||error))){
+    dcardSearchCooldownUntil=Math.max(dcardSearchCooldownUntil,Date.now()+dcardRetryAfterMs(error));
+   }
+   throw error;
+  }
+ });
+ dcardSearchQueue=task.then(()=>undefined,()=>undefined);
+ return task;
+}
 async function dcardSearchIndexedUrls(query,limit=6,artist=''){
+ const cacheKey=String(query||'').trim()+'::'+String(limit);
+ const cached=dcardSearchCache.get(cacheKey);
+ if(cached&&cached.expires>Date.now())return cached.urls.map(value=>new URL(value));
+ if(cached)dcardSearchCache.delete(cacheKey);
  const providers=[
-  target=>fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'18'}},22000),
-  target=>fetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'text/html,application/xhtml+xml'}},14000)
+  target=>dcardSearchFetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'18'}},22000),
+  target=>dcardSearchFetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'text/html,application/xhtml+xml'}},14000)
  ];
  let lastError=null;
  for(const fetchSearchPage of providers){
   try{
-   const urls=await indexedLyricPageUrls(query,'dcard.tw',isDcardPostUrl,limit,fetchSearchPage);
-   if(urls.length)return urls;
+   const urls=await indexedLyricPageUrls(
+    query,'dcard.tw',isDcardPostUrl,limit,fetchSearchPage,
+    {
+     engines:['https://www.google.com/search?q=','https://www.bing.com/search?q='],
+     stopOnRateLimit:true
+    }
+   );
+   if(urls.length){
+    dcardSearchCache.set(cacheKey,{urls:urls.map(url=>url.href),expires:Date.now()+6*60*60*1000});
+    return urls;
+   }
   }catch(error){lastError=error}
  }
  if(lastError)throw lastError;
+ dcardSearchCache.set(cacheKey,{urls:[],expires:Date.now()+5*60*1000});
  return[];
 }
 async function fetchDcardPostPage(url){
@@ -910,7 +948,7 @@ async function fetchDcardPostPage(url){
 }
 async function dcardSearchLyricCards(track,artist,albums=[]){
  const albumNames=[...new Set((albums||[]).map(value=>String(value||'').trim()).filter(Boolean))].slice(0,4);
- const queries=dcardSearchQueries(track,artist,albumNames).slice(0,8);
+ const queries=dcardSearchQueries(track,artist,albumNames).slice(0,3);
  const candidates=new Map();
  let searchFailures=0,lastSearchError=null,searchCount=0;
  for(const query of queries){

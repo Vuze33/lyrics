@@ -88,7 +88,12 @@ async function fetchText(url,opts={},timeout=12000){
  try{
   const signal=ctl?ctl.signal:parentSignal;
   const r=await fetch(url,{...opts,...(signal?{signal}:{})});
-  if(!r.ok)throw new Error('HTTP '+r.status);
+  if(!r.ok){
+   const error=new Error('HTTP '+r.status);
+   error.status=Number(r.status)||0;
+   error.retryAfter=String(r.headers?.get?.('Retry-After')||'').trim();
+   throw error;
+  }
   return await r.text();
  }catch(error){
   if(parentSignal?.aborted){const stopped=new Error('Search stopped');stopped.name='AbortError';throw stopped}
