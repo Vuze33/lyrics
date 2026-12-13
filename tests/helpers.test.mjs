@@ -106,9 +106,9 @@ describe('text and matching helpers', () => {
 
   it('preserves LRCLIB timestamps while removing section headings', () => {
     const { helpers } = createHarness();
-    const text = '[00:00.00]First line\\n[00:12.340]Second line\\n[Chorus]Third line\\n[01:02.50]Fourth line';
+    const text = '[00:00.00]First line\n[00:12.340]Second line\n[Chorus]Third line\n[01:02.50]Fourth line';
     const normalized = helpers.normalizeCopyText(text);
-    expect(normalized).toBe('[00:00.00]First line\\n[00:12.340]Second line\\nThird line\\n[01:02.50]Fourth line');
+    expect(normalized).toBe('[00:00.00]First line\n[00:12.340]Second line\nThird line\n[01:02.50]Fourth line');
     expect(normalized).not.toContain('[Chorus]');
   });
 
