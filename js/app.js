@@ -5,7 +5,7 @@ async function run(){
  const languageLabel=$('#language').selectedOptions[0]?.textContent||language;
  const queryTrack=searchFold(track),queryArtist=searchFold(artist);
  if(!track||!artist){status('Enter both a track name and an artist name.');return}
- if(runningSearch&&!runningSearch.stopped)return;
+ if(runningSearch)return;
  const session={controller:new AbortController(),stopped:false};
  runningSearch=session;
  const button=$('#go');
@@ -22,6 +22,7 @@ async function run(){
   const lyricRows=Array.isArray(lrclibResult)?lrclibResult:[];
   const selectedLyric=bestLrclib(lyricRows);
   const lyrics=renderLyrics(lyricRows,track,artist);if(lyrics.box)out.appendChild(lyrics.box);
+  if(lrclibResult?.error)out.appendChild(E('div','note','LRCLIB could not be reached: '+(lrclibResult.error.message||'request failed')+'. Other lyric sources will still be searched.'));
 
   const additionalLyricsSlot=E('section');additionalLyricsSlot.id='additionalLyricsSlot';out.appendChild(additionalLyricsSlot);
   const additionalLyricsPromise=searchAdditionalLyrics(queryTrack,queryArtist,language).then(result=>{
@@ -37,20 +38,25 @@ async function run(){
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const bookletSlot=E('section');bookletSlot.id='bookletResultsSlot';out.appendChild(bookletSlot);
 
-  status('Checking additional lyric sources…');
-  const additionalLyrics=await additionalLyricsPromise;
-  assertSearchActive(session);
-
-  // This track + artist lyric search is intentionally unconditional for every language.
-  status('Searching YouTube descriptions and comments…');
-  const ytResult=await renderYoutubeLyrics(queryTrack,queryArtist,language).catch(error=>{if(session.stopped)throw error;return{error,box:(()=>{const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+error.message));return b})(),found:false,lyricsTexts:[]}});
-  assertSearchActive(session);
-  youtubeSlot.appendChild(ytResult.box);
-  // Start SecondHandSongs only after the regular YouTube lyric search; finish it after the other searches.
+  const youtubePromise=renderYoutubeLyrics(queryTrack,queryArtist,language).catch(error=>{
+   if(session.stopped)throw error;
+   const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+(error.message||'request failed')));
+   return{error,box:b,found:false,lyricsTexts:[],videoTitles:[]};
+  });
   const secondHandPromise=secondHandSearch(queryTrack,queryArtist).catch(error=>{
    if(session.stopped)throw error;
    return null;
   });
+  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
+   if(session.stopped)throw error;
+   return{error};
+  });
+
+  status('Searching lyric and media sources in parallel…');
+  const [additionalLyrics,ytResult]=await Promise.all([additionalLyricsPromise,youtubePromise]);
+  assertSearchActive(session);
+  youtubeSlot.appendChild(ytResult.box);
+  // SecondHandSongs runs in parallel with the main lyric searches.
   let lyricsFound=lyrics.found||!!ytResult.found||!!additionalLyrics.lyrics?.length;
   const koreanArtistCountryMatch=language==='ko'&&isKoreanBasedArtist(activeSearch.artistIdentity);
   const koreanArtistName=koreanArtistCountryMatch?musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist):queryArtist;
@@ -86,7 +92,7 @@ async function run(){
   const extraResults=E('div');extraResults.id='secondaryResults';extra.append(progress,extraResults);out.appendChild(extra);
   const appendExtra=node=>{if(node)extraResults.appendChild(node)};
   secondaryProgress('Preparing booklet scan matches in MusicBrainz…');
-  const mbResult=await findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{if(session.stopped)throw error;return{error}});
+  const mbResult=await mbPromise;
   assertSearchActive(session);
   const mbData=mbResult?.error?{...mbResult,all:[],vinyl:[]}:mbResult;
   const editions=mbData.all||[];
@@ -203,7 +209,7 @@ async function run(){
 
   progress.textContent='Additional searches complete.';
   status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet scan(s), ${dcardResult.items.length} Dcard image(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
- }catch(e){if(!session.stopped){status('Search error: '+e.message);out.appendChild(E('div','note error',e.stack||e.message))}}
+ }catch(e){if(!session.stopped){const message=String(e?.message||e||'Unknown error').slice(0,240);status('Search failed: '+message);out.appendChild(E('div','note error',message))}}
  finally{
   if(runningSearch===session){
    runningSearch=null;button.disabled=false;button.textContent='Search';button.classList.remove('stop');
@@ -219,5 +225,16 @@ function stopSearch(){
  $('#go').disabled=true;
  session.controller.abort();
 }
-$('#go').onclick=()=>{if(runningSearch&&!runningSearch.stopped)stopSearch();else run()};['track','artist'].forEach(id=>$('#'+id).addEventListener('keydown',e=>{if(e.key==='Enter')run()}));
-$('#home').addEventListener('click',e=>{e.preventDefault();$('#track').value='';$('#artist').value='';$('#out').replaceChildren();status('');activeSearch={track:'',artist:'',albums:[],albumNames:[]};window.scrollTo({top:0,behavior:'smooth'});$('#track').focus()});
+$('#searchForm').addEventListener('submit',e=>{
+ e.preventDefault();
+ if(runningSearch){if(!runningSearch.stopped)stopSearch();return}
+ run();
+});
+$('#home').addEventListener('click',e=>{
+ e.preventDefault();
+ stopSearch();
+ $('#track').value='';$('#artist').value='';
+ $('#out').replaceChildren();$('#status').textContent='';
+ activeSearch={track:'',artist:'',albums:[],albumNames:[]};
+ window.scrollTo({top:0,behavior:'smooth'});$('#track').focus();
+});
