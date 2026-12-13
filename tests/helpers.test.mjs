@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, renderYoutubeLyrics, ytCandidates, unboxingRelevance, findUnboxings, isCompilationArtworkTarget, caaScan, originalRecordingArtistNames, extractDarkLyricsTrack, darkLyricsLyricsSearch, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
+      'youtubeSourceRank, renderYoutubeLyrics, ytCandidates, unboxingRelevance, findUnboxings, isBravoHitsAlbum, isCompilationArtworkTarget, caaScan, originalRecordingArtistNames, extractDarkLyricsTrack, darkLyricsLyricsSearch, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, extractDcardPostUrls, extractDcardImageUrls, dcardSearchIndexedUrls' +
     '};',
     context
   );
@@ -398,31 +398,51 @@ describe('text and matching helpers', () => {
     expect(queries.some(query => query.includes('𖡎') || query.includes('ITZY - Girls Will Be Girls itzy'))).toBe(false);
   });
 
-  it('excludes Bravo Hits compilation albums from artwork and unboxing results', async () => {
+  it('never sends any Bravo Hits album edition to MusicBrainz booklet lookup', async () => {
     const { sandbox, helpers } = createHarness();
-    const queries = [];
-    sandbox.ytCandidates = async query => { queries.push(query); return []; };
-    expect(helpers.isCompilationArtworkTarget({ album: 'Bravo Hits 125' })).toBe(true);
-    expect(helpers.isCompilationArtworkTarget({ album: 'Bravo Hits 128' })).toBe(true);
-    expect(helpers.isCompilationArtworkTarget({ album: 'BRAVO-HITS 203' })).toBe(true);
-    expect(helpers.unboxingRelevance(
-      {
-        title: 'Billie Eilish WILDFLOWER Bravo Hits 125 Unboxing',
-        author: 'Billie Eilish',
-        description: 'WILDFLOWER appears on the Bravo Hits compilation.',
-        views: 10000
-      },
-      '',
-      'Billie Eilish',
-      'WILDFLOWER'
-    )).toBe(0);
-    await helpers.findUnboxings(
-      [{ album: 'Bravo Hits 125' }, { album: 'Bravo Hits 126' }],
-      'Billie Eilish',
-      'WILDFLOWER'
+    const requested = [];
+    sandbox.fetch = async url => {
+      requested.push(String(url));
+      throw new Error('A Bravo Hits title must never trigger a Cover Art Archive request.');
+    };
+
+    const titles = [
+      'Bravo Hits 1',
+      'Bravo Hits 128',
+      'BRAVO-HITS 203',
+      'Bravo_Hits 999999',
+      '𖡎 Bravo Hits 57 (Deluxe Edition)',
+      'Bravo Hits Special Edition'
+    ];
+    for (const title of titles) {
+      expect(helpers.isBravoHitsAlbum(title), title).toBe(true);
+      expect(helpers.isCompilationArtworkTarget({ album: title }), title).toBe(true);
+    }
+
+    const result = await helpers.caaScan(
+      titles.map((album, index) => ({
+        id: 'release-' + index,
+        album,
+        primaryType: 'Album'
+      })),
+      titles.map((album, index) => ({
+        gid: 'group-' + index,
+        album,
+        primaryType: 'Album'
+      }))
     );
-    expect(queries.length).toBeGreaterThan(0);
-    expect(queries.some(query => /bravo\s+hits/i.test(query))).toBe(false);
+
+    expect(result.checked).toBe(0);
+    expect(result.items).toHaveLength(0);
+    expect(requested).toHaveLength(0);
+  });
+
+  it('also excludes Bravo Hits when the title is nested in MusicBrainz release-group metadata', () => {
+    const { helpers } = createHarness();
+    expect(helpers.isCompilationArtworkTarget({
+      title: 'Some release edition',
+      'release-group': { title: 'Bravo Hits 128' }
+    })).toBe(true);
   });
 
   it('accepts the supplied ITZY album-unboxing title through relevance filtering', () => {

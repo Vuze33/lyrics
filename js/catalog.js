@@ -365,7 +365,8 @@ async function getReleaseGroupReleases(groupId){
  return{...(detail||{}),releases:[...releaseMap.values()],fetchErrors:errors};
 }
 function isBravoHitsAlbum(value){
- return /\bbravo[\s-]*hits\b/i.test(String(value||''));
+ const title=String(value||'').normalize('NFKC').replace(/^[\s\p{P}\p{S}]+/u,'');
+ return /^bravo[\s_-]*hits(?:\b|$)/i.test(title);
 }
 async function findReleases(track,artist,albumTitle='',artistIdentity=null){
  const errors=[],releaseMap=new Map(),groupMap=new Map(),directAlbumGroups=[],directSeen=new Set(),relatedAlbums=[],recordingCollaborators=new Map();
@@ -632,18 +633,24 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
  };
 }
 function isCompilationArtworkTarget(item={}){
- const title=[item.album,item.title,item.name].filter(Boolean).join(' ');
+ const titleValues=[
+  item.album,item.title,item.name,
+  item['release-group']?.title,item.releaseGroup?.title,
+  item.release_group?.title
+ ].filter(Boolean).map(value=>String(value));
+ const title=titleValues.join(' ');
  const secondary=Array.isArray(item.secondaryTypes)?item.secondaryTypes:[];
- return !!item.comp||secondary.some(value=>/compilation/i.test(String(value)))||isBravoHitsAlbum(title)||
+ return !!item.comp||secondary.some(value=>/compilation/i.test(String(value)))||
+  titleValues.some(isBravoHitsAlbum)||
   /\b(?:greatest hits|best of|the hits|hits? collection|anthology|compilation|complete collection|essential(?:s)?|definitive collection)\b/i.test(title);
 }
 async function caaScan(rels,groups=[]){
  const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map();
  const MAX_GROUP_REQUESTS=6;
- (rels||[]).filter(r=>!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
+ (rels||[]).filter(r=>!isBravoHitsAlbum(r.album||r.title||r['release-group']?.title||r.releaseGroup?.title)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
   if(r?.id&&!uniqueReleases.has(r.id))uniqueReleases.set(r.id,r);
  });
- (groups||[]).filter(g=>!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g?.primaryType||'Album')).forEach(g=>{
+ (groups||[]).filter(g=>!isBravoHitsAlbum(g.album||g.title)&&!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g?.primaryType||'Album')).forEach(g=>{
   const gid=g?.gid||g?.id;
   if(gid&&!uniqueGroups.has(gid)&&uniqueGroups.size<MAX_GROUP_REQUESTS)uniqueGroups.set(gid,{...g,gid,album:g.album||g.title||''});
  });
