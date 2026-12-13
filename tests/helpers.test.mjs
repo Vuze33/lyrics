@@ -1,0 +1,225 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { JSDOM } from 'jsdom';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const sourceFiles = [
+  'js/core.js',
+  'js/catalog.js',
+  'js/lyrics.js',
+  'js/media.js'
+];
+const openDoms = new Set();
+
+function createHarness({ compare = false } = {}) {
+  const html = '<!doctype html><html><body>' +
+    '<select id="language"><option value="en" selected>English</option></select>' +
+    '<div id="status"></div>' +
+    (compare ? '<div id="compareMount"></div>' : '') +
+    '</body></html>';
+  const dom = new JSDOM(html, { url: 'https://lyrics.test/' });
+  openDoms.add(dom);
+
+  const sandbox = {
+    window: dom.window,
+    document: dom.window.document,
+    navigator: dom.window.navigator,
+    localStorage: dom.window.localStorage,
+    sessionStorage: dom.window.sessionStorage,
+    DOMParser: dom.window.DOMParser,
+    URL: dom.window.URL,
+    URLSearchParams,
+    AbortController,
+    Blob,
+    fetch,
+    console,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask,
+    Intl
+  };
+  const context = vm.createContext(sandbox);
+
+  for (const file of sourceFiles) {
+    const code = readFileSync(join(root, file), 'utf8');
+    vm.runInContext(code, context, { filename: file });
+  }
+
+  if (compare) {
+    const code = readFileSync(join(root, 'js/compare.js'), 'utf8');
+    vm.runInContext(code, context, { filename: 'js/compare.js' });
+  }
+
+  vm.runInContext(
+    'globalThis.__helpers = {' +
+      'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
+      'normalizeCopyText, sentenceCaseYoutubeLyrics, descriptionToText, ' +
+      'youtubeSourceRank, ytCandidates' +
+    '};',
+    context
+  );
+
+  return { dom, context, sandbox, helpers: sandbox.__helpers };
+}
+
+afterEach(() => {
+  for (const dom of openDoms) dom.window.close();
+  openDoms.clear();
+});
+
+describe('text and matching helpers', () => {
+  it('normalizes Turkish I consistently', () => {
+    const { helpers } = createHarness();
+    expect(helpers.norm('I Want')).toBe(helpers.norm('i want'));
+    expect(helpers.searchFold('İzmir')).toBe('izmir');
+  });
+
+  it('accepts short CJK, numeric, and Roman-numeral album names', () => {
+    const { helpers } = createHarness();
+    for (const title of ['21', '25', 'IV', '달라', '春', 'サビ']) {
+      expect(helpers.isUsableAlbumTitle(title, '', true), title).toBe(true);
+    }
+    expect(helpers.isUsableAlbumTitle('EP', '', true)).toBe(false);
+  });
+
+  it('removes only exact square-bracket section headings', () => {
+    const { helpers } = createHarness();
+    expect(helpers.isLyricSectionHeading('[Verse 1]')).toBe(true);
+    expect(helpers.isLyricSectionHeading('[브릿지]')).toBe(true);
+    expect(helpers.isLyricSectionHeading('[Rap god]')).toBe(false);
+    expect(helpers.isLyricSectionHeading('[브릿지 기타]')).toBe(false);
+    expect(helpers.isLyricSectionHeading('(Rap god)')).toBe(false);
+    expect(helpers.isLyricSectionHeading('(Kita bersama)')).toBe(false);
+  });
+
+  it('preserves stanza gaps and joiners in lyric text', () => {
+    const { helpers } = createHarness();
+    const text = 'First line\n\nक्‍ष stays joined';
+    const normalized = helpers.normalizeCopyText(text);
+    expect(normalized).toContain('\n\n');
+    expect(normalized).toContain('क्‍ष');
+    expect(normalized).toContain('\u200d');
+  });
+
+  it('does not rewrite normally cased text, but sentence-cases all-caps text', () => {
+    const { helpers } = createHarness();
+    const mixed = 'McDonald and iPhone are proper names.';
+    expect(helpers.sentenceCaseYoutubeLyrics(mixed, 'en')).toBe(mixed);
+    expect(helpers.sentenceCaseYoutubeLyrics('HELLO THERE, I NEED YOU RIGHT NOW.', 'en'))
+      .toBe('Hello there, I need you right now.');
+  });
+
+  it('uses inert HTML parsing and removes active content from descriptions', () => {
+    const { dom, helpers } = createHarness();
+    const fixture = readFileSync(join(root, 'tests/fixtures/untrusted-description.html'), 'utf8');
+    const text = helpers.descriptionToText(fixture);
+    expect(text).toContain('First verse');
+    expect(text).toContain('Second verse');
+    expect(text).not.toContain('window.__descriptionExecuted');
+    expect(dom.window.__descriptionExecuted).toBeUndefined();
+  });
+
+  it('recognizes the Korean lyrics-video sample and leaves ordinary matches usable', () => {
+    const { helpers } = createHarness();
+    const lyric = helpers.youtubeSourceRank(
+      {
+        title: 'ITZY (있지) "DALLA DALLA(달라달라)" (Color Coded Lyrics Eng/Rom/Han/가사)',
+        author: 'Jaeguchi'
+      },
+      'ITZY',
+      'DALLA DALLA (달라달라)',
+      'ko'
+    );
+    const ordinary = helpers.youtubeSourceRank(
+      { title: 'ITZY - DALLA DALLA Official Music Video', author: 'ITZY' },
+      'ITZY',
+      'DALLA DALLA (달라달라)',
+      'ko'
+    );
+    expect(lyric.lyricsVideo).toBe(true);
+    expect(lyric.usable).toBe(true);
+    expect(ordinary.lyricsVideo).toBe(false);
+    expect(ordinary.usable).toBe(true);
+  });
+
+  it('fetches detail pages only for the requested top candidates', async () => {
+    const { context, sandbox, helpers } = createHarness();
+    const videos = Array.from({ length: 9 }, (_, index) => ({
+      videoId: 'video-' + index,
+      title: 'Example Track Artist result ' + index,
+      viewCount: 10000 - index
+    }));
+    sandbox.invidiousSearch = async () => ({
+      provider: 'invidious',
+      base: 'https://instance.test',
+      videos
+    });
+    sandbox.pipedSearch = async () => ({
+      provider: 'piped',
+      base: 'https://piped.test',
+      videos: []
+    });
+    const detailed = [];
+    sandbox.ytDetail = async (base, provider, video) => {
+      detailed.push(video.videoId);
+      return {
+        id: video.videoId,
+        title: video.title,
+        author: 'Test channel',
+        views: video.viewCount,
+        description: '',
+        thumb: '',
+        maxHeight: 0,
+        base,
+        provider
+      };
+    };
+
+    const result = await helpers.ytCandidates('Example Track Artist', 9, 3);
+    expect(detailed).toHaveLength(3);
+    expect(result).toHaveLength(9);
+    expect(result[0].id).toBe('video-0');
+    expect(context.__helpers).toBeDefined();
+  });
+});
+
+describe('comparison widget', () => {
+  it('compares line changes and only enables copy after a comparison', () => {
+    const { dom } = createHarness({ compare: true });
+    const widget = dom.window.document.querySelector('.compare-widget');
+    const inputA = widget.querySelector('[data-input="a"]');
+    const inputB = widget.querySelector('[data-input="b"]');
+    const compare = widget.querySelector('[data-action="compare"]');
+    const copy = widget.querySelector('[data-action="copy"]');
+
+    expect(copy.disabled).toBe(true);
+    inputA.value = 'same line\nold line\n';
+    inputB.value = 'same line\nnew line\n';
+    inputA.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    inputB.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    compare.click();
+
+    expect(copy.disabled).toBe(false);
+    expect(widget.querySelector('[data-change-items]').textContent).toContain('old line');
+    expect(widget.querySelector('[data-change-items]').textContent).toContain('new line');
+
+    inputB.value = 'changed again';
+    inputB.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    expect(copy.disabled).toBe(true);
+    expect(copy.textContent).toBe('Copy compared texts');
+  });
+
+  it('uses bounded fallback for a very long single-line replacement', () => {
+    const { dom } = createHarness({ compare: true });
+    const widget = dom.window.document.querySelector('.compare-widget');
+    widget.querySelector('[data-input="a"]').value = 'a'.repeat(1500);
+    widget.querySelector('[data-input="b"]').value = 'b'.repeat(1500);
+    widget.querySelector('[data-action="compare"]').click();
+
+    expect(widget.querySelector('[data-change-items]').textContent).toContain('Difference 1');
+    expect(widget.querySelector('[data-output="a"]').textContent.length).toBeGreaterThan(1000);
+  });
+});
