@@ -109,6 +109,10 @@ const sleep=ms=>new Promise((resolve,reject)=>{
  signal.addEventListener('abort',aborted,{once:true});
 });
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){status('Browser storage is full; export saved marks and clear some space.')}}};
+const languageSelect=$('#language');
+const savedLanguage=store.get('vbf_language','en');
+if([...languageSelect.options].some(option=>option.value===savedLanguage))languageSelect.value=savedLanguage;
+languageSelect.addEventListener('change',()=>store.set('vbf_language',languageSelect.value));
 const ok=u=>/^https?:\/\//i.test(u||'')?u:'';
 const norm=s=>(s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const searchFold=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
