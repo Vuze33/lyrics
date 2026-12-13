@@ -2414,7 +2414,42 @@ async function parolesNetSearch(track,artist){
  return null;
 }
 
-async function fetchCifraClubPage(url,track){
+function extractCifraClubReaderLyrics(raw,track,artist){
+ const source=descriptionToText(raw);
+ if(!source)return'';
+ const lines=source.split(/\r?\n/).map(line=>line.replace(/^\s*(?:[-*]\s*)?/,'').trim());
+ const titleNames=cifraClubTrackSearchNames(track,artist);
+ const titleKeys=titleNames.map(norm).filter(Boolean);
+ const artistKeys=artistSearchNames(artist).map(norm).filter(Boolean);
+ const titleIndex=lines.findIndex(line=>{
+  const clean=line.replace(/^#{1,6}\s*/,'').replace(/^\*\*(.*)\*\*$/,'$1').trim();
+  const key=norm(clean);
+  return titleKeys.some(title=>key===title||key.startsWith(title+' '));
+ });
+ let start=titleIndex>=0?titleIndex+1:lines.findIndex(line=>/^(?:letra(?: da música)?|lyrics?)\s*[:：-]?$/i.test(line))+1;
+ if(start<=0)return'';
+ const out=[];
+ const footer=/^(?:informa(?:ç|c)ões da música|composi(?:ç|c)ão\s*:|essa informa(?:ç|c)ão está errada|envio por|menu de versões|tom\s*:|m[ií]dia|mais m[uú]sicas|você também pode gostar|you may also like|related songs|share|listen on|official video|report an issue)$/i;
+ let started=false;
+ for(let i=start;i<lines.length;i++){
+  const line=lines[i];
+  if(!line){
+   if(started&&out.length&&out[out.length-1]!=='')out.push('');
+   continue;
+  }
+  if(footer.test(line)||/^#{1,3}\s+(?:informa|related|you may|share|comments)/i.test(line))break;
+  const key=norm(line.replace(/^\[|\]$/g,''));
+  if(!started&&(artistKeys.includes(key)||/^(?:letra|lyrics?)$/i.test(line)))continue;
+  if(/^https?:\/\//i.test(line))continue;
+  started=true;
+  out.push(line);
+ }
+ const lyrics=providerTextClean(out.join('\n'));
+ const usefulLines=lyrics.split(/\n/).filter(Boolean).length;
+ return lyrics.length>=60&&usefulLines>=4?lyrics:'';
+}
+
+async function fetchCifraClubPage(url,track,artist){
  const attempts=[
   {name:'direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:7000},
   {name:'Reader HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'15'}},timeout:18000},
@@ -2426,7 +2461,7 @@ async function fetchCifraClubPage(url,track){
   try{
    const html=await fetchText(attempt.url,attempt.opts,attempt.timeout);
    if(!html||html.trim().length<=100){failures.push(attempt.name+': empty response');continue}
-   const lyrics=extractCifraClubLyrics(html)||extractLyricsFromReaderText(html,track);
+   const lyrics=extractCifraClubLyrics(html)||extractLyricsFromReaderText(html,track)||extractCifraClubReaderLyrics(html,track,artist);
    if(lyrics)return{html,lyrics};
    failures.push(attempt.name+': no readable lyric block');
   }catch(error){failures.push(attempt.name+': '+(error?.message||String(error)))}
@@ -2587,7 +2622,7 @@ async function cifraClubArtistListingCandidates(artist,trackNames){
     doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
     const absolutePattern=/https?:\/\/(?:www\.)?cifraclub\.com\.br\/[a-z0-9-]+\/[a-z0-9-]+(?:\/letra)?\/?/gi;
     for(const match of body.matchAll(absolutePattern))add(match[0]);
-    const relativePattern=new RegExp('(?:^|[\\s"\\\\(])((?:\\\\/)?'+artistSlug+'\\\\/[a-z0-9-]+(?:\\\\/letra)?\\\\/?)','gi');
+    const relativePattern=new RegExp('/'+artistSlug+'/[a-z0-9-]+(?:/letra)?/?','gi');
     for(const match of body.matchAll(relativePattern))add(match[1]);
     if(found.size)break;
    }catch(_){}
@@ -2652,7 +2687,7 @@ async function cifraClubLyricsSearch(track,artist){
  let lastError=indexedError;
  for(const candidate of [...candidates.values()].slice(0,16)){
   try{
-   const page=await fetchCifraClubPage(candidate.href,primaryTrack||track);
+   const page=await fetchCifraClubPage(candidate.href,primaryTrack||track,artist);
    const doc=new DOMParser().parseFromString(page.html,'text/html');
    const meta=cifraClubPageMetadata(doc,candidate,track,artist);
    if(meta.titleScore<55||meta.artistScore<60)continue;
