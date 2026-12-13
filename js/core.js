@@ -1,9 +1,7 @@
 'use strict';
-
-'use strict';
 const $=s=>document.querySelector(s);
 const E=(t,c,x)=>{const n=document.createElement(t);if(c)n.className=c;if(x!==undefined)n.textContent=x;return n};
-const A=(h,x)=>{const a=E('a','',x);a.href=h;a.target='_blank';a.rel='noopener noreferrer';return a};
+const A=(h,x)=>{const a=E('a','',x),url=ok(h);if(url){a.href=url;a.target='_blank';a.rel='noopener noreferrer'}return a};
 let runningSearch=null;
 const sleep=ms=>new Promise((resolve,reject)=>{
  const signal=runningSearch?.controller?.signal;
@@ -20,8 +18,8 @@ const savedLanguage=store.get('vbf_language','en');
 if([...languageSelect.options].some(option=>option.value===savedLanguage))languageSelect.value=savedLanguage;
 languageSelect.addEventListener('change',()=>store.set('vbf_language',languageSelect.value));
 const ok=u=>/^https?:\/\//i.test(u||'')?u:'';
-const norm=s=>(s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-const searchFold=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
+const norm=s=>(s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const searchFold=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/\u0307/g,'').replace(/\s+/g,' ').trim();
 const esc=s=>String(s??'');
 let marks=store.get('vbf_marks',{}),activeSearch={track:'',artist:'',albums:[],albumNames:[]},mbLast=0;
 const status=t=>{if(runningSearch?.stopped)return;$('#status').textContent=t};
@@ -32,17 +30,23 @@ function assertSearchActive(session){
 async function fetchText(url,opts={},timeout=12000){
  const ctl=typeof AbortController!=='undefined'?new AbortController():null;
  const parentSignal=opts.signal||runningSearch?.controller?.signal||null;
- const timer=ctl?setTimeout(()=>ctl.abort(),timeout):null;
- let onParentAbort=null;
- if(ctl&&parentSignal){
-  if(parentSignal.aborted)ctl.abort();
-  else{onParentAbort=()=>ctl.abort();parentSignal.addEventListener('abort',onParentAbort,{once:true})}
+ let timedOut=false,onParentAbort=null,timer=null;
+ if(ctl){
+  timer=setTimeout(()=>{timedOut=true;ctl.abort()},timeout);
+  if(parentSignal){
+   if(parentSignal.aborted)ctl.abort();
+   else{onParentAbort=()=>ctl.abort();parentSignal.addEventListener('abort',onParentAbort,{once:true})}
+  }
  }
  try{
   const signal=ctl?ctl.signal:parentSignal;
   const r=await fetch(url,{...opts,...(signal?{signal}:{})});
-  if(!r.ok)throw new Error(`HTTP ${r.status}`);
+  if(!r.ok)throw new Error('HTTP '+r.status);
   return await r.text();
+ }catch(error){
+  if(parentSignal?.aborted){const stopped=new Error('Search stopped');stopped.name='AbortError';throw stopped}
+  if(timedOut){const seconds=Math.max(1,Math.round(timeout/1000));const timeoutError=new Error('The source did not respond within '+seconds+' seconds.');timeoutError.name='TimeoutError';throw timeoutError}
+  throw error;
  }finally{
   if(timer)clearTimeout(timer);
   if(onParentAbort)parentSignal.removeEventListener('abort',onParentAbort);
@@ -52,13 +56,16 @@ async function fetchJSON(url,opts={},timeout=12000){const raw=await fetchText(ur
 const withFormat=url=>{const u=new URL(url,'https://secondhandsongs.com');u.searchParams.set('format','json');return u.toString()};
 function isBravoHitsTitle(...values){return /\bbravo\s*hits?\b/i.test(values.filter(Boolean).join(' '))}
 function savedForSearch(artist,albumNames){
- const artistKey=norm(artist);
+ const artistKey=norm(artist),trackKey=norm(activeSearch.track||'');
+ const queryKey=trackKey&&artistKey?trackKey+'::'+artistKey:'';
  const wanted=new Set((albumNames||[]).map(x=>norm(typeof x==='string'?x:(x?.album||x?.title||''))).filter(Boolean));
- if(!artistKey||!wanted.size)return[];
+ if(!artistKey)return[];
  return Object.values(marks).filter(m=>{
   const savedArtist=m.savedArtist||m.queryArtist||m.artist||m.artistName||'';
   const savedAlbum=norm(m.savedAlbum||m.album||m.albumName||'');
-  return artistNameMatchScore(savedArtist,artist)>=82 && !!savedAlbum && wanted.has(savedAlbum) && !isBravoHitsTitle(savedAlbum,m.savedTitle,m.title,m.albumName);
+  const sameQuery=!!queryKey&&m.queryKey===queryKey;
+  const sameAlbum=!!wanted.size&&!!savedAlbum&&wanted.has(savedAlbum)&&!isBravoHitsTitle(savedAlbum,m.savedTitle,m.title,m.albumName);
+  return sameQuery||(artistNameMatchScore(savedArtist,artist)>=82&&sameAlbum);
  });
 }
 function savedExport(){const a=document.createElement('a');const u=URL.createObjectURL(new Blob([JSON.stringify(Object.values(marks),null,2)],{type:'application/json'}));a.href=u;a.download='marked_lyrics_booklets.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
