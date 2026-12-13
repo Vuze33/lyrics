@@ -1,0 +1,28 @@
+{
+  "tracks": [
+    {
+      "track": "DALLA DALLA",
+      "artist": "ITZY",
+      "language": "ko",
+      "purpose": "Korean title and lyrics-video regression"
+    },
+    {
+      "track": "Salahkan Aku",
+      "artist": "Nadila",
+      "language": "id",
+      "purpose": "Regional archive lookup regression"
+    },
+    {
+      "track": "PSY 6甲",
+      "artist": "PSY",
+      "language": "ko",
+      "purpose": "Short and multilingual album-title normalization regression"
+    }
+  ],
+  "albumTitles": [
+    {
+      "value": "Bravo Hits",
+      "purpose": "Compilation metadata classification regression"
+    }
+  ]
+}
