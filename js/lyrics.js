@@ -569,11 +569,18 @@ function extractMusicaComLyrics(html){
    const paragraphs=[...clone.children].filter(node=>node.tagName==='P').map(paragraph=>{
     const part=paragraph.cloneNode(true);
     part.querySelectorAll('script,style,noscript,.vincontent,[data-fuse],iframe,button,form').forEach(x=>x.remove());
-    part.querySelectorAll('br').forEach(x=>x.replaceWith(document.createTextNode('\\n')));
-    return String(part.textContent||'').replace(/\\r/g,'').split('\\n').map(line=>line.trim()).filter(Boolean).join('\\n');
+    part.querySelectorAll('br').forEach(x=>x.replaceWith(document.createTextNode('\n')));
+    return String(part.textContent||'')
+     .replace(/\u00a0/g,' ')
+     .replace(/[\u200e\u200f\u200b\ufeff]/g,'')
+     .replace(/\r\n?/g,'\n')
+     .split('\n')
+     .map(line=>line.trim())
+     .filter(Boolean)
+     .join('\n');
    }).filter(Boolean);
-   const paragraphText=paragraphs.join('\\n\\n');
-   if(paragraphText.length>=60)return paragraphText;
+   const paragraphText=paragraphs.join('\n\n').trim();
+   if(paragraphText.length>=60&&paragraphText.split('\n').filter(Boolean).length>=4)return paragraphText;
    const text=textFromLyricsNode(clone);
    if(text.length>=60)return text;
   }
@@ -600,7 +607,7 @@ function extractMusicaComLyrics(html){
     if(text)parts.push(text);
     node=node.nextElementSibling;
    }
-   const combined=providerTextClean(parts.join('\n'));
+   const combined=parts.join('\n\n').trim();
    if(combined.length>=60&&combined.split('\n').filter(Boolean).length>=4)return combined;
   }
   return'';
@@ -2109,8 +2116,8 @@ function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sour
   const providerLabel=additionalLyricProviderLabel(item.provider);
   details.appendChild(E('summary','',providerLabel+' · '+item.title+' — '+item.artist+(item.synced?' · Synced lyrics':'')));
   const meta=E('div','muted',[item.album,item.language?'Language: '+item.language:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
-  const pre=E('pre','',normalizeCopyText(item.lyrics));details.appendChild(pre);
-  const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(normalizeCopyText(item.lyrics),cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
+  const formattedLyrics=item.provider==='Musica.com'?normalizeAdditionalLyricsText(item.lyrics):normalizeCopyText(item.lyrics);\n  const pre=E('pre','',formattedLyrics);details.appendChild(pre);
+  const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(formattedLyrics,cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
  });
  if(diagnostics.length){
   const details=E('details','details');
