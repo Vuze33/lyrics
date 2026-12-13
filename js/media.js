@@ -281,16 +281,19 @@ async function renderYoutubeLyrics(track,artist,language='en'){
    const ranked=candidates.map(v=>({...v,_source:youtubeSourceRank(v,artist,track,language)})).filter(v=>v._source.usable);
    const seen=new Set(videos.map(v=>v.id));
    ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
-   if(koreanSearch?videos.filter(v=>v._source.lyricsVideo).length>=8:videos.length>=8)break;
+   if(videos.length>=16)break;
   }
   videos.forEach(v=>{v._lyrics=lyricTextFromLooseText(v.description,track);v._lyricsSource=v._lyrics?'Video description':'';});
   videos=videos.filter(v=>v._source.usable);
   const primaryKoreanLyricsId=koreanSearch
    ?[...videos].filter(v=>v._source.lyricsVideo).sort((a,b)=>Number(b.views||0)-Number(a.views||0))[0]?.id||''
    :'';
+  const videoPriority=video=>koreanSearch&&video._source.lyricsVideo&&video.id!==primaryKoreanLyricsId
+   ?Math.min(video._source.score,80)
+   :video._source.score;
   const sortVideos=(a,b)=>
    Number(b.id===primaryKoreanLyricsId)-Number(a.id===primaryKoreanLyricsId)||
-   b._source.score-a._source.score||
+   videoPriority(b)-videoPriority(a)||
    Number(!!b._lyrics)-Number(!!a._lyrics)||
    Number(b.views||0)-Number(a.views||0);
   videos.sort(sortVideos);
