@@ -103,7 +103,7 @@ function normalizeCopyText(value){
   .replace(/\[(?!\d{1,3}:\d{2}(?:\.\d{1,3})?\])[^\]\r\n]*\]/gu,'')
   .split(/\r?\n/)
   .map(line=>line.replace(/[ \t]{2,}/g,' ').trim())
-  .filter(line=>line&&!isLyricSectionHeading(line))
+  .filter(line=>line&&!isLyricSectionHeading(line)&&!/^\\[\\d{1,3}:\\d{2}(?:\\.\\d{1,3})?\\]$/u.test(line))
   .join('\n')
   .trim();
 }
@@ -636,13 +636,18 @@ function unboxingRelevance(video,album,artist,track=''){
 async function findUnboxings(albumRows,artist,track=''){
  const artistNames=artistSearchNames(artist).slice(0,2);
  const albumInputs=[...new Set((albumRows||[]).map(item=>cleanAlbumTitle(item.album||item.title||'')).filter(name=>isUsableAlbumTitle(name,'',true)))].slice(0,3);
- const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames))].slice(0,6);
+ const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames))].slice(0,4);
  if(!albums.length)albums.push('');
  if(!artistNames.length)return null;
  const found=new Map();
  for(const album of albums){
   for(const artistName of artistNames){
-   for(const search of [{term:'unboxing',language:'en'},{term:'앨범깡',language:'ko'}]){
+   for(const search of [
+    {term:'unboxing',language:'en'},
+    {term:'앨범깡',language:'ko'},
+    {term:'앨범 언박싱',language:'ko'},
+    {term:'앨범 개봉 개봉기',language:'ko'}
+   ]){
     const query=[album,artistName,search.term].filter(Boolean).join(' ');
     secondaryProgress('Searching YouTube '+(search.language==='ko'?'Korean':'English')+' album unboxings…');
     try{
