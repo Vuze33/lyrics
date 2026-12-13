@@ -642,6 +642,9 @@ function unboxingRelevance(video,album,artist,track=''){
 async function findUnboxings(albumRows,artist,track=''){
  const artistNames=artistSearchNames(artist).slice(0,2);
  const normalizeSearchAlbum=value=>{
+  let title=cleanAlbumTitle(value).trim();
+  for(const name of artistNames){
+   const escaped=name.replace(/[.*+?^\x24{}()|[\]\\]/g,'\\ const normalizeSearchAlbum=value=>{
   let title=cleanAlbumTitle(value).replace(/^[^\p{L}\p{N}]+/u,'').trim();
   for(const name of artistNames){
    const prefixes=[name+' - ',name+' – ',name+' — ',name+': ',name+' '];
@@ -658,7 +661,26 @@ async function findUnboxings(albumRows,artist,track=''){
  // Expand deluxe/edition variants only after normalization so raw artist-prefixed
  // metadata cannot re-enter the query list.
  const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames).map(normalizeSearchAlbum)
-  .filter(name=>isUsableAlbumTitle(name,track,false)||(!metadataAlbums.length&&isUsableAlbumTitle(name,'',true))))].slice(0,4);
+  .filter(name=>isUsableAlbumTitle(name,track,false)||(!metadataAlbums.length&&isUsableAlbumTitle(name,'',true))))].slice(0,4);');
+   // Metadata sometimes prefixes the artist with decorative Unicode glyphs
+   // that are classified as letters, so a non-letter-only trim is insufficient.
+   const prefix=new RegExp('^.{0,12}?'+escaped+'\\s*(?:[-–—:]\\s*|\\s+)','i');
+   if(prefix.test(title)){title=title.replace(prefix,'').trim();break}
+  }
+  return title.replace(/^[\p{P}\p{S}\s]+/u,'').trim();
+ };
+ const isTrackTitle=value=>{
+  const albumKey=norm(value),trackKey=norm(track);
+  return !!albumKey&&!!trackKey&&(albumKey===trackKey||trackKey.startsWith(albumKey+' '));
+ };
+ const metadataAlbums=[...new Set((albumRows||[])
+  .map(item=>normalizeSearchAlbum(item.album||item.title||''))
+  .filter(name=>isUsableAlbumTitle(name,track,false)&&!isTrackTitle(name)))];
+ const albumInputs=metadataAlbums.length?metadataAlbums:
+  [normalizeSearchAlbum(track)].filter(name=>isUsableAlbumTitle(name,'',true));
+ // Normalize both the source metadata and every expanded edition variant.
+ const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames).map(normalizeSearchAlbum)
+  .filter(name=>isUsableAlbumTitle(name,track,false)&&!isTrackTitle(name)))].slice(0,4);
  const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));
  if(!artistNames.length){
   box.appendChild(E('div','muted','YouTube unboxing search was skipped because no artist name was available.'));
