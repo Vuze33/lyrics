@@ -106,7 +106,7 @@ async function run(){
   albumRows.forEach(r=>addMatchAlbum(r.album));
   activeSearch.albumNames=albumNames;
   const savedBox=renderMatchingSaved();if(savedBox)bookletSlot.appendChild(savedBox);
-  if(mbData.error)appendExtra(E('div','note','MusicBrainz album search was unavailable: '+mbData.error.message));
+  if(mbData.error)appendExtra(E('div','note','MusicBrainz album search was unavailable: MusicBrainz did not return usable album or release data.'));
 
   const byGroup=new Map();
   (mbData.all||[]).forEach(r=>{
@@ -130,6 +130,9 @@ async function run(){
   (mbData.unboxingAlbums||[]).forEach(x=>addAlbum(x,x.directReleaseMatch?'MusicBrainz release match':'MusicBrainz parent album',!!x.directReleaseMatch||!!x.relatedFromSingle));
   musicBrainzAlbums.filter(x=>/^(album|ep)$/i.test(x.primaryType||'')&&!x.comp&&!/live|soundtrack|spoken/i.test((x.secondaryTypes||[]).join(' '))).forEach(x=>addAlbum(x,'MusicBrainz album'));
   if(selectedLyric?.albumName&&isUsableAlbumTitle(selectedLyric.albumName,track,false))addAlbum(selectedLyric.albumName,'LRCLIB album fallback');
+  [...(additionalLyrics.results||[]),...regionalResults]
+   .filter(item=>item?.album&&isUsableAlbumTitle(item.album,track,false))
+   .forEach(item=>addAlbum(item.album,(item.provider||'Lyrics')+' album metadata'));
   activeSearch.albums=candidates.slice(0,5);
   appendExtra(renderAlbums(activeSearch.albums,[]));
   secondaryProgress('Checking Cover Art Archive for booklet scans only…');
@@ -183,11 +186,13 @@ async function run(){
    }
   }
 
-  if(activeSearch.albums.length&&(language==='en'||language==='ko')){
-   secondaryProgress('Booklet scan finished. Searching YouTube with album + artist for '+languageLabel+' unboxings…');
-   try{const unboxings=await findUnboxings(activeSearch.albums,queryArtist);assertSearchActive(session);appendExtra(unboxings)}catch(e){if(session.stopped)throw e}
-  }else if(activeSearch.albums.length){
-   secondaryProgress('Skipping English/Korean YouTube unboxings — selected language: '+languageLabel+'.');
+  if(language==='en'||language==='ko'){
+   secondaryProgress('Searching YouTube for English and Korean album unboxings…');
+   try{
+    const unboxings=await findUnboxings(activeSearch.albums,queryArtist,queryTrack);
+    assertSearchActive(session);
+    appendExtra(unboxings);
+   }catch(error){if(session.stopped)throw error}
   }
   if(language==='id'){
    secondaryProgress('Indonesian selected — searching Irama Nusantara…');
