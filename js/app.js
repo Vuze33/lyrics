@@ -175,15 +175,8 @@ async function run(){
     section.appendChild(grid);
     bookletSlot.appendChild(section);
    }else{
-    const details=E('details','details');
-    details.appendChild(E('summary','','Dcard search diagnostics'));
-    details.appendChild(E('div','muted',`Checked ${dcardResult.checked} candidate post(s); ${dcardResult.matchedPosts} relevant post(s). ${dcardResult.error?.message||'No matching lyric-card images were found.'}`));
-    if(dcardResult.manualSearchUrl){
-     const manual=A(dcardResult.manualSearchUrl,'Open manual search');
-     manual.target='_blank';manual.rel='noopener noreferrer';
-     details.appendChild(manual);
-    }
-    bookletSlot.appendChild(details);
+    const note=E('div','muted','No matching Dcard lyric image was found in the available results.'); 
+    bookletSlot.appendChild(note);
    }
   }
 
