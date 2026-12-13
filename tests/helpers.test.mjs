@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries' +
+      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl' +
     '};',
     context
   );
@@ -362,6 +362,23 @@ describe('Dcard lyric-card discovery', () => {
       'ITZY',
       []
     )).toBe(false);
+  });
+
+  it('normalizes Dcard comment URLs to their parent post', () => {
+    const { helpers } = createHarness();
+    const replyUrl = new URL('https://www.dcard.tw/f/itzy/p/237846816/b/14');
+    expect(helpers.isDcardPostUrl(replyUrl)).toBe(true);
+    expect(replyUrl.pathname).toBe('/f/itzy/p/237846816');
+  });
+
+  it('matches lyric books and lyric paper in Dcard album posts', () => {
+    const { helpers } = createHarness();
+    expect(helpers.dcardPostRelevant(
+      '# ITZY album unboxing\\n裡面有一本小小的歌詞本',
+      '달라달라',
+      'ITZY',
+      []
+    )).toBe(true);
   });
 
   it('prioritizes artist-level Dcard lyric-card searches before track-only queries', () => {
