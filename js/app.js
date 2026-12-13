@@ -57,7 +57,6 @@ async function run(){
   assertSearchActive(session);
   youtubeSlot.appendChild(ytResult.box);
   // SecondHandSongs runs in parallel with the main lyric searches.
-  let lyricsFound=lyrics.found||!!ytResult.found||!!additionalLyrics.lyrics?.length;
   const koreanArtistCountryMatch=language==='ko'&&isKoreanBasedArtist(activeSearch.artistIdentity);
   const koreanArtistName=koreanArtistCountryMatch?musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist):queryArtist;
   const regionalStatus={
@@ -85,7 +84,6 @@ async function run(){
   );
   additionalLyricsSlot.replaceChildren();
   if(combinedLyricsBox)additionalLyricsSlot.appendChild(combinedLyricsBox);
-  lyricsFound=lyricsFound||regionalResults.some(item=>!!item.lyrics);
 
   const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and editions'));
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing booklet scan lookup…';
@@ -222,8 +220,8 @@ async function run(){
   assertSearchActive(session);
   if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
 
-  progress.textContent='Additional searches complete.';
-  status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet scan(s), ${dcardResult.items.length} Dcard image(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
+  progress.textContent='';
+  status('');
  }catch(e){if(!session.stopped){const message=String(e?.message||e||'Unknown error').slice(0,240);status('Search failed: '+message);out.appendChild(E('div','note error',message))}}
  finally{
   if(runningSearch===session){
