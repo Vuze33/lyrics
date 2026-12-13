@@ -134,20 +134,21 @@ describe('text and matching helpers', () => {
 
   it('extracts only the Bugs lyric block and drops the page footer', () => {
     const { helpers } = createHarness();
-    const html = \`
-      <main>
-        <p>Bugs 님이 등록해 주신 가사입니다.</p>
-        <div>DDA DDA LA DDA LA</div>
-        <div>People look at me and they tell me</div>
-        <div>외모만 보고 내가 날라리 같대요</div>
-        <div>So what? 신경 안 써</div>
-        <h2>이 곡의 영상</h2>
-        <p>달라달라 영상 대표이미지</p>
-        <h2>이 곡이 담긴 뮤직PD 앨범</h2>
-        <p>벚꽃처럼 번지는 오후</p>
-        <h2>함께 들으면 좋은 곡</h2>
-        <p>FANCY TWICE</p>
-      </main>\`;
+    const html = [
+      '<main>',
+      '<p>Bugs 님이 등록해 주신 가사입니다.</p>',
+      '<div>DDA DDA LA DDA LA</div>',
+      '<div>People look at me and they tell me</div>',
+      '<div>외모만 보고 내가 날라리 같대요</div>',
+      '<div>So what? 신경 안 써</div>',
+      '<h2>이 곡의 영상</h2>',
+      '<p>달라달라 영상 대표이미지</p>',
+      '<h2>이 곡이 담긴 뮤직PD 앨범</h2>',
+      '<p>벚꽃처럼 번지는 오후</p>',
+      '<h2>함께 들으면 좋은 곡</h2>',
+      '<p>FANCY TWICE</p>',
+      '</main>'
+    ].join('');
     const lyrics = helpers.extractBugsLyricsFromPage(html);
     expect(lyrics).toBe('DDA DDA LA DDA LA\nPeople look at me and they tell me\n외모만 보고 내가 날라리 같대요\nSo what? 신경 안 써');
     expect(lyrics).not.toContain('이 곡의 영상');
