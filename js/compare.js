@@ -10,16 +10,14 @@ function createCompareWidget(){
    '</div>'+
    '<div class="compare-controls">'+
     '<button type="button" class="compare-primary" data-action="compare">Compare</button>'+
-    '<button type="button" data-action="swap">Swap A ↔ B</button>'+
     '<button type="button" data-action="copy">Copy compared texts</button>'+
     '<button type="button" data-action="clear">Clear</button>'+
-    '<label class="compare-option"><input type="checkbox" data-option="case"> Ignore case</label>'+
     '<label class="compare-option"><input type="checkbox" data-option="space"> Ignore whitespace</label>'+
     '<label class="compare-option"><input type="checkbox" data-option="punct"> Ignore punctuation</label>'+
-    '<label class="compare-option"><input type="checkbox" data-option="marks" checked> Show whitespace marks</label>'+
+    '<label class="compare-option"><input type="checkbox" data-option="marks"> Show whitespace marks</label>'+
    '</div>'+
    '<div class="compare-summary" data-stats></div>'+
-   '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span><i class="compare-swatch" style="background:#fff3d6"></i>Extra repeat / placement-neutral</span><span>· space　⇥ tab　↵ line break</span></div>'+
+   '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span><i class="compare-swatch" style="background:#fff3d6"></i>Missing from B / extra repeat</span><span>Whitespace symbols appear when enabled.</span></div>'+
    '<div class="compare-diff-grid">'+
     '<section class="compare-diff-panel"><div class="compare-diff-title">A — original <span class="compare-diff-count" data-diff-count="a"></span></div><div class="compare-output" data-output="a"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
     '<section class="compare-diff-panel"><div class="compare-diff-title">B — comparison <span class="compare-diff-count" data-diff-count="b"></span></div><div class="compare-output" data-output="b"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
@@ -40,8 +38,7 @@ function createCompareWidget(){
   q('[data-count="b"]').textContent=split(inputB.value).length.toLocaleString()+' characters';
  }
  function tokenKey(token){
-  let value=token;
-  if(q('[data-option="case"]').checked)value=value.toLowerCase();
+  let value=String(token).replace(/[’‘ʼ＇]/gu,"'").toLowerCase();
   if(q('[data-option="space"]').checked&&/^\s+$/u.test(value))return '\u0000IGNORED_SPACE';
   if(q('[data-option="punct"]').checked&&/^\p{P}+$/u.test(value))return '\u0000IGNORED_PUNCT';
   return value;
@@ -145,10 +142,8 @@ function createCompareWidget(){
    return out;
   };
   const lineKey=(tokens,range)=>tokens.slice(range.start,range.end).map(token=>{
-   let value=token;
-   if(q('[data-option="case"]').checked)value=value.toLowerCase();
-   if(q('[data-option="space"]').checked&&/^\s+$/u.test(value))return '';
-   if(q('[data-option="punct"]').checked&&/^\p{P}+$/u.test(value))return '';
+   const value=tokenKey(token);
+   if(value==='\u0000IGNORED_SPACE'||value==='\u0000IGNORED_PUNCT')return '';
    return value;
   }).join('');
   const classify=(own,other)=>{
@@ -171,7 +166,8 @@ function createCompareWidget(){
  function renderSide(ops,side,lineState){
   let html='',marked=0;const softLines=new Set();let cursor=0;
   const isA=side==='a';
-  for(const op of ops){
+  for(let i=0;i<ops.length;){
+   const op=ops[i++];
    if(op.t==='eq'){html+=visible(isA?op.a:op.b);cursor++}
    else if((isA&&op.t==='del')||(!isA&&op.t==='add')){
     const state=lineState.status[cursor]||'changed';
@@ -181,6 +177,12 @@ function createCompareWidget(){
      html+='<span class="compare-soft">'+visible(op.s)+'</span>';softLines.add(line);continue;
     }
     html+='<span class="'+(isA?'compare-removed':'compare-added')+'">'+visible(op.s)+'</span>';marked++;
+   }else if(!isA&&op.t==='del'){
+    const missing=[op.s];
+    while(i<ops.length&&ops[i].t==='del')missing.push(ops[i++].s);
+    const phrase=missing.join('');
+    const wordCount=(phrase.match(/[p{L}p{N}]+/gu)||[]).length;
+    if(wordCount>=2)html+='<span class="compare-soft" title="Missing from B">'+visible(phrase)+'</span>';
    }
   }
   return{html,marked,softLines:softLines.size};
@@ -290,7 +292,6 @@ function createCompareWidget(){
  const onInput=()=>{hasCompared=false;copyButton.disabled=true;count()};
  inputA.addEventListener('input',onInput);inputB.addEventListener('input',onInput);
  q('[data-action="compare"]').addEventListener('click',compare);
- q('[data-action="swap"]').addEventListener('click',()=>{const value=inputA.value;inputA.value=inputB.value;inputB.value=value;count();compare()});
  q('[data-action="clear"]').addEventListener('click',clear);
  q('[data-action="copy"]').addEventListener('click',copy);
  widget.querySelectorAll('[data-option]').forEach(el=>el.addEventListener('change',()=>{if(hasCompared||inputA.value||inputB.value)compare()}));
