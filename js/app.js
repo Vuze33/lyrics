@@ -177,7 +177,7 @@ async function run(){
    }else{
     const details=E('details','details');
     details.appendChild(E('summary','','Dcard search diagnostics'));
-    details.appendChild(E('div','muted',dcardResult.error?.message||'No matching lyric-card images were found.'));
+    details.appendChild(E('div','muted',`Checked ${dcardResult.checked} candidate post(s); ${dcardResult.matchedPosts} relevant post(s). ${dcardResult.error?.message||'No matching lyric-card images were found.'}`));
     bookletSlot.appendChild(details);
    }
   }
