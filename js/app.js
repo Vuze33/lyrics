@@ -135,11 +135,13 @@ async function run(){
    .forEach(item=>addAlbum(item.album,(item.provider||'Lyrics')+' album metadata'));
   activeSearch.albums=candidates.slice(0,5);
   appendExtra(renderAlbums(activeSearch.albums,[]));
-  const unboxingPromise=findUnboxings(activeSearch.albums,queryArtist,queryTrack).catch(error=>{
-   if(session.stopped)throw error;
-   const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));box.appendChild(E('div','note','YouTube unboxing search failed: '+(error.message||'request failed')));
-   return box;
-  });
+  const unboxingPromise=(language==='en'||language==='ko')
+   ?findUnboxings(activeSearch.albums,queryArtist,queryTrack).catch(error=>{
+    if(session.stopped)throw error;
+    const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));box.appendChild(E('div','note','YouTube unboxing search failed: '+(error.message||'request failed')));
+    return box;
+   })
+   :Promise.resolve(null);
   secondaryProgress('Checking Cover Art Archive for booklet scans only…');
   const releaseMap=new Map();
   [...(mbData.coverArtReleases||[]),...(mbData.all||[])].forEach(r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)});
