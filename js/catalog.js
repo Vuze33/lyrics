@@ -955,31 +955,33 @@ async function fetchDcardPostPage(url){
 }
 async function dcardSearchLyricCards(track,artist,albums=[]){
  const albumNames=[...new Set((albums||[]).map(value=>String(value||'').trim()).filter(Boolean))].slice(0,4);
- const queries=dcardSearchQueries(track,artist,albumNames);
+ const queries=dcardSearchQueries(track,artist,albumNames).slice(0,8);
  const candidates=new Map();
- for(const query of queries.slice(0,8)){
+ let searchFailures=0,lastSearchError=null;
+ for(const query of queries){
   try{
    const urls=await dcardSearchIndexedUrls(query,8);
    urls.forEach(url=>candidates.set(url.href,url));
-  }catch(_){}
+  }catch(error){searchFailures++;lastSearchError=error}
   if(candidates.size>=16)break;
  }
  const items=[],seenImages=new Set();
- let matchedPosts=0;
+ let matchedPosts=0,readablePosts=0,fetchFailures=0;
  for(const candidate of [...candidates.values()].slice(0,16)){
   try{
    const page=await fetchDcardPostPage(candidate.href);
-   const combined=page.title+'\n'+page.text;
+   readablePosts++;
+   const combined=page.title+'\\n'+page.text;
    if(!dcardPostRelevant(combined,track,artist,albumNames))continue;
    matchedPosts++;
    const rankedImages=page.images
-    .map((url,index)=>({url,index,score:/\/(?:1280|original)\.(?:webp|jpe?g|png)$/i.test(url)?3:/\/(?:1200|1024|960)\./i.test(url)?2:1}))
+    .map((url,index)=>({url,index,score:/\\/(?:1280|original)\\.(?:webp|jpe?g|png)$/i.test(url)?3:/\\/(?:1200|1024|960)\\./i.test(url)?2:1}))
     .sort((a,b)=>b.score-a.score||a.index-b.index);
    for(const entry of rankedImages.slice(0,8)){
     const imageUrl=entry.url;
     if(seenImages.has(imageUrl))continue;
     seenImages.add(imageUrl);
-    const imageId=(imageUrl.match(/\/images\/([^/]+)\//i)||[])[1]||imageUrl;
+    const imageId=(imageUrl.match(/\\/images\\/([^/]+)\\//i)||[])[1]||imageUrl;
     items.push({
      key:'dcard:'+candidate.href+':'+imageId,
      url:imageUrl,
@@ -992,11 +994,11 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
      booklet:true
     });
    }
-  }catch(_){}
+  }catch(_){fetchFailures++}
  }
- return{items,checked:candidates.size,matchedPosts,queryCount:queries.length,error:null};
+ const error=!candidates.size&&searchFailures===queries.length?lastSearchError:null;
+ return{items,checked:candidates.size,readablePosts,matchedPosts,fetchFailures,queryCount:queries.length,error};
 }
-
 function renderAlbums(albums){
  const unique=new Map();
  (albums||[]).forEach(g=>{
