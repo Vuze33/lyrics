@@ -110,9 +110,9 @@ describe('text and matching helpers', () => {
     const normalized = helpers.normalizeCopyText(text);
     expect(normalized).toBe('[00:00.00]First line\n[00:12.340]Second line\nThird line\n[01:02.50]Fourth line');
     expect(normalized).not.toContain('[Chorus]');
-    expect(helpers.normalizeCopyText('[00:09.15]\\n[00:18.29]   ')).toBe('');
-    expect(helpers.normalizeCopyText('[00:05.70] Lyrics\\n[00:09.15]\\n[00:13.62] Next line'))
-      .toBe('[00:05.70] Lyrics\\n[00:13.62] Next line');
+    expect(helpers.normalizeCopyText('[00:09.15]\n[00:18.29]   ')).toBe('');
+    expect(helpers.normalizeCopyText('[00:05.70] Lyrics\n[00:09.15]\n[00:13.62] Next line'))
+      .toBe('[00:05.70] Lyrics\n[00:13.62] Next line');
   });
 
   it('removes square-bracketed annotations and blank lines while preserving lyric line breaks', () => {
