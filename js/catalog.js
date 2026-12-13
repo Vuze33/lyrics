@@ -254,7 +254,8 @@ function cleanAlbumTitle(value){
 }
 function isUsableAlbumTitle(value,track='',allowTitleTrack=false){
  const title=cleanAlbumTitle(value),key=norm(title);
- if(!title||key.length<3||(!allowTitleTrack&&key===norm(track)))return false;
+ const shortTitleAllowed=/^(?:[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]+|\d+|[ivxlcdm]+)$/iu.test(key);
+ if(!title||(!shortTitleAllowed&&key.length<3)||(!allowTitleTrack&&key===norm(track)))return false;
  const placeholders=new Set(['e','single','ep','album','unknown','unknown album','album unknown','unknownalbum','albumunknown','untitled','various artists','no album','not available','n a','none','null','undefined']);
  const compactKey=key.replace(/[\s\p{P}\p{S}]+/gu,'');
  if(placeholders.has(key)||placeholders.has(compactKey)||/(?:^|\s)(?:unknown\s+album|album\s+unknown)(?:\s|$)/.test(key))return false;
@@ -828,7 +829,7 @@ function renderAlbums(albums){
  const unique=new Map();
  (albums||[]).forEach(g=>{
   const name=String(g?.album||g?.title||'').trim(),key=norm(name);
-  if(name&&key.length>=3&&isUsableAlbumTitle(name,'',true)&&!unique.has(key))unique.set(key,{...g,album:name});
+  if(name&&isUsableAlbumTitle(name,'',true)&&!unique.has(key))unique.set(key,{...g,album:name});
  });
  const list=[...unique.values()].slice(0,5);
  if(!list.length)return null;
