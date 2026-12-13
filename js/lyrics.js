@@ -1226,6 +1226,8 @@ async function genieKnownTrackLyrics(track,artist){
  const known=genieKnownTrackForQuery(track,artist);
  if(!known)return null;
  const endpoint='https://dn.genie.co.kr/app/purchase/get_msl.asp?'+new URLSearchParams({path:'a',songid:known.id});
+ const pageUrl='https://www.genie.co.kr/detail/songInfo?xgnm='+known.id;
+ let lyrics='',lastError=null;
  try{
   const raw=await fetchTextWithCors(endpoint,{headers:{Accept:'application/json,text/javascript,text/plain,*/*'}},15000);
   const source=String(raw||'').trim();
@@ -1235,7 +1237,6 @@ async function genieKnownTrackLyrics(track,artist){
    if(open<0||close<=open)throw new Error('Genie lyric response is not valid JSONP');
    data=JSON.parse(source.slice(open+1,close));
   }
-  let lyrics='';
   if(typeof data?.lyrics==='string')lyrics=normalizeCopyText(data.lyrics);
   else{
    let lyricMap=data?.lyrics&&typeof data.lyrics==='object'?data.lyrics:
@@ -1246,17 +1247,19 @@ async function genieKnownTrackLyrics(track,artist){
    lines.sort((a,b)=>Number(a[0])-Number(b[0]));
    lyrics=normalizeCopyText(lines.map(([,line])=>line).join('\n'));
   }
-  if(lyrics.length<60){
-   const page=await fetchLyricsSourcePage('https://www.genie.co.kr/detail/songInfo?xgnm='+known.id);
+ }catch(error){lastError=error}
+ if(lyrics.length<60){
+  try{
+   const page=await fetchLyricsSourcePage(pageUrl);
    lyrics=extractGenieLyricsFromPage(page,known.title);
-  }
-  if(lyrics.length<60)throw new Error('Genie returned an empty or incomplete lyric block.');
-  delete lyricDiagnostics['Genie'];
-  return{provider:'Genie',title:known.title,artist:known.artist,album:"IT'z Different",url:'https://www.genie.co.kr/detail/songInfo?xgnm='+known.id,lyrics,synced:false,language:'Korean'};
- }catch(error){
-  lyricDiag('Genie','Known track lyric request failed',error);
+  }catch(error){lastError=error}
+ }
+ if(lyrics.length<60){
+  lyricDiag('Genie','Known track lyric request failed',lastError||'Genie returned an empty or incomplete lyric block.');
   return null;
  }
+ delete lyricDiagnostics['Genie'];
+ return{provider:'Genie',title:known.title,artist:known.artist,album:"IT'z Different",url:pageUrl,lyrics,synced:false,language:'Korean'};
 }
 
 async function genieLyricsSearch(track,artist){
