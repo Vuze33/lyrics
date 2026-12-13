@@ -10,9 +10,11 @@ This Cloudflare Worker exposes the API for the shared `data/contains-lyrics.txt`
 
 ## Deploy
 
-From the `worker` directory:
+From the repository root, enter the `worker` directory. On the first setup, authenticate Wrangler with your Cloudflare account:
 
 ```sh
+cd worker
+npx wrangler login
 npx wrangler deploy
 npx wrangler secret put GITHUB_TOKEN
 ```
