@@ -57,7 +57,7 @@ function createHarness({ compare = false } = {}) {
     'globalThis.__helpers = {' +
       'norm, searchFold, isUsableAlbumTitle, isLyricSectionHeading, ' +
       'normalizeCopyText, cleanGeniusLyricsText, extractBugsLyricsFromPage, sentenceCaseYoutubeLyrics, descriptionToText, ' +
-      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, dcardSearchQueryText, extractDcardPostUrls' +
+      'youtubeSourceRank, ytCandidates, unboxingRelevance, findUnboxings, dcardPostRelevant, dcardSearchQueries, isDcardPostUrl, dcardSearchQueryText, extractDcardPostUrls, extractDcardImageUrls' +
     '};',
     context
   );
@@ -395,6 +395,12 @@ describe('Dcard lyric-card discovery', () => {
       'ITZY',
       []
     )).toBe(true);
+  });
+
+  it('extracts the Dcard megapx image asset used by lyric-card posts', () => {
+    const { helpers } = createHarness();
+    const image = 'https://megapx-assets.dcard.tw/images/78c397e7-5b9f-47a7-8118-7df5c4a9472c/1280.jpeg';
+    expect(helpers.extractDcardImageUrls('<img src="' + image + '">')).toContain(image);
   });
 
   it('prioritizes artist-level Dcard lyric-card searches before track-only queries', () => {
