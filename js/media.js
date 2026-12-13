@@ -271,7 +271,7 @@ async function renderYoutubeLyrics(track,artist,language='en'){
   const searchQueries=[];
   if(koreanSearch){
    searchArtists.slice(0,2).forEach(searchArtist=>{
-    searchQueries.push({query:track+' '+searchArtist+' Color Coded Lyrics Eng Rom Han 가사,targeted:true});
+    searchQueries.push({query:track+' '+searchArtist+' Color Coded Lyrics Eng Rom Han 가사',targeted:true});
    });
   }
   searchArtists.forEach(searchArtist=>searchQueries.push({query:track+' '+searchArtist,targeted:false}));
