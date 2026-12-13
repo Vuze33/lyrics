@@ -276,7 +276,7 @@ async function renderYoutubeLyrics(track,artist,language='en'){
    const ranked=candidates.map(v=>({...v,_source:youtubeSourceRank(v,artist,track,language)})).filter(v=>v._source.usable);
    const seen=new Set(videos.map(v=>v.id));
    ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
-   if(videos.length>=8)break;
+   if(koreanSearch?videos.filter(v=>v._source.lyricsVideo).length>=8:videos.length>=8)break;
   }
   if(koreanSearch){
    videos=videos.filter(v=>v._source.lyricsVideo);
