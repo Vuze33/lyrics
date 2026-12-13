@@ -69,6 +69,18 @@ const ok=u=>/^https?:\/\//i.test(u||'')?u:'';
 const norm=s=>(s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const searchFold=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/\u0307/g,'').replace(/\s+/g,' ').trim();
 let marks=store.get('vbf_marks',{}),activeSearch={track:'',artist:'',albums:[],albumNames:[]},mbLast=0;
+function activeMarkQueryKey(){return norm(activeSearch.track)+'::'+norm(activeSearch.artist)}
+function markStorageKey(key,queryKey=activeMarkQueryKey()){return JSON.stringify([queryKey,String(key||'').trim()])}
+function getSavedMark(key){
+ const value=String(key||'').trim();
+ if(!value)return null;
+ const scoped=marks[markStorageKey(value)];
+ if(scoped)return scoped;
+ const legacy=marks[value];
+ return legacy&&String(legacy.queryKey||'')===activeMarkQueryKey()?legacy:null;
+}
+function hasSavedMark(key){return!!getSavedMark(key)}
+
 const status=t=>{if(runningSearch?.stopped)return;$('#status').textContent=t};
 function secondaryProgress(t){if(runningSearch?.stopped)return;const el=$('#secondaryStatus');if(el)el.textContent=t;else status(t)}
 function assertSearchActive(session){
@@ -109,17 +121,20 @@ function starBtn(item){
  const b=E('button','star');
  const key=String(item.key||item.url||'').trim();
  const sync=()=>{
-  const on=!!marks[key];
+  const on=hasSavedMark(key);
   b.classList.toggle('on',on);
   b.textContent=on?'★ Contains lyrics':'☆ Contains lyrics';
   b.closest('.card')?.classList.toggle('on',on);
  };
  b.onclick=()=>{
   if(!key)return;
-  if(marks[key])delete marks[key];
-  else{
+  const storageKey=markStorageKey(key);
+  if(hasSavedMark(key)){
+   delete marks[storageKey];
+   if(marks[key]&&String(marks[key].queryKey||'')===activeMarkQueryKey())delete marks[key];
+  }else{
    const savedAlbum=item.album||item.albumName||activeSearch.albumNames?.find(a=>norm(typeof a==='string'?a:(a?.album||a?.title||''))===norm(item.title))||'';
-   marks[key]={...item,key,savedArtist:activeSearch.artist,savedAlbum,queryTrack:activeSearch.track,queryArtist:activeSearch.artist,queryKey:norm(activeSearch.track)+'::'+norm(activeSearch.artist),at:new Date().toISOString()};
+   marks[storageKey]={...item,key,savedArtist:activeSearch.artist,savedAlbum,queryTrack:activeSearch.track,queryArtist:activeSearch.artist,queryKey:activeMarkQueryKey(),at:new Date().toISOString()};
   }
   store.set('vbf_marks',marks);
   document.querySelectorAll('.star').forEach(x=>x._sync&&x._sync());
@@ -128,4 +143,4 @@ function starBtn(item){
  queueMicrotask(sync);
  return b;
 }
-function bookletCard(item,withStar=true){const c=E('div','card'+(marks[item.key]?' on':''));if(ok(item.thumb)){const a=A(ok(item.url)||item.thumb,'');const im=E('img');im.src=item.thumb;im.loading='lazy';im.alt=item.title||'Booklet scan';a.appendChild(im);c.appendChild(a)}c.appendChild(E('h3','',item.title||'Saved booklet'));c.appendChild(E('div','muted',item.sub||''));const acts=E('div','acts');if(ok(item.url))acts.appendChild(A(item.url,'Open image'));if(ok(item.page))acts.appendChild(A(item.page,'Source page'));if(withStar)acts.appendChild(starBtn(item));c.appendChild(acts);return c}
+function bookletCard(item,withStar=true){const c=E('div','card'+(hasSavedMark(item.key)?' on':''));if(ok(item.thumb)){const a=A(ok(item.url)||item.thumb,'');const im=E('img');im.src=item.thumb;im.loading='lazy';im.alt=item.title||'Booklet scan';a.appendChild(im);c.appendChild(a)}c.appendChild(E('h3','',item.title||'Saved booklet'));c.appendChild(E('div','muted',item.sub||''));const acts=E('div','acts');if(ok(item.url))acts.appendChild(A(item.url,'Open image'));if(ok(item.page))acts.appendChild(A(item.page,'Source page'));if(withStar)acts.appendChild(starBtn(item));c.appendChild(acts);return c}
