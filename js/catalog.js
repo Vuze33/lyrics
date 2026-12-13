@@ -868,7 +868,7 @@ function extractDcardPostUrls(raw,base='https://www.dcard.tw'){
  doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
  const pattern=/(?:https?:\/\/(?:www\.)?dcard\.tw)?\/f\/[^\s"'<>/?]+\/p\/\d+(?:\/b\/\d+)?\/?/gi;
  for(const match of source.matchAll(pattern))add(match[0]);
- const personaPattern=/(?:https?:\/\/(?:www\.)?dcard\.tw)?\/@[^\\s"'<>/?]+\/post\/\d+\/?/gi;
+ const personaPattern=/(?:https?:\/\/(?:www\.)?dcard\.tw)?\/@[^\s"'<>/?]+\/post\/\d+\/?/gi;
  for(const match of source.matchAll(personaPattern))add(match[0]);
  return[...found.values()];
 }
@@ -957,7 +957,7 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
  const albumNames=[...new Set((albums||[]).map(value=>String(value||'').trim()).filter(Boolean))].slice(0,4);
  const queries=dcardSearchQueries(track,artist,albumNames);
  const candidates=new Map();
- for(const query of queries){
+ for(const query of queries.slice(0,8)){
   try{
    const urls=await dcardSearchIndexedUrls(query,8);
    urls.forEach(url=>candidates.set(url.href,url));
