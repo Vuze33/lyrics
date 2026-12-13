@@ -196,7 +196,7 @@ async function fetchLyricsSourcePage(url){
  let mobileBugsUrl='';
  try{
   const parsed=new URL(url);
-  if(/(^|\.)bugs\.co\.kr$/i.test(parsed.hostname)&&/^\/track\/\d+\/?$/i.test(parsed.pathname)){
+  if(/(^|\.)bugs\.co\.kr$/i.test(parsed.hostname)&&/^\/(?:track|album)\/\d+\/?$/i.test(parsed.pathname)){
    mobileBugsUrl='https://m.bugs.co.kr'+parsed.pathname;
    attempts.push({url:mobileBugsUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:8000});
    attempts.push({url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Timeout':'15'}},timeout:18000});
@@ -1472,12 +1472,32 @@ function bugsTrackIdFromRow(row){
  return/^\d+$/.test(value)?value:'';
 }
 function bugsTrackRowsFromAlbum(doc){
- const selected=[...doc.querySelectorAll('table.list.trackList tbody tr,table.trackList tbody tr,tr[albumid],tr[albumId]')];
- return selected.length?selected:[...doc.querySelectorAll('tr')].filter(row=>row.querySelector('a[href*="/track/"]'));
+ const rows=[...doc.querySelectorAll([
+  'table.list.trackList tbody tr',
+  'table.trackList tbody tr',
+  'tr[albumid]',
+  'tr[albumId]',
+  '.trackList li',
+  'ul.trackList > li',
+  '.trackList .track',
+  '[class*="trackList"] tr',
+  '[class*="track-list"] li'
+ ].join(','))];
+ const candidates=rows.length?rows:[...doc.querySelectorAll('a[href*="/track/"]')].map(anchor=>
+  anchor.closest('tr,li,.track')||anchor.parentElement?.parentElement||anchor.parentElement||anchor
+ );
+ const seen=new Set();
+ return candidates.filter(row=>{
+  const anchor=row.matches?.('a[href*="/track/"]')?row:row.querySelector?.('a[href*="/track/"]');
+  const match=String(anchor?.getAttribute('href')||'').match(/\/track\/(\d+)(?:[/?#]|$)/i);
+  if(!match||seen.has(match[1]))return false;
+  seen.add(match[1]);return true;
+ });
 }
 function bugsTrackInfoFromRow(row){
- const titleNode=row.querySelector('p.title a[title],p.title a,.title a[title],.title a');
- const artistNodes=[...row.querySelectorAll('p.artist a[title],p.artist a,.artist a[title],.artist a')]
+ const trackAnchor=row.matches?.('a[href*="/track/"]')?row:row.querySelector?.('a[href*="/track/"]');
+ const titleNode=row.querySelector?.('p.title a[title],p.title a,.title a[title],.title a')||trackAnchor;
+ const artistNodes=[...row.querySelectorAll?.('p.artist a[title],p.artist a,.artist a[title],.artist a,a[href*="/artist/"]')||[]]
   .filter(node=>!node.classList.contains('more'));
  const title=String(titleNode?.getAttribute('title')||titleNode?.textContent||'').replace(/\s+/g,' ').trim();
  const artist=[...new Set(artistNodes.map(node=>String(node.getAttribute('title')||node.textContent||'').replace(/\s+/g,' ').trim()).filter(Boolean))].join(', ');
