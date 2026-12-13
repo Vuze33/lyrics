@@ -1,6 +1,7 @@
 'use strict';
 async function run(){
  const track=$('#track').value.trim(),artist=$('#artist').value.trim();
+ if(track.length>50||artist.length>50){status('Track and artist names must be 50 characters or fewer.');return}
  const language=$('#language').value;
  const languageLabel=$('#language').selectedOptions[0]?.textContent||language;
  const queryTrack=searchFold(track),queryArtist=searchFold(artist);
@@ -307,6 +308,7 @@ function submitSearch(event){
  run();
 }
 $('#go').addEventListener('click',submitSearch);
+$('#clean').addEventListener('click',()=>window.location.reload());
 ['track','artist'].forEach(id=>$('#'+id).addEventListener('keydown',event=>{
  if(event.key!=='Enter')return;
  if(event.isComposing||event.keyCode===229){imeEnterPending=true;setTimeout(()=>{imeEnterPending=false},0);return}
