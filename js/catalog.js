@@ -768,7 +768,7 @@ function dcardTrackSearchNames(track){
 }
 function dcardPostRelevant(text,track,artist,albums){
  const source=String(text||'');
- const cardSignal=/歌詞卡|歌詞圖片|歌詞圖|lyrics?\s*card|lyrics?\s*image|lyric\s*sheet/iu.test(source);
+ const cardSignal=/歌詞卡|歌詞圖片|歌詞圖|歌詞本|歌詞紙|歌詞海報|歌詞冊|lyrics?\s*card|lyrics?\s*image|lyrics?\s*book|lyric\s*paper|lyric\s*poster|lyric\s*sheet/iu.test(source);
  const lyricLines=source.split(/\r?\n/).map(line=>line.trim()).filter(line=>{
   const hangul=(line.match(/[\uAC00-\uD7AF]/g)||[]).length;
   return hangul>=8&&line.length>=10;
@@ -798,33 +798,49 @@ function dcardSearchQueries(track,artist,albums=[]){
   const query=String(value||'').trim();
   if(query&&!queries.includes(query))queries.push(query);
  };
- // Search artist-level lyric-card posts first. Dcard unboxings often show
- // the album's lyric card without mentioning an individual song title.
- for(const performer of artistNames.slice(0,2)){
-  const slug=norm(performer).replace(/\s+/g,'-');
-  if(slug)addQuery('site:dcard.tw/f/'+slug+' "'+performer+'" "歌詞卡"');
-  addQuery('site:dcard.tw "'+performer+'" "歌詞卡"');
-  addQuery('site:dcard.tw "'+performer+'" "開箱" "歌詞卡"');
+ // Dcard unboxings are usually indexed by artist/forum, not by individual
+ // song title. Search the forum's lyric material and unboxing vocabulary first.
+ const primaryArtist=artistNames[0]||'';
+ if(primaryArtist){
+  const slug=norm(primaryArtist).replace(/\s+/g,'-');
+  if(slug){
+   addQuery('site:dcard.tw/f/'+slug+' "'+primaryArtist+'" 歌詞卡');
+   addQuery('site:dcard.tw/f/'+slug+' "'+primaryArtist+'" 歌詞本');
+   addQuery('site:dcard.tw/f/'+slug+' "'+primaryArtist+'" 歌詞紙');
+   addQuery('site:dcard.tw/f/'+slug+' "'+primaryArtist+'" 開箱');
+  }
+  addQuery('site:dcard.tw "'+primaryArtist+'" 歌詞卡 開箱');
+ }
+ if(artistNames[1]){
+  addQuery('site:dcard.tw "'+artistNames[1]+'" 歌詞卡');
+  addQuery('site:dcard.tw "'+artistNames[1]+'" 歌詞本');
  }
  albumNames.slice(0,2).forEach(album=>{
   artistNames.slice(0,2).forEach(performer=>{
-   addQuery('site:dcard.tw "'+album+'" "'+performer+'" "歌詞卡"');
+   addQuery('site:dcard.tw "'+album+'" "'+performer+'" 歌詞卡');
+   addQuery('site:dcard.tw "'+album+'" "'+performer+'" 開箱');
   });
  });
  for(const title of trackNames.slice(0,3)){
   for(const performer of artistNames.slice(0,2)){
-   addQuery('site:dcard.tw/f/entertainer "'+title+'" "'+performer+'" "歌詞卡"');
-   addQuery('site:dcard.tw "'+title+'" "'+performer+'" "歌詞"');
+   addQuery('site:dcard.tw "'+title+'" "'+performer+'" 歌詞卡');
+   addQuery('site:dcard.tw "'+title+'" "'+performer+'" 歌詞');
    addQuery('site:dcard.tw "'+title+'" "'+performer+'" lyrics');
   }
  }
- return queries.slice(0,12);
+ return queries.slice(0,14);
+}
+function isDcardPostUrl(url){
+ if(!url)return false;
+ url.pathname=url.pathname.replace(/\\/b\\/\\d+\\/?$/i,'');
+ return /^\\/f\\/[^/]+\\/p\\/\\d+\\/?$/i.test(url.pathname)||
+  /^\\/@[^/]+\\/post\\/\\d+\\/?$/i.test(url.pathname);
 }
 async function dcardSearchIndexedUrls(query,limit=6){
  return indexedLyricPageUrls(
   query,
   'dcard.tw',
-  url=>/^\/f\/[^/]+\/p\/\d+\/?$/i.test(url.pathname)||/^\/@[^/]+\/post\/\d+\/?$/i.test(url.pathname),
+  isDcardPostUrl,
   limit
  );
 }
