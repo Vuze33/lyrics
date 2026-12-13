@@ -635,9 +635,11 @@ function unboxingRelevance(video,album,artist,track=''){
 }
 async function findUnboxings(albumRows,artist,track=''){
  const artistNames=artistSearchNames(artist).slice(0,2);
- const albumInputs=[...new Set((albumRows||[]).map(item=>cleanAlbumTitle(item.album||item.title||'')).filter(name=>isUsableAlbumTitle(name,'',true)))];
  const searchedTitle=cleanAlbumTitle(track);
- if(searchedTitle&&isUsableAlbumTitle(searchedTitle,'',true))albumInputs.push(searchedTitle);
+ const albumInputs=[...new Set([
+  ...(searchedTitle&&isUsableAlbumTitle(searchedTitle,'',true)?[searchedTitle]:[]),
+  ...(albumRows||[]).map(item=>cleanAlbumTitle(item.album||item.title||'')).filter(name=>isUsableAlbumTitle(name,'',true))
+ ])];
  const albums=[...new Set(albumInputs.flatMap(unboxingAlbumSearchNames))].slice(0,4);
  if(!albums.length)albums.push('');
  if(!artistNames.length)return null;
