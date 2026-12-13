@@ -195,8 +195,51 @@ function createCompareWidget(){
  }
  function advance(pos,token){return token==='\r\n'||token==='\n'||token==='\r'?{line:pos.line+1,col:1}:{line:pos.line,col:pos.col+1}}
  function showToken(text){return split(text).map(ch=>ch===' '?'·':ch==='\t'?'⇥':ch==='\n'?'↵':ch==='\r'?'␍':ch==='\r\n'?'␍↵':ch).join('')}
+ function lrclibTimedLines(){
+  const source=String(activeLrclibSyncedLyrics||'');
+  if(!source)return[];
+  const rows=[];
+  for(const raw of source.split(/\r\n?|\n/)){
+   const stamps=[...raw.matchAll(/\[(\d{1,3}:\d{2}(?:\.\d{1,3})?)\]/g)].map(match=>'['+match[1]+']');
+   if(!stamps.length)continue;
+   const text=raw.replace(/\[\d{1,3}:\d{2}(?:\.\d{1,3})?\]/g,'').replace(/\s+/g,' ').trim();
+   if(text)rows.push({time:stamps[0],text});
+  }
+  return rows;
+ }
+ function lrclibLineKey(value){
+  return String(value||'').normalize('NFKC').replace(/[’‘ʼ＇]/gu,"'").toLowerCase()
+   .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ }
+ function lrclibTimestampForLine(text,lineNumber,timedLines){
+  if(!timedLines.length)return'';
+  const target=String(text||'').split(/\r\n?|\n/)[Math.max(0,lineNumber-1)]||'';
+  const key=lrclibLineKey(target);
+  if(!key)return'';
+  const words=[...new Set(key.split(/\s+/).filter(Boolean))];
+  if(!words.length)return'';
+  let best=null;
+  timedLines.forEach((row,index)=>{
+   const candidate=lrclibLineKey(row.text);
+   if(!candidate)return;
+   if(candidate===key){
+    const distance=Math.abs(index-(lineNumber-1));
+    if(!best||best.score<1||(best.score===1&&distance<best.distance))best={time:row.time,score:1,distance};
+    return;
+   }
+   const candidateWords=[...new Set(candidate.split(/\s+/).filter(Boolean))];
+   const shared=words.filter(word=>candidateWords.includes(word)).length;
+   if(shared<2)return;
+   const score=(2*shared)/(words.length+candidateWords.length);
+   const distance=Math.abs(index-(lineNumber-1));
+   if(!best||score>best.score||(score===best.score&&distance<best.distance))best={time:row.time,score,distance};
+  });
+  return best&&best.score>=0.66?best.time:'';
+ }
  function renderChanges(ops,lineStates){
   changeItems.replaceChildren();
+  const timedLines=lrclibTimedLines();
+  const sourceA=inputA.value,sourceB=inputB.value;
   let posA={line:1,col:1},posB={line:1,col:1},cursorA=0,cursorB=0,groups=[],ignoredMoved=0;
   for(let i=0;i<ops.length;){
    if(ops[i].t==='eq'){
@@ -231,11 +274,13 @@ function createCompareWidget(){
    const onlySoft=!group.del&&!group.add;
    row.appendChild(E('strong','',onlySoft?'Repeat-count difference '+(index+1):'Difference '+(index+1)));
    if(group.del){
-    const line=E('div');line.appendChild(E('span','compare-pos','A · line '+group.startA.line+', column '+group.startA.col+' — removed: '));
+    const time=lrclibTimestampForLine(sourceA,group.startA.line,timedLines);
+    const line=E('div');line.appendChild(E('span','compare-pos','A · '+(time?time+' ':'')+'line '+group.startA.line+', column '+group.startA.col+' — removed: '));
     line.appendChild(E('span','compare-minus',showToken(group.del)));row.appendChild(line);
    }
    if(group.add){
-    const line=E('div');line.appendChild(E('span','compare-pos','B · line '+group.startB.line+', column '+group.startB.col+' — added: '));
+    const time=lrclibTimestampForLine(sourceB,group.startB.line,timedLines);
+    const line=E('div');line.appendChild(E('span','compare-pos','B · '+(time?time+' ':'')+'line '+group.startB.line+', column '+group.startB.col+' — added: '));
     line.appendChild(E('span','compare-plus',showToken(group.add)));row.appendChild(line);
    }
    if(group.delSoft){
