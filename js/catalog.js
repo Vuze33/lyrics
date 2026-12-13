@@ -719,7 +719,7 @@ async function dcardSearchIndexedUrls(query,limit=6){
  );
 }
 async function fetchDcardPostPage(url){
- const postId=String(url||'').match(/\\/p\\/(\\d+)/i)?.[1]||String(url||'').match(/\\/post\\/(\\d+)/i)?.[1]||'';
+ const postId=String(url||'').match(/\/p\/(\d+)/i)?.[1]||String(url||'').match(/\/post\/(\d+)/i)?.[1]||'';
  const apiAttempts=postId?[
   {name:'Dcard public post API',url:'https://www.dcard.tw/service/api/v2/posts/'+postId,opts:{headers:{Accept:'application/json'}},timeout:10000},
   {name:'Dcard public post API proxy',url:'https://proxy.cors.dev/https://www.dcard.tw/service/api/v2/posts/'+postId,opts:{headers:{Accept:'application/json'}},timeout:14000},
