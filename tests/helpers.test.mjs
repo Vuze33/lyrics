@@ -219,6 +219,17 @@ describe('text and matching helpers', () => {
     expect(result).not.toBeNull();
   });
 
+  it('accepts the supplied ITZY album-unboxing title through relevance filtering', () => {
+    const { helpers } = createHarness();
+    const score = helpers.unboxingRelevance(
+      { title: 'ITZY Girls Will Be Girls Unboxing', author: 'Example channel', description: '', views: 10000 },
+      'Girls Will Be Girls',
+      'ITZY',
+      'Girls Will Be Girls'
+    );
+    expect(score).toBeGreaterThan(0);
+  });
+
   it('fetches detail pages only for the requested top candidates', async () => {
     const { context, sandbox, helpers } = createHarness();
     const videos = Array.from({ length: 9 }, (_, index) => ({
