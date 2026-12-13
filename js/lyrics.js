@@ -566,11 +566,11 @@ function extractMusicaComLyrics(html){
   if(primary){
    const clone=primary.cloneNode(true);
    clone.querySelectorAll('h1,h2,h3,.vincontent,[data-fuse],script,style,noscript,iframe,button,form,nav,aside,svg').forEach(x=>x.remove());
-   const paragraphs=[...clone.querySelectorAll('p')].map(paragraph=>{
+   const paragraphs=[...clone.children].filter(node=>node.tagName==='P').map(paragraph=>{
     const part=paragraph.cloneNode(true);
     part.querySelectorAll('script,style,noscript,.vincontent,[data-fuse],iframe,button,form').forEach(x=>x.remove());
     part.querySelectorAll('br').forEach(x=>x.replaceWith(document.createTextNode('\\n')));
-    return providerTextClean(part.textContent||'');
+    return String(part.textContent||'').replace(/\\r/g,'').split('\\n').map(line=>line.trim()).filter(Boolean).join('\\n');
    }).filter(Boolean);
    const paragraphText=paragraphs.join('\\n\\n');
    if(paragraphText.length>=60)return paragraphText;
