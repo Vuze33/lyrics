@@ -832,9 +832,14 @@ function dcardSearchQueries(track,artist,albums=[]){
 }
 function isDcardPostUrl(url){
  if(!url)return false;
- url.pathname=url.pathname.replace(/\\/b\\/\\d+\\/?$/i,'');
- return /^\\/f\\/[^/]+\\/p\\/\\d+\\/?$/i.test(url.pathname)||
-  /^\\/@[^/]+\\/post\\/\\d+\\/?$/i.test(url.pathname);
+ const parts=url.pathname.split('/').filter(Boolean);
+ if(parts.length===6&&parts[0]==='f'&&parts[2]==='p'&&/^\\d+$/.test(parts[3])&&parts[4]==='b'&&/^\\d+$/.test(parts[5])){
+  parts.length=4;
+  url.pathname='/'+parts.join('/');
+ }
+ const forumPost=parts.length===4&&parts[0]==='f'&&parts[2]==='p'&&/^\\d+$/.test(parts[3]);
+ const personaPost=parts.length===3&&parts[0].startsWith('@')&&parts[1]==='post'&&/^\\d+$/.test(parts[2]);
+ return forumPost||personaPost;
 }
 async function dcardSearchIndexedUrls(query,limit=6){
  return indexedLyricPageUrls(
