@@ -136,7 +136,7 @@ async function run(){
   activeSearch.albums=candidates.slice(0,5);
   appendExtra(renderAlbums(activeSearch.albums,[]));
   const unboxingPromise=(language==='en'||language==='ko')
-   ?findUnboxings(activeSearch.albums,queryArtist,queryTrack).catch(error=>{
+   ?findUnboxings([...(selectedLyric?.albumName?[{album:selectedLyric.albumName}]:[]),...activeSearch.albums],queryArtist,queryTrack).catch(error=>{
     if(session.stopped)throw error;
     const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));box.appendChild(E('div','note','YouTube unboxing search failed: '+(error.message||'request failed')));
     return box;
