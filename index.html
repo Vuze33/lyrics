@@ -804,6 +804,151 @@ async function caaScan(rels,groups=[]){
  }
  return{items,failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size};
 }
+function extractDcardImageUrls(raw,doc=null){
+ const found=new Map();
+ const add=value=>{
+  let candidate=String(value||'').replace(/&amp;/gi,'&').replace(/\\u002f/gi,'/').replace(/\\\//g,'/').trim();
+  if(!candidate)return;
+  try{
+   const url=new URL(candidate,'https://www.dcard.tw');
+   const host=url.hostname.toLowerCase();
+   if(!/(?:^|\.)megapx-assets\.dcard\.tw$/.test(host)&&!/(?:^|\.)megapx\.dcard\.tw$/.test(host))return;
+   if(!/\/images\/[a-z0-9-]+\//i.test(url.pathname))return;
+   url.hash='';
+   const parts=url.pathname.split('/').filter(Boolean);
+   const imageId=parts[1]||url.pathname;
+   const priority=/\/(?:1280|original)\.(?:webp|jpe?g|png)$/i.test(url.pathname)?3:/\/(?:1200|1024|960)\./i.test(url.pathname)?2:1;
+   const previous=found.get(imageId);
+   if(!previous||priority>previous.priority)found.set(imageId,{url:url.href,priority});
+  }catch(_){}
+ };
+ const source=String(raw||'').replace(/\\\//g,'/').replace(/&amp;/gi,'&');
+ if(doc){
+  doc.querySelectorAll('img,source,a').forEach(node=>{
+   ['src','data-src','data-original','data-lazy-src','href','srcset'].forEach(attr=>{
+    const value=node.getAttribute(attr);
+    if(!value)return;
+    if(attr==='srcset')value.split(',').forEach(part=>add(part.trim().split(/\s+/)[0]));
+    else add(value);
+   });
+  });
+ }
+ const pattern=/https?:\/\/(?:megapx-assets|megapx)\.dcard\.tw\/images\/[a-z0-9-]+\/(?:\d+|original)\.(?:webp|jpe?g|png)(?:\?[^\s"'<>]*)?/gi;
+ for(const match of source.matchAll(pattern))add(match[0].replace(/[),.;]+$/,''));
+ return[...found.values()].map(item=>item.url);
+}
+function dcardPageMetadata(raw){
+ const doc=new DOMParser().parseFromString(String(raw||''),'text/html');
+ const heading=providerTextClean(
+  doc.querySelector('h1')?.textContent||
+  doc.querySelector('meta[property="og:title"]')?.getAttribute('content')||
+  doc.querySelector('title')?.textContent||''
+ );
+ const clone=doc.body?.cloneNode(true);
+ clone?.querySelectorAll('script,style,noscript,svg,nav,footer,header,button').forEach(node=>node.remove());
+ const bodyText=providerTextClean(clone?.textContent||descriptionToText(raw));
+ const markdownHeading=String(raw||'').match(/^\s*#{1,3}\s+(.+)$/m)?.[1]||'';
+ return{title:heading||providerTextClean(markdownHeading),text:bodyText||descriptionToText(raw)};
+}
+function dcardPostRelevant(text,track,artist,albums){
+ const source=String(text||'');
+ if(!/歌詞卡|歌詞/u.test(source))return false;
+ const folded=norm(source);
+ const trackMatches=cifraClubTrackSearchNames(track,artist).some(name=>{
+  const key=norm(name);
+  return key.length>=2&&folded.includes(key);
+ });
+ const artistMatches=artistSearchNames(artist).some(name=>{
+  const key=norm(name);
+  return key.length>=2&&folded.includes(key);
+ });
+ const albumMatches=(albums||[]).some(name=>{
+  const key=norm(name);
+  return key.length>=2&&folded.includes(key);
+ });
+ return trackMatches||artistMatches||albumMatches;
+}
+async function fetchDcardPostPage(url){
+ const attempts=[
+  {name:'Reader HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'15'}},timeout:18000},
+  {name:'Reader Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},timeout:18000},
+  {name:'direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:8000},
+  {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000}
+ ];
+ let lastError=null;
+ for(const attempt of attempts){
+  try{
+   const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);
+   if(!body||body.trim().length<80)continue;
+   const meta=dcardPageMetadata(body);
+   const images=extractDcardImageUrls(body,new DOMParser().parseFromString(String(body),'text/html'));
+   if(images.length)return{body,title:meta.title,text:meta.text,images};
+   if(!lastError)lastError=new Error(attempt.name+': page returned no Dcard image assets');
+  }catch(error){lastError=error}
+ }
+ throw lastError||new Error('No readable public post page was returned.');
+}
+async function dcardSearchLyricCards(track,artist,albums=[]){
+ const albumNames=[...new Set((albums||[]).map(value=>String(value||'').trim()).filter(Boolean))].slice(0,4);
+ const queries=[];
+ const addQuery=value=>{
+  const query=String(value||'').trim();
+  if(query&&!queries.includes(query))queries.push(query);
+ };
+ addQuery('site:dcard.tw/f/entertainer "'+track+'" "'+artist+'" "歌詞卡"');
+ addQuery('site:dcard.tw "'+track+'" "'+artist+'" "歌詞"');
+ albumNames.slice(0,2).forEach(album=>{
+  addQuery('site:dcard.tw "'+album+'" "'+artist+'" "歌詞卡"');
+  addQuery('site:dcard.tw "'+album+'" "歌詞"');
+ });
+ const candidates=new Map();
+ let lastSearchError=null;
+ for(const query of queries.slice(0,4)){
+  try{
+   const urls=await indexedLyricPageUrls(
+    query,
+    'dcard.tw',
+    url=>/^\/f\/[^/]+\/p\/\d+\/?$/i.test(url.pathname)||/^\/@[^/]+\/post\/\d+\/?$/i.test(url.pathname),
+    6,
+    target=>fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},18000)
+   );
+   urls.forEach(url=>candidates.set(url.href,url));
+  }catch(error){lastSearchError=error}
+  if(candidates.size>=8)break;
+ }
+ const items=[],seenImages=new Set();
+ let matchedPosts=0,lastPageError=null;
+ for(const candidate of [...candidates.values()].slice(0,8)){
+  try{
+   const page=await fetchDcardPostPage(candidate.href);
+   if(!dcardPostRelevant(page.title+'\n'+page.text,track,artist,albumNames))continue;
+   matchedPosts++;
+   for(const imageUrl of page.images.slice(0,10)){
+    if(seenImages.has(imageUrl))continue;
+    seenImages.add(imageUrl);
+    const imageId=(imageUrl.match(/\/images\/([^/]+)\//i)||[])[1]||imageUrl;
+    items.push({
+     key:'dcard:'+candidate.href+':'+imageId,
+     url:imageUrl,
+     thumb:imageUrl,
+     title:page.title||track+' — '+artist,
+     album:albumNames[0]||'',
+     sub:['Dcard lyric-card image',albumNames[0]||''].filter(Boolean).join(' · '),
+     page:candidate.href,
+     source:'Dcard',
+     booklet:true
+    });
+   }
+  }catch(error){lastPageError=error}
+ }
+ return{
+  items,
+  checked:candidates.size,
+  matchedPosts,
+  error:!items.length?(lastPageError||lastSearchError||new Error(candidates.size?'No matching post contained a lyric keyword and usable image.':'No indexed Dcard posts were found.')):null
+ };
+}
+
 function renderAlbums(albums){
  const unique=new Map();
  (albums||[]).forEach(g=>{
@@ -3761,7 +3906,7 @@ async function run(){
   const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]);
   assertSearchActive(session);
   const regionalChecks=[];
-  if(language==='pt'){
+  if(language==='pt'||language==='es'){
    const diagnostic=lyricDiagnostics['CifraClub'];
    regionalChecks.push({
     provider:'CifraClub',
@@ -3853,6 +3998,31 @@ async function run(){
    const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i,true)));art.appendChild(grid);bookletSlot.appendChild(art);
   }
 
+  let dcardResult={items:[],checked:0,matchedPosts:0,error:null};
+  if(language==='ko'){
+   secondaryProgress('Searching Dcard for Korean lyric-card images…');
+   try{
+    dcardResult=await dcardSearchLyricCards(queryTrack,queryArtist,activeSearch.albums.map(item=>item.album));
+    assertSearchActive(session);
+   }catch(error){
+    if(session.stopped)throw error;
+    dcardResult={items:[],checked:0,matchedPosts:0,error};
+   }
+   if(dcardResult.items.length){
+    const section=E('section');
+    section.appendChild(H2(`Dcard lyric-card images (${dcardResult.items.length})`));
+    const grid=E('div','grid');
+    dcardResult.items.forEach(item=>grid.appendChild(bookletCard(item,true)));
+    section.appendChild(grid);
+    bookletSlot.appendChild(section);
+   }else{
+    const details=E('details','details');
+    details.appendChild(E('summary','','Dcard search diagnostics'));
+    details.appendChild(E('div','muted',dcardResult.error?.message||'No matching lyric-card images were found.'));
+    bookletSlot.appendChild(details);
+   }
+  }
+
   if(activeSearch.albums.length&&(language==='en'||language==='ko')){
    secondaryProgress('Booklet scan finished. Searching YouTube with album + artist for '+languageLabel+' unboxings…');
    try{const unboxings=await findUnboxings(activeSearch.albums,queryArtist);assertSearchActive(session);appendExtra(unboxings)}catch(e){if(session.stopped)throw e}
@@ -3878,7 +4048,7 @@ async function run(){
   if(shsBox)shsSlot.appendChild(shsBox);else shsSlot.remove();
 
   progress.textContent='Additional searches complete.';
-  status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet scan(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
+  status(`Done. ${lyricRows.length} LRCLIB match(es), ${albumRows.length} album group(s), ${editions.length} media edition(s), ${imgs.length} booklet scan(s), ${dcardResult.items.length} Dcard image(s). ${lyricsFound?'Lyrics found from at least one source.':'No readable lyrics found.'}`);
  }catch(e){if(!session.stopped){status('Search error: '+e.message);out.appendChild(E('div','note error',e.stack||e.message))}}
  finally{
   if(runningSearch===session){
