@@ -1216,7 +1216,7 @@ function matchScore(candidateTitle,candidateArtist,track,artist){
 const lyricDiagnostics={};
 function lyricDiag(provider,stage,error){
  const message=error?.message||String(error||'No matching lyrics found.');
- lyricDiagnostics[provider]={stage,error:message.slice(0,180)};
+ lyricDiagnostics[provider]={stage,error:message.slice(0,360)};
 }
 function letrasMusSlug(value){
  return norm(value).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
@@ -2752,9 +2752,10 @@ function additionalLyricProviderLabel(provider){
 }
 function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sources'){
  const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim()).map((item,index)=>({item,index})).sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index).map(x=>x.item);
- if(!usable.length)return null;
+ const diagnostics=(checks||[]).filter(check=>!check.found&&(check.provider==='CifraClub'||!usable.length));
+ if(!usable.length&&!diagnostics.length)return null;
  const box=E('section');
- box.appendChild(H2(heading));
+ if(usable.length)box.appendChild(H2(heading));
  usable.forEach(item=>{
   const details=E('details','details');
   const providerLabel=additionalLyricProviderLabel(item.provider);
@@ -2763,6 +2764,16 @@ function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sour
   const pre=E('pre','',normalizeCopyText(item.lyrics));details.appendChild(pre);
   const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(normalizeCopyText(item.lyrics),cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
  });
+ if(diagnostics.length){
+  const details=E('details','details');
+  details.appendChild(E('summary','','Search diagnostics'));
+  diagnostics.forEach(check=>{
+   const row=E('div','muted');
+   row.textContent=check.provider+': '+check.note;
+   details.appendChild(row);
+  });
+  box.appendChild(details);
+ }
  return box;
 }
 
@@ -3745,12 +3756,21 @@ async function run(){
   if(regionalStatus[language])status(regionalStatus[language]);
   const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]);
   assertSearchActive(session);
-  if(regionalResults.length){
-   const combinedLyricsBox=renderAdditionalLyrics([...(additionalLyrics.results||[]),...regionalResults],additionalLyrics.checks||[]);
-   additionalLyricsSlot.replaceChildren();
-   if(combinedLyricsBox)additionalLyricsSlot.appendChild(combinedLyricsBox);
-   else additionalLyricsSlot.remove();
+  const regionalChecks=[];
+  if(language==='pt'){
+   const diagnostic=lyricDiagnostics['CifraClub'];
+   regionalChecks.push({
+    provider:'CifraClub',
+    found:regionalResults.some(item=>item.provider==='CifraClub'&&!!item.lyrics),
+    note:diagnostic?diagnostic.stage+' · '+diagnostic.error:'Search completed without a diagnostic error.'
+   });
   }
+  const combinedLyricsBox=renderAdditionalLyrics(
+   [...(additionalLyrics.results||[]),...regionalResults],
+   [...(additionalLyrics.checks||[]),...regionalChecks]
+  );
+  additionalLyricsSlot.replaceChildren();
+  if(combinedLyricsBox)additionalLyricsSlot.appendChild(combinedLyricsBox);
   lyricsFound=lyricsFound||regionalResults.some(item=>!!item.lyrics);
 
   const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and editions'));
