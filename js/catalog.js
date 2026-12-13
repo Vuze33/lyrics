@@ -842,13 +842,90 @@ function isDcardPostUrl(url){
  const personaPost=parts.length===3&&parts[0].startsWith('@')&&parts[1]==='post'&&numericId(parts[2]);
  return forumPost||personaPost;
 }
+function dcardSearchQueryText(query){
+ return String(query||'')
+  .replace(/^\\s*site:dcard\\.tw(?:\\/f\\/[^\\s"]+)?\\s*/i,'')
+  .replace(/"/g,' ')
+  .replace(/\\s+/g,' ')
+  .trim();
+}
+function extractDcardPostUrls(raw,base='https://www.dcard.tw'){
+ const found=new Map();
+ const add=value=>{
+  const candidate=String(value||'').replace(/&amp;/gi,'&').trim();
+  if(!candidate)return;
+  try{
+   const url=new URL(candidate,base);
+   const host=url.hostname.toLowerCase().replace(/^www\\./,'');
+   if(host!=='dcard.tw'||!isDcardPostUrl(url))return;
+   url.search='';
+   url.hash='';
+   found.set(url.href,url);
+  }catch(_){}
+ };
+ const source=String(raw||'');
+ const doc=new DOMParser().parseFromString(source,'text/html');
+ doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
+ const pattern=/(?:https?:\\/\\/(?:www\\.)?dcard\\.tw)?\\/f\\/[^\\s"'<>/?]+\\/p\\/\\d+(?:\\/b\\/\\d+)?\\/?/gi;
+ for(const match of source.matchAll(pattern))add(match[0]);
+ const personaPattern=/(?:https?:\\/\\/(?:www\\.)?dcard\\.tw)?\\/@[^\\s"'<>/?]+\\/post\\/\\d+\\/?/gi;
+ for(const match of source.matchAll(personaPattern))add(match[0]);
+ return[...found.values()];
+}
+async function dcardSearchPageUrls(query,limit=8){
+ const searchText=dcardSearchQueryText(query);
+ if(!searchText)return[];
+ const targets=[
+  'https://www.dcard.tw/search/posts?'+new URLSearchParams({query:searchText}),
+  'https://www.dcard.tw/search?'+new URLSearchParams({query:searchText})
+ ];
+ const found=new Map();
+ let lastError=null;
+ for(const target of targets){
+  const attempts=[
+   {name:'Dcard search reader',url:'https://r.jina.ai/'+target,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Engine':'browser','X-No-Cache':'true','X-Timeout':'18'}},timeout:22000},
+   {name:'Dcard search reader markdown',url:'https://r.jina.ai/'+target,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Engine':'browser','X-No-Cache':'true','X-Timeout':'18'}},timeout:22000},
+   {name:'Dcard search CORS proxy',url:'https://proxy.cors.dev/'+target,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:14000}
+  ];
+  for(const attempt of attempts){
+   try{
+    const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);
+    extractDcardPostUrls(body,target).forEach(url=>found.set(url.href,url));
+    if(found.size>=limit)break;
+   }catch(error){lastError=error}
+  }
+  if(found.size>=limit)break;
+ }
+ if(!found.size&&lastError)throw lastError;
+ return[...found.values()].slice(0,limit);
+}
 async function dcardSearchIndexedUrls(query,limit=6){
- return indexedLyricPageUrls(
-  query,
-  'dcard.tw',
-  isDcardPostUrl,
-  limit
- );
+ let directError=null;
+ try{
+  const direct=await dcardSearchPageUrls(query,limit);
+  if(direct.length)return direct;
+ }catch(error){directError=error}
+ try{
+  return await indexedLyricPageUrls(
+   query,
+   'dcard.tw',
+   isDcardPostUrl,
+   limit,
+   async target=>{
+    let lastError=null;
+    for(const request of [
+     {url:'https://r.jina.ai/'+target,opts:{headers:{Accept:'text/plain','X-Timeout':'18'}},timeout:22000},
+     {url:'https://proxy.cors.dev/'+target,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:14000}
+    ]){
+     try{return await fetchText(request.url,request.opts,request.timeout)}
+     catch(error){lastError=error}
+    }
+    throw lastError||new Error('Search provider did not return a readable page.');
+   }
+  );
+ }catch(error){
+  throw directError||error;
+ }
 }
 async function fetchDcardPostPage(url){
  const postId=String(url||'').match(/\/p\/(\d+)/i)?.[1]||String(url||'').match(/\/post\/(\d+)/i)?.[1]||'';
