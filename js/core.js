@@ -9,7 +9,7 @@ function renderCacheVersion(){
    const attribute=element.tagName==='LINK'?'href':'src';
    try{return new URL(element.getAttribute(attribute),document.baseURI)}catch{return null}
   })
-  .filter(url=>url&&/\\.(?:css|js)$/i.test(url.pathname));
+  .filter(url=>url&&(url.pathname.endsWith('.css')||url.pathname.endsWith('.js')));
  const versions=assets.map(url=>url.searchParams.get('v')||'(missing)');
  const unique=[...new Set(versions)];
  const version=unique.length===1&&unique[0]!=='(missing)'?unique[0]:
