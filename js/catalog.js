@@ -3,7 +3,7 @@ let mbQueue=Promise.resolve();
 const mbResponseCache=new Map();
 function readMbCache(path){
  const cached=mbResponseCache.get(path);
- if(cached&&cached.expires>Date.now())return cached.value;
+ if(cached&&cached.expires>Date.now())return{hit:true,value:cached.value};
  try{
   const stored=JSON.parse(sessionStorage.getItem('vbf_mb_'+encodeURIComponent(path))||'null');
   if(stored&&stored.expires>Date.now()){
@@ -12,7 +12,7 @@ function readMbCache(path){
   }
   if(stored)sessionStorage.removeItem('vbf_mb_'+encodeURIComponent(path));
  }catch(_){}
- return null;
+ return{hit:false,value:null};
 }
 function writeMbCache(path,value){
  const entry={value,expires:Date.now()+6*60*60*1000};
