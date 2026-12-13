@@ -5,13 +5,13 @@ function createCompareWidget(){
   '<summary>Compare lyrics</summary>'+
   '<div class="compare-body">'+
    '<div class="compare-input-grid">'+
-    '<section class="compare-side"><div class="compare-side-head">Lyrics A <span class="compare-count" data-count="a">0 characters</span></div><textarea class="compare-textarea" data-input="a" placeholder="Paste lyrics A…" spellcheck="false"></textarea></section>'+
-    '<section class="compare-side"><div class="compare-side-head">Lyrics B <span class="compare-count" data-count="b">0 characters</span></div><textarea class="compare-textarea" data-input="b" placeholder="Paste lyrics B…" spellcheck="false"></textarea></section>'+
+    '<section class="compare-side"><div class="compare-side-head">Lyrics A <span class="compare-count" data-count="a">0 characters</span></div><textarea class="compare-textarea" data-input="a" placeholder="Paste lyrics A…" aria-label="Lyrics A" spellcheck="false"></textarea></section>'+
+    '<section class="compare-side"><div class="compare-side-head">Lyrics B <span class="compare-count" data-count="b">0 characters</span></div><textarea class="compare-textarea" data-input="b" placeholder="Paste lyrics B…" aria-label="Lyrics B" spellcheck="false"></textarea></section>'+
    '</div>'+
    '<div class="compare-controls">'+
     '<button type="button" class="compare-primary" data-action="compare">Compare</button>'+
     '<button type="button" data-action="swap">Swap A ↔ B</button>'+
-    '<button type="button" data-action="copy">Copy comparison</button>'+
+    '<button type="button" data-action="copy">Copy compared texts</button>'+
     '<button type="button" data-action="clear">Clear</button>'+
     '<label class="compare-option"><input type="checkbox" data-option="case"> Ignore case</label>'+
     '<label class="compare-option"><input type="checkbox" data-option="space"> Ignore whitespace</label>'+
@@ -34,13 +34,14 @@ function createCompareWidget(){
  const segmenter=(typeof Intl!=='undefined'&&Intl.Segmenter)?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
  const split=text=>segmenter?Array.from(segmenter.segment(text),x=>x.segment):Array.from(text);
  let lastOps=[],hasCompared=false;
+ const copyButton=q('[data-action="copy"]');copyButton.disabled=true;
  function count(){
   q('[data-count="a"]').textContent=split(inputA.value).length.toLocaleString()+' characters';
   q('[data-count="b"]').textContent=split(inputB.value).length.toLocaleString()+' characters';
  }
  function tokenKey(token){
   let value=token;
-  if(q('[data-option="case"]').checked)value=value.toLocaleLowerCase();
+  if(q('[data-option="case"]').checked)value=value.toLowerCase();
   if(q('[data-option="space"]').checked&&/^\s+$/u.test(value))return '\u0000IGNORED_SPACE';
   if(q('[data-option="punct"]').checked&&/^\p{P}+$/u.test(value))return '\u0000IGNORED_PUNCT';
   return value;
@@ -59,8 +60,9 @@ function createCompareWidget(){
   }
   return ops.reverse();
  }
- function makeDiff(a,b){
-  const n=a.length,m=b.length,max=n+m,v=new Map([[1,0]]),trace=[];
+ function myersDiff(left,right,keyOf,maxDistance){
+  const n=left.length,m=right.length,max=Math.min(n+m,maxDistance);
+  const v=new Map([[1,0]]),trace=[];
   for(let d=0;d<=max;d++){
    trace.push(new Map(v));
    for(let k=-d;k<=d;k+=2){
@@ -68,12 +70,57 @@ function createCompareWidget(){
     if(k===-d||(k!==d&&(v.get(k-1)??-Infinity)<(v.get(k+1)??-Infinity)))x=v.get(k+1)??0;
     else x=(v.get(k-1)??0)+1;
     let y=x-k;
-    while(x<n&&y<m&&tokenKey(a[x])===tokenKey(b[y])){x++;y++}
+    while(x<n&&y<m&&keyOf(left[x])===keyOf(right[y])){x++;y++}
     v.set(k,x);
-    if(x>=n&&y>=m)return backtrack(trace,a,b);
+    if(x>=n&&y>=m)return backtrack(trace,left,right);
    }
   }
-  return [];
+  return null;
+ }
+ function makeDiff(a,b){
+  const fallback=()=>[
+   ...a.map(token=>({t:'del',s:token})),
+   ...b.map(token=>({t:'add',s:token}))
+  ];
+  if(a.length+b.length>20000)return fallback();
+  const lineRanges=tokens=>{
+   const rows=[];let start=0;
+   for(let i=0;i<tokens.length;i++){
+    if(tokens[i]==='\n'||tokens[i]==='\r'||tokens[i]==='\r\n'){
+     rows.push(tokens.slice(start,i+1));start=i+1;
+    }
+   }
+   if(start<tokens.length)rows.push(tokens.slice(start));
+   return rows;
+  };
+  const leftLines=lineRanges(a),rightLines=lineRanges(b);
+  const lineKey=line=>line.map(tokenKey).join('');
+  const lineOps=myersDiff(leftLines,rightLines,lineKey,240);
+  if(!lineOps)return fallback();
+  const output=[];
+  const appendCharDiff=(left,right)=>{
+   if(left.length+right.length>900){
+    output.push(...left.map(token=>({t:'del',s:token})),...right.map(token=>({t:'add',s:token})));
+    return;
+   }
+   const ops=myersDiff(left,right,tokenKey,360);
+   if(ops)output.push(...ops);
+   else output.push(...left.map(token=>({t:'del',s:token})),...right.map(token=>({t:'add',s:token})));
+  };
+  for(let i=0;i<lineOps.length;){
+   if(lineOps[i].t==='eq'){
+    appendCharDiff(lineOps[i].a,lineOps[i].b);
+    i++;continue;
+   }
+   const deleted=[],added=[];
+   while(i<lineOps.length&&lineOps[i].t!=='eq'){
+    const op=lineOps[i++];
+    if(op.t==='del')deleted.push(...op.s);
+    else added.push(...op.s);
+   }
+   appendCharDiff(deleted,added);
+  }
+  return output;
  }
  function esc(text){return String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
  function visible(token){
@@ -99,7 +146,7 @@ function createCompareWidget(){
   };
   const lineKey=(tokens,range)=>tokens.slice(range.start,range.end).map(token=>{
    let value=token;
-   if(q('[data-option="case"]').checked)value=value.toLocaleLowerCase();
+   if(q('[data-option="case"]').checked)value=value.toLowerCase();
    if(q('[data-option="space"]').checked&&/^\s+$/u.test(value))return '';
    if(q('[data-option="punct"]').checked&&/^\p{P}+$/u.test(value))return '';
    return value;
@@ -206,14 +253,14 @@ function createCompareWidget(){
  function compare(){
   const a=split(inputA.value),b=split(inputB.value);
   if(!inputA.value&&!inputB.value){
-   lastOps=[];hasCompared=false;
+   lastOps=[];hasCompared=false;copyButton.disabled=true;
    outputA.innerHTML=outputB.innerHTML='<span class="empty">Paste both lyrics and press Compare.</span>';
    changeItems.innerHTML='<span class="empty">Differences will appear here.</span>';
    q('[data-change-total]').textContent='';stats.textContent='';
    q('[data-diff-count="a"]').textContent='';q('[data-diff-count="b"]').textContent='';
    return;
   }
-  lastOps=makeDiff(a,b);hasCompared=true;
+  lastOps=makeDiff(a,b);hasCompared=true;copyButton.disabled=false;
   const lineStates=buildLineStates(a,b);
   const ra=renderSide(lastOps,'a',lineStates.a),rb=renderSide(lastOps,'b',lineStates.b);
   outputA.innerHTML=ra.html||'<span class="empty">(empty)</span>';
@@ -229,6 +276,7 @@ function createCompareWidget(){
   stats.textContent='';
  }
  async function copy(){
+  if(!hasCompared)return;
   const text='=== LYRICS A ===\n'+plainSide(lastOps,'a')+'\n\n=== LYRICS B ===\n'+plainSide(lastOps,'b');
   const button=q('[data-action="copy"]');
   try{await navigator.clipboard.writeText(text);button.textContent='Copied'}
@@ -237,9 +285,10 @@ function createCompareWidget(){
    try{document.execCommand('copy');button.textContent='Copied'}catch(_){button.textContent='Copy unavailable'}
    ta.remove();
   }
-  setTimeout(()=>{button.textContent='Copy comparison'},1800);
+  setTimeout(()=>{button.textContent='Copy compared texts'},1800);
  }
- inputA.addEventListener('input',count);inputB.addEventListener('input',count);
+ const onInput=()=>{hasCompared=false;copyButton.disabled=true;count()};
+ inputA.addEventListener('input',onInput);inputB.addEventListener('input',onInput);
  q('[data-action="compare"]').addEventListener('click',compare);
  q('[data-action="swap"]').addEventListener('click',()=>{const value=inputA.value;inputA.value=inputB.value;inputB.value=value;count();compare()});
  q('[data-action="clear"]').addEventListener('click',clear);
