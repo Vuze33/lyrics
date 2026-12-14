@@ -223,7 +223,7 @@ async function run(){
   if(language==='id'){
    secondaryProgress('Indonesian selected — searching Irama Nusantara…');
    try{const iramaResults=await findIramaNusantara(queryTrack,queryArtist);assertSearchActive(session);appendExtra(iramaBox(iramaResults,track,artist))}
-   catch(e){if(session.stopped)throw e;appendExtra(iramaBox([],track,artist))}
+   catch(e){if(session.stopped)throw e;appendExtra(iramaBox([],track,artist,e))}
   }
   const collectorLanguage=COLLECTOR_LANGUAGE_KEYS[language];
   if(collectorLanguage){
