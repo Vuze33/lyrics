@@ -697,14 +697,26 @@ async function caaScan(rels,groups=[]){
   if(lastError&&!String(lastError?.message||lastError).includes('HTTP 404'))failed++;
   return 0;
  }
- for(const group of uniqueGroups.values()){
-  await request('https://coverartarchive.org/release-group/'+group.gid,group,'group');
-  if(done<uniqueGroups.size+uniqueReleases.size)await sleep(350);
+ const tasks=[
+  ...[...uniqueGroups.values()].map(item=>({url:'https://coverartarchive.org/release-group/'+item.gid,item,kind:'group'})),
+  ...[...uniqueReleases.values()].map(item=>({url:'https://coverartarchive.org/release/'+item.id,item,kind:'release'}))
+ ];
+ const total=tasks.length,MAX_CONCURRENT=3,START_GAP_MS=250;
+ let nextTask=0,nextStartAt=0;
+ secondaryProgress('Checking booklet scans only… 0/'+total+' checked ('+Math.min(MAX_CONCURRENT,total)+' parallel)');
+ async function worker(){
+  while(true){
+   const index=nextTask++;
+   if(index>=total)return;
+   const startAt=Math.max(Date.now(),nextStartAt);
+   nextStartAt=startAt+START_GAP_MS;
+   const wait=startAt-Date.now();
+   if(wait>0)await sleep(wait);
+   const task=tasks[index];
+   await request(task.url,task.item,task.kind);
+  }
  }
- for(const release of uniqueReleases.values()){
-  await request('https://coverartarchive.org/release/'+release.id,release,'release');
-  if(done<uniqueGroups.size+uniqueReleases.size)await sleep(350);
- }
+ await Promise.all(Array.from({length:Math.min(MAX_CONCURRENT,total)},()=>worker()));
  return{items,failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size};
 }
 function extractDcardImageUrls(raw,doc=null){
