@@ -395,18 +395,19 @@ function youtubeSourceRank(v,artist,track,language='en',relatedTitles=[]){
 async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',options={}){
  const koreanSearch=language==='ko';
  const box=E('div');box.appendChild(H2(heading));
- const exactQuery=koreanSearch?track+' '+artist+' lyrics':track+' '+artist;
+ const relatedTitles=[...new Set((options.relatedTitles||[]).map(value=>String(value||'').trim()).filter(value=>value&&norm(value)!==norm(track)))].slice(0,4);
+ const relatedOnly=!!options.relatedOnly;
+ const exactQuery=relatedOnly&&relatedTitles.length?relatedTitles[0]+' '+artist:(koreanSearch?track+' '+artist+' lyrics':track+' '+artist);
  const searchLink='https://www.youtube.com/results?search_query='+encodeURIComponent(exactQuery);
  try{
-  status('Searching YouTube by track name and artist…');
+  status(relatedOnly?'Searching YouTube for related release titles…':'Searching YouTube by track name and artist…');
   let videos=[];
   const searchArtists=artistSearchNames(artist).slice(0,4);
-  const relatedTitles=[...new Set((options.relatedTitles||[]).map(value=>String(value||'').trim()).filter(value=>value&&norm(value)!==norm(track)))].slice(0,4);
   const searchQueries=[];
-  if(koreanSearch){
+  if(!relatedOnly&&koreanSearch){
    searchArtists.slice(0,2).forEach(searchArtist=>searchQueries.push({query:track+' '+searchArtist+' lyrics',targeted:true}));
   }
-  searchArtists.forEach(searchArtist=>searchQueries.push({query:track+' '+searchArtist,targeted:false}));
+  if(!relatedOnly)searchArtists.forEach(searchArtist=>searchQueries.push({query:track+' '+searchArtist,targeted:false}));
   relatedTitles.forEach(title=>searchArtists.slice(0,2).forEach(searchArtist=>searchQueries.push({query:title+' '+searchArtist,targeted:true,relatedTitle:title})));
   const excludedArtistKeys=(options.excludeArtists||[]).map(norm).filter(Boolean);
   const compactName=value=>norm(value).replace(/\s+/g,'');
@@ -427,6 +428,16 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
    const seen=new Set(videos.map(v=>v.id));
    ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
    if(videos.length>=16)break;
+  }
+  if(!videos.length){
+   try{
+    const indexed=await youtubeWebSearch(exactQuery,12);
+    const ranked=indexed.map(v=>({...v,_source:youtubeSourceRank(v,artist,track,language,relatedTitles)}))
+     .filter(v=>v._source.usable&&(!excludedArtistKeys.length||!excludedCoverArtist(v)))
+     .map(v=>({...v,_originalArtistMatch:v._source.artistInTitle?3:(v._source.artistChannel||v._source.artistTopic)?2:v._source.mentionsArtist?1:0}));
+    const seen=new Set(videos.map(v=>v.id));
+    ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
+   }catch(_){}
   }
   videos.forEach(v=>{v._lyrics=lyricTextFromLooseText(v.description,track);v._lyricsSource=v._lyrics?'Video description':'';});
   videos=videos.filter(v=>v._source.usable);
