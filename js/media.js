@@ -813,7 +813,7 @@ async function loadIramaReleaseData(pageUrl){
  const task=(async()=>{
   const requests=[
    {url:pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000},
-   {url:'https://thingproxy.freeboard.io/fetch/'+pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:11000},
+   {url:'https://api.cors.lol/?url='+encodeURIComponent(pageUrl),opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000},
    {url:'https://proxy.cors.dev/'+pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:18000}
   ];
   const bodies=[];
@@ -827,6 +827,7 @@ async function loadIramaReleaseData(pageUrl){
   }catch(_){}
   if(!bodies.length){
    const fallbacks=[
+    'https://api.cors.lol/?url='+encodeURIComponent(pageUrl),
     'https://api.allorigins.win/raw?url='+encodeURIComponent(pageUrl),
     'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(pageUrl)
    ];
@@ -843,7 +844,11 @@ async function loadIramaReleaseData(pageUrl){
   const raw=bodies.sort((a,b)=>b.length-a.length)[0]||'';
   return{raw,images};
  })();iramaReleaseCache.set(pageUrl,task);
- try{return await task}catch(e){iramaReleaseCache.delete(pageUrl);return{raw:'',images:[]}}
+ try{
+  const result=await task;
+  if(!result.raw&&!result.images?.length)iramaReleaseCache.delete(pageUrl);
+  return result;
+ }catch(e){iramaReleaseCache.delete(pageUrl);return{raw:'',images:[]}}
 }
 async function loadIramaReleaseImages(pageUrl){
  const data=await loadIramaReleaseData(pageUrl);
@@ -927,8 +932,8 @@ async function iramaArtistReleaseUrls(artistNames){
 }
 async function fetchIramaSearchPage(target){
  const attempts=[
-  {name:'ThingProxy',url:'https://thingproxy.freeboard.io/fetch/'+target},
   {name:'cors.dev',url:'https://proxy.cors.dev/'+target},
+  {name:'CORS.lol',url:'https://api.cors.lol/?url='+encodeURIComponent(target)},
   {name:'AllOrigins',url:'https://api.allorigins.win/raw?url='+encodeURIComponent(target)},
   {name:'CodeTabs',url:'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(target)}
  ];
@@ -962,9 +967,8 @@ async function findIramaNusantara(track,artist){
   artistQueries.push('site:iramanusantara.org "'+searchArtist+'" release');
  });
  const engines=[
-  'https://www.google.com/search?q=',
-  'https://www.bing.com/search?q=',
-  'https://www.bing.com/search?format=rss&q='
+  'https://www.bing.com/search?format=rss&q=',
+  'https://www.bing.com/search?q='
  ];
  const releasePath=url=>/\/(?:en\/)?release\/\d+(?:\/master)?\/?$/i.test(url.pathname);
  const collect=async(queries,limit)=>{
@@ -972,7 +976,7 @@ async function findIramaNusantara(track,artist){
   for(const query of [...new Set(queries)]){
    iramaSearchReport.queries++;
    let found=[];
-   try{found=await indexedLyricPageUrls(query,'iramanusantara.org',releasePath,limit,fetchIramaSearchPage,{engines,stopOnFetchError:true})}
+   try{found=await indexedLyricPageUrls(query,'iramanusantara.org',releasePath,limit,fetchIramaSearchPage,{engines})}
    catch(error){
     iramaSearchReport.searchErrors++;
     const detail=String(error?.message||error).replace(/\s+/g,' ').slice(0,220);
