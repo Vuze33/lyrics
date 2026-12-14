@@ -244,12 +244,20 @@ function lyricTextFromLooseText(raw,track=''){
  const title=norm(track);
  const cleanTitleLine=s=>norm(String(s||'').replace(/^[\s"'“”‘’「」『』《》【】\[\](){}]+|[\s"'“”‘’「」『』《》【】\[\](){}]+$/g,''));
  const isTitleLine=s=>{const n=cleanTitleLine(s);return !!title&&(n===title||n.startsWith(title+' lyric video')||n.startsWith(title+' official video')||n.startsWith(title+' official lyrics'))};
+ const isTrackLyricsHeading=s=>{
+  if(!title)return false;
+  const value=norm(s),at=value.indexOf(title);
+  if(at<0)return false;
+  const suffix=value.slice(at+title.length).trim();
+  return /^(?:(?:official|music)\s+)?(?:lyrics?|lyric video|lyrics video)(?:\s+(?:video|visualizer))?$/i.test(suffix);
+ };
  const header=/^(?:lyrics?|song lyrics|paroles?|letras?|letra|lirik(?:\s+lagu)?|şarkı sözleri|가사|歌詞|歌词|गीत)(?:\s*[:：-].*)?$/i;
  const credits=/^(?:söz(?:ler)?(?:\s*(?:&|and)\s*müzik)?|müzik|music|song|track|singer|vocals?|vokal(?:ler)?|geri vokal|backing vocals?|composer|besteci|lyricist|written by|songwriter|album|movie|label|producer|produced by|gitar|bas gitar|guitar|bass(?: guitar)?|davul|drums?|percussion|keyboard|piano|mix(?:ing)?|mastering|arrang(?:ed|ement)?|kapak|cover(?: art)?|artwork|camera|kamera|director|recorded by|publisher|management|booking|contact|klip|yönetmen|fotoğraf|ışık|kurgu|edit|cast|oyuncu|starring)\s*(?:&\s*[^:：]+)?\s*[:：]/i;
  const footer=/^(?:#|[©℗]|copyright|all rights reserved|provided to youtube|subscribe|follow|stream|listen|buy|download|available on|connect with|abone|takip|booking|contact|instagram|facebook|twitter|tiktok|spotify|youtube channel|join our|join the|discord|want to get featured|share and tag|hit subscribe|find us on|link in bio|get tickets|whatsapp|mailing list|newsletter|cell\s*:|email\s*:|store\s*:|lyric video for\b|music video by\b|official (?:music )?video by\b)/i;
  const promo=/\b(?:join (?:our|the)|discord|community|request your|favourite songs|favorite songs|meet other singers|brand new game|bigger, bolder|hit the beta|sign up|drop the tracks|drop the vocals|duet with us|tiktok|want to get featured|share and tag us|curated playlists|hit subscribe|subscribe|follow us|find us on|get tickets|buy tickets|shop exclusive|exclusive vinyl|whatsapp|mailing list|newsletter|link in bio)\b/i;
  const nonEmpty=arr=>arr.filter(x=>x&&x.trim()).length;
- let titleAt=lines.findIndex(isTitleLine),headerAt=lines.findIndex(x=>x&&header.test(x));
+ let titleAt=lines.findIndex((line,index)=>index<6&&isTitleLine(line));
+ let headerAt=lines.findIndex(line=>line&&(header.test(line)||isTrackLyricsHeading(line)));
  let start=headerAt>=0?headerAt+1:titleAt>=0?titleAt+1:-1;
  if(start<0){let lastCredit=-1;lines.forEach((line,i)=>{if(line&&credits.test(line))lastCredit=i});if(lastCredit>=0)start=lastCredit+1}
  if(start<0)return'';
