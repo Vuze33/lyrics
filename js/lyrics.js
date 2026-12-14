@@ -319,7 +319,7 @@ async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPa
    for(const match of html.matchAll(/https?:\/\/[^\s"'<>]+/g))add(match[0].replace(/[.,;]+$/,'').replace(/[)\]]+$/,''));
   }catch(error){
    lastSearchError=error;
-   if(options.stopOnRateLimit&&Number(error?.status)===429)break;
+   if(options.stopOnFetchError||(options.stopOnRateLimit&&Number(error?.status)===429))break;
   }
   if(found.size>=limit)break;
  }
