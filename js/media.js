@@ -665,6 +665,7 @@ function collectorSourcesBox(matches){if(!Array.isArray(matches)||!matches.lengt
 
 function hasKoreanText(text){return /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/u.test(String(text||''))}
 const iramaImageCache=new Map();
+const iramaReleaseCache=new Map();
 function iramaImageSource(value,baseUrl='https://www.iramanusantara.org/'){
  let raw=String(value||'').trim().replace(/&amp;/gi,'&').replace(/[),.;]+$/,'');
  if(!raw||/^data:/i.test(raw)||/^blob:/i.test(raw))return'';
@@ -819,9 +820,20 @@ async function findIramaNusantara(track,artist){
  return [...new Map(results.map(item=>[item.url,item])).values()]
   .sort((a,b)=>b.score-a.score).slice(0,8);
 }
-function iramaBox(results,track,artist){
- if(!results?.length)return null;
+function iramaBox(results,track,artist,error=null){
  const box=E('section');box.appendChild(H2('Irama Nusantara · Indonesian music archive'));
+ if(!results?.length){
+  const message=error
+   ?'Archive lookup failed: '+String(error.message||error).slice(0,220)
+   :'No matching release pages were returned by the archive search.';
+  box.appendChild(E('div',error?'note error':'note',message));
+  const actions=E('div','acts');
+  const searchUrl='https://www.google.com/search?q='+encodeURIComponent('site:iramanusantara.org/release "'+track+'" "'+artist+'"');
+  actions.appendChild(A(searchUrl,'Search archive index'));
+  actions.appendChild(A('https://www.iramanusantara.org/release','Open Irama Nusantara'));
+  box.appendChild(actions);
+  return box;
+ }
  const grid=E('div','grid');let imageCount=0;
  results.forEach(r=>{
   const images=Array.isArray(r.images)?r.images:[];
