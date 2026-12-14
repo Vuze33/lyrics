@@ -1084,7 +1084,11 @@ function iramaAppearanceRecordRows(payload){
   for(const key of ['record','records','release','album']){
    const value=source[key];
    if(value==null)continue;
-   iramaApiRelationRows(value).forEach(record=>linked.push(record));
+   const relations=iramaApiRelationRows(value);
+   relations.forEach(record=>linked.push(record));
+   if(!relations.length&&(typeof value==='number'||typeof value==='string')&&/^\d+$/.test(String(value))){
+    linked.push({id:String(value)});
+   }
   }
   if(linked.length){
    linked.forEach(record=>{
@@ -1230,7 +1234,7 @@ function iramaBox(results,track,artist,error=null){
  if(!results?.length){
   const message=error
    ?'Archive lookup failed: '+String(error.message||error).slice(0,220)
-   :iramaSearchReport ? 'No matching release tracklist was found. Artist releases checked: '+iramaSearchReport.recordsFound+'; tracklist matches: '+iramaSearchReport.trackMatches+'; detail requests: '+iramaSearchReport.detailPages+'; API errors: '+iramaSearchReport.searchErrors+'.'+(iramaSearchReport.searchFailures?.length?' First issue: '+iramaSearchReport.searchFailures[0]:'') : 'No matching release pages were returned by the archive API.';
+   :iramaSearchReport ? 'No matching release tracklist was found. Artist search matches: '+(iramaSearchReport.artistSearchMatches||0)+'; release entries: '+iramaSearchReport.recordsFound+'; appearance entries: '+(iramaSearchReport.appearanceRecords||0)+'; tracklist matches: '+iramaSearchReport.trackMatches+'; detail requests: '+iramaSearchReport.detailPages+'; API errors: '+iramaSearchReport.searchErrors+'; slugs: '+(iramaSearchReport.slugs?.join(', ')||'none')+'.'+(iramaSearchReport.searchFailures?.length?' First issue: '+iramaSearchReport.searchFailures[0]:'') : 'No matching release pages were returned by the archive API.';
   box.appendChild(E('div',error?'note error':'note',message));
   const actions=E('div','acts');
   const searchUrl='https://www.bing.com/search?q='+encodeURIComponent('site:iramanusantara.org/release "'+track+'" "'+artist+'"');
