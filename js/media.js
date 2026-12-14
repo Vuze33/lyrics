@@ -599,13 +599,7 @@ async function secondHandSearch(track,artist){
  }catch(error){
   searchErrors.push(error);
  }
- if(!perfRefs.length&&!workRefs.length){
-  const rateLimited=searchErrors.some(error=>Number(error?.status)===429);
-  const message=rateLimited
-   ?'SecondHandSongs is temporarily rate-limiting requests. The search links are available below; the app will keep the rest of the search results.'
-   :'No matching SecondHandSongs records were returned. You can open the direct searches below.';
-  return showStatus();
- }
+ if(!perfRefs.length&&!workRefs.length)return showStatus();
 
  const items=[],seen=new Set(),allOriginals=[];
  async function addRefs(refs,kind,max){
