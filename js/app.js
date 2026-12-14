@@ -41,7 +41,14 @@ async function run(){
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const bookletSlot=E('section');bookletSlot.id='bookletResultsSlot';out.appendChild(bookletSlot);
 
-  const youtubePromise=renderYoutubeLyrics(queryTrack,queryArtist,language).catch(error=>{
+  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
+   if(session.stopped)throw error;
+   return{error};
+  });
+  const youtubePromise=mbPromise.then(mbResult=>{
+   const relatedTitles=[...(mbResult?.all||[]).map(row=>row.album||row.title||''),...(mbResult?.unboxingAlbums||[]).map(row=>row.album||row.title||'')];
+   return renderYoutubeLyrics(queryTrack,queryArtist,language,'YouTube',{relatedTitles});
+  }).catch(error=>{
    if(session.stopped)throw error;
    const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+(error.message||'request failed')));
    return{error,box:b,found:false,lyricsTexts:[],videoTitles:[]};
@@ -49,10 +56,6 @@ async function run(){
   const secondHandPromise=secondHandSearch(queryTrack,queryArtist).catch(error=>{
    if(session.stopped)throw error;
    return null;
-  });
-  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
-   if(session.stopped)throw error;
-   return{error};
   });
 
   status('Searching lyric and media sources in parallel…');
