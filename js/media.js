@@ -580,18 +580,7 @@ function shsRecordLink(x,kind){
 async function secondHandSearch(track,artist){
  const box=E('div');
  box.appendChild(H2('Original version and songwriting credits · SecondHandSongs'));
- const searchUrl=shsSearchUrl(track,artist),workUrl=shsWorkSearchUrl(track,artist);
- const searchLinks=()=>{
-  const acts=E('div','acts');
-  acts.appendChild(A(searchUrl,'Open performance search'));
-  acts.appendChild(A(workUrl,'Open credited-work search'));
-  return acts;
- };
- const showStatus=message=>{
-  box.appendChild(E('div','note',message));
-  box.appendChild(searchLinks());
-  return{box,originalArtists:[]};
- };
+ const showStatus=()=>({box:null,originalArtists:[]});
  let perfRefs=[],workRefs=[],searchErrors=[];
  try{
   // Search one canonical artist first. Only try aliases if both searches find nothing.
@@ -615,7 +604,7 @@ async function secondHandSearch(track,artist){
   const message=rateLimited
    ?'SecondHandSongs is temporarily rate-limiting requests. The search links are available below; the app will keep the rest of the search results.'
    :'No matching SecondHandSongs records were returned. You can open the direct searches below.';
-  return showStatus(message);
+  return showStatus();
  }
 
  const items=[],seen=new Set(),allOriginals=[];
@@ -634,7 +623,7 @@ async function secondHandSearch(track,artist){
  }
  await addRefs(perfRefs,'performance',4);
  await addRefs(workRefs,'work',2);
- if(!items.length)return showStatus('SecondHandSongs returned no usable records. You can open the direct searches below.');
+ if(!items.length)return showStatus();
 
  for(const item of items){
   try{
@@ -830,6 +819,7 @@ async function loadIramaReleaseData(pageUrl){
  const task=(async()=>{
   const requests=[
    {url:pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000},
+   {url:'https://thingproxy.freeboard.io/fetch/'+pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:11000},
    {url:'https://proxy.cors.dev/'+pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:18000}
   ];
   const responses=await Promise.allSettled(requests.map(x=>fetchText(x.url,x.opts,x.timeout)));
@@ -934,6 +924,7 @@ async function iramaArtistReleaseUrls(artistNames){
 }
 async function fetchIramaSearchPage(target){
  const attempts=[
+  {name:'ThingProxy',url:'https://thingproxy.freeboard.io/fetch/'+target},
   {name:'cors.dev',url:'https://proxy.cors.dev/'+target},
   {name:'AllOrigins',url:'https://api.allorigins.win/raw?url='+encodeURIComponent(target)},
   {name:'CodeTabs',url:'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(target)}
@@ -1016,7 +1007,7 @@ async function findIramaNusantara(track,artist){
   const additional=artistUrls.filter(url=>!seen.has(url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')));
   if(additional.length)results.push(...await evaluate(additional,0));
  }
- if(results.length<3&&!iramaSearchReport.searchErrors){
+ if(results.length<3){
   const profileUrls=await iramaArtistReleaseUrls(artistNames);
   iramaSearchReport.profileReleaseUrls=profileUrls.length;
   const seen=new Set([...exactUrls,...profileUrls].map(url=>url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')));
