@@ -822,19 +822,28 @@ async function loadIramaReleaseData(pageUrl){
    {url:'https://thingproxy.freeboard.io/fetch/'+pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:11000},
    {url:'https://proxy.cors.dev/'+pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:18000}
   ];
-  const responses=await Promise.allSettled(requests.map(x=>fetchText(x.url,x.opts,x.timeout)));
-  const bodies=responses.filter(x=>x.status==='fulfilled'&&String(x.value||'').length>120).map(x=>String(x.value));
+  const bodies=[];
+  try{
+   const first=await Promise.any(requests.map(async request=>{
+    const body=await fetchText(request.url,request.opts,request.timeout);
+    if(!body||body.length<=120)throw new Error('Archive page response was empty.');
+    return String(body);
+   }));
+   if(first)bodies.push(first);
+  }catch(_){}
   if(!bodies.length){
    const fallbacks=[
     'https://api.allorigins.win/raw?url='+encodeURIComponent(pageUrl),
     'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(pageUrl)
    ];
-   const settled=await Promise.allSettled(fallbacks.map(async url=>{
-    const body=await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml,text/plain'}},11000);
-    if(!body||body.length<=120)throw new Error('Archive page response was empty.');
-    return body;
-   }));
-   settled.filter(x=>x.status==='fulfilled').forEach(x=>bodies.push(x.value));
+   try{
+    const fallback=await Promise.any(fallbacks.map(async url=>{
+     const body=await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml,text/plain'}},11000);
+     if(!body||body.length<=120)throw new Error('Archive page response was empty.');
+     return String(body);
+    }));
+    if(fallback)bodies.push(fallback);
+   }catch(_){}
   }
   const images=[...new Set(bodies.flatMap(body=>extractIramaImages(body,pageUrl)))].slice(0,64);
   const raw=bodies.sort((a,b)=>b.length-a.length)[0]||'';
