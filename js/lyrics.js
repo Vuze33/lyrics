@@ -328,8 +328,7 @@ async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPa
 }
 async function letrasComIndexedSearch(track,artist){
  const query='site:letras.com "'+track+'" "'+artist+'"';
- const urls=await indexedLyricPageUrls(query,'letras.com',url=>url.pathname.split('/').filter(Boolean).length===2,8,
-  target=>fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},18000));
+ const urls=await indexedLyricPageUrls(query,'letras.com',url=>url.pathname.split('/').filter(Boolean).length===2,8);
  let lastError=null;
  for(const url of urls){
   try{
@@ -356,8 +355,7 @@ async function musicaComIndexedSearch(track,artist){
  ];
  let lastError=null;
  for(const query of queries){
-  const urls=await indexedLyricPageUrls(query,'musica.com',url=>/\/letras\.asp$/i.test(url.pathname)&&!!url.searchParams.get('letra'),8,
-   target=>fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},18000));
+  const urls=await indexedLyricPageUrls(query,'musica.com',url=>/\/letras\.asp$/i.test(url.pathname)&&!!url.searchParams.get('letra'),8);
   for(const url of urls){
    try{
     const pages=await musicaComFetchVariants(url.href,14000);
@@ -847,7 +845,7 @@ async function musicaComSearch(track,artist){
  lyricDiag('Musica.com','Native HTML search completed',detail+'; trying indexed song-page fallback');
  const indexed=await musicaComIndexedSearch(track,artist).catch(error=>{lyricDiag('Musica.com','Indexed search failed',error);return null});
  if(indexed){delete lyricDiagnostics['Musica.com'];return indexed}
- lyricDiag('Musica.com','Native and indexed searches completed',detail+'; no usable matching lyric text found');
+ lyricDiag('Musica.com','Native and indexed searches completed',detail+'; no matching song-page links or usable lyric containers were found.');
  return null;
 }
 async function geniusPublicMetadataSearch(track,artist){
@@ -886,15 +884,24 @@ async function geniusPublicMetadataSearch(track,artist){
 
 async function geniusMetadataSearch(track,artist){
  const results=new Map(),names=artistSearchNames(artist).slice(0,4);
+ let metadataEndpointFailure='';
  for(const searchArtist of names){
   const endpoint='https://api.sv443.net/geniurl/search?'+new URLSearchParams({q:searchArtist+' '+track,threshold:'0.65'});
   let data;
   lyricDiag('Genius','Requesting metadata for '+searchArtist);
   try{data=await fetchJSON(endpoint,{},10000)}
   catch(error){
+   const status=Number(error?.status)||0;
+   if(status>=400&&status<500&&status!==429){
+    metadataEndpointFailure='HTTP '+status;
+    continue;
+   }
    lyricDiag('Genius','Direct metadata request failed; trying proxy',error);
    try{data=await fetchJSON('https://proxy.cors.dev/'+endpoint,{headers:{Accept:'application/json'}},14000)}
-   catch(proxyError){lyricDiag('Genius','Metadata proxy request failed',proxyError);continue}
+   catch(proxyError){
+    metadataEndpointFailure=proxyError?.message||String(proxyError);
+    continue;
+   }
   }
   const rows=Array.isArray(data?.all)&&data.all.length?data.all:(data?.top?[data.top]:[]);
   rows.map(x=>({...x,_score:matchScore(x.meta?.title,x.meta?.primaryArtist?.name||x.meta?.artists,track,artist)}))
@@ -908,6 +915,8 @@ async function geniusMetadataSearch(track,artist){
    return[];
   });
   fallback.forEach(item=>results.set(item.url,item));
+  if(fallback.length)delete lyricDiagnostics['Genius'];
+  else if(metadataEndpointFailure)lyricDiag('Genius','Metadata service unavailable; public search returned no match',metadataEndpointFailure);
  }
  return [...results.values()].sort((a,b)=>b._score-a._score).slice(0,3);
 }
@@ -1024,7 +1033,8 @@ async function geniusLyricsSearch(track,artist){
    break;
   }catch(error){lastError=error}
  }
- if(!results.length)lyricDiag('Genius','Genius matched the song, but lyrics could not be extracted',lastError||'No Genius lyrics page could be read.');
+ if(results.length)delete lyricDiagnostics['Genius'];
+ else lyricDiag('Genius','Genius matched the song, but lyrics could not be extracted',lastError||'No Genius lyrics page could be read.');
  return results;
 }
 async function fetchTextWithCors(url,opts={},timeout=14000){
