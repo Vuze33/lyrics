@@ -811,7 +811,7 @@ function extractIramaImages(raw,baseUrl='https://www.iramanusantara.org/'){
 function iramaArtistSlug(value){
  const source=String(value||'').trim();
  if(!source)return'';
- return norm(source).replace(/[^\\p{L}\\p{N}]+/gu,'-').replace(/^-+|-+$/g,'');
+ return norm(source).replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'');
 }
 const IRAMA_API_BASE='https://core.iramanusantara.org/api';
 const IRAMA_RECORD_LIST_POPULATE='record_thumbnail,artist.artist,tracklists.file_track,format,credits,labels';
