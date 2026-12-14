@@ -766,7 +766,7 @@ function iramaImageSource(value,baseUrl='https://www.iramanusantara.org/'){
    return url.href;
   }
   if(url.protocol!=='https:'&&url.protocol!=='http:')return'';
-  if(host!=='iramanusantara.s3.ap-southeast-1.amazonaws.com'&&!host.endsWith('.s3.ap-southeast-1.amazonaws.com'))return'';
+  if(host!=='core.iramanusantara.org'&&host!=='iramanusantara.s3.ap-southeast-1.amazonaws.com'&&!host.endsWith('.s3.ap-southeast-1.amazonaws.com'))return'';
   if(!/\.(?:jpe?g|png|webp|avif)$/i.test(url.pathname))return'';
   const optimized=new URL('https://www.iramanusantara.org/_next/image');
   optimized.searchParams.set('url',url.href);optimized.searchParams.set('w','3840');optimized.searchParams.set('q','75');
@@ -779,7 +779,7 @@ function iramaOriginalImageSource(value,baseUrl='https://www.iramanusantara.org/
   const host=url.hostname.toLowerCase().replace(/^www\./,'');
   const source=host==='iramanusantara.org'&&url.pathname==='/_next/image'?new URL(url.searchParams.get('url')||''):url;
   const sourceHost=source.hostname.toLowerCase();
-  if((sourceHost!=='iramanusantara.s3.ap-southeast-1.amazonaws.com'&&!sourceHost.endsWith('.s3.ap-southeast-1.amazonaws.com'))||!/^https?:$/.test(source.protocol)||!/\.(?:jpe?g|png|webp|avif)$/i.test(source.pathname))return'';
+  if((sourceHost!=='core.iramanusantara.org'&&sourceHost!=='iramanusantara.s3.ap-southeast-1.amazonaws.com'&&!sourceHost.endsWith('.s3.ap-southeast-1.amazonaws.com'))||!/^https?:$/.test(source.protocol)||!/\.(?:jpe?g|png|webp|avif)$/i.test(source.pathname))return'';
   return source.href;
  }catch(_){return''}
 }
@@ -808,142 +808,74 @@ function extractIramaImages(raw,baseUrl='https://www.iramanusantara.org/'){
  for(const match of source.matchAll(/(?:https?:)?\/\/iramanusantara\.s3\.ap-southeast-1\.amazonaws\.com\/[^\s"'<>()[\]{}]+/gi))add(match[0].startsWith('//')?'https:'+match[0]:match[0]);
  return images.slice(0,64);
 }
-async function loadIramaReleaseData(pageUrl){
- if(iramaReleaseCache.has(pageUrl))return iramaReleaseCache.get(pageUrl);
- const task=(async()=>{
-  const requests=[
-   {url:pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000},
-   {url:'https://api.cors.lol/?url='+encodeURIComponent(pageUrl),opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000},
-   {url:'https://proxy.cors.dev/'+pageUrl,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:18000}
-  ];
-  const bodies=[];
-  try{
-   const first=await Promise.any(requests.map(async request=>{
-    const body=await fetchText(request.url,request.opts,request.timeout);
-    if(!body||body.length<=120)throw new Error('Archive page response was empty.');
-    return String(body);
-   }));
-   if(first)bodies.push(first);
-  }catch(_){}
-  if(!bodies.length){
-   const fallbacks=[
-    'https://api.cors.lol/?url='+encodeURIComponent(pageUrl),
-    'https://api.allorigins.win/raw?url='+encodeURIComponent(pageUrl),
-    'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(pageUrl)
-   ];
-   try{
-    const fallback=await Promise.any(fallbacks.map(async url=>{
-     const body=await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml,text/plain'}},11000);
-     if(!body||body.length<=120)throw new Error('Archive page response was empty.');
-     return String(body);
-    }));
-    if(fallback)bodies.push(fallback);
-   }catch(_){}
+const IRAMA_API_BASE='https://core.iramanusantara.org/api';
+const IRAMA_RECORD_LIST_POPULATE='record_thumbnail,artist.artist,tracklists.file_track,format,credits,labels';
+const IRAMA_RECORD_DETAIL_POPULATE='artist,artist.artist,labels,tracklists,records,records.format,records.labels,record_thumbnail,records.record_thumbnail,format,record,credits,tracklists.credits.artists,articles.article_thumbnail';
+function iramaApiUnwrap(value){
+ let current=value;
+ for(let depth=0;depth<5;depth++){
+  if(current==null)return null;
+  if(Array.isArray(current))return current.map(iramaApiUnwrap);
+  if(typeof current!=='object')return current;
+  if(current.attributes&&typeof current.attributes==='object'){
+   return{...current.attributes,id:current.id??current.attributes.id,documentId:current.documentId??current.attributes.documentId};
   }
-  const images=[...new Set(bodies.flatMap(body=>extractIramaImages(body,pageUrl)))].slice(0,64);
-  const raw=bodies.sort((a,b)=>b.length-a.length)[0]||'';
-  return{raw,images};
- })();iramaReleaseCache.set(pageUrl,task);
- try{
-  const result=await task;
-  if(!result.raw&&!result.images?.length)iramaReleaseCache.delete(pageUrl);
-  return result;
- }catch(e){iramaReleaseCache.delete(pageUrl);return{raw:'',images:[]}}
-}
-async function loadIramaReleaseImages(pageUrl){
- const data=await loadIramaReleaseData(pageUrl);
- return data.images;
-}
-function iramaReleasePageInfo(raw,track,artist){
- const source=String(raw||'');
- let title='',pageArtist='',bodyText=source;
- if(typeof DOMParser!=='undefined'){
-  try{
-   const doc=new DOMParser().parseFromString(source,'text/html');
-   title=providerTextClean(
-    doc.querySelector('main h1')?.textContent||
-    doc.querySelector('h1')?.textContent||
-    doc.querySelector('meta[property="og:title"]')?.content||
-    doc.querySelector('title')?.textContent||''
-   ).replace(/\s*[|–—-]\s*Irama Nusantara.*$/i,'').trim();
-   const cleanBody=doc.body?.cloneNode(true);
-   cleanBody?.querySelectorAll('script,style,noscript,svg,nav,footer,header,form,button,iframe').forEach(node=>node.remove());
-   bodyText=providerTextClean(cleanBody?.textContent||doc.body?.textContent||source);
-   const anchorNames=[...doc.querySelectorAll('a[href]')]
-    .map(anchor=>providerTextClean(anchor.textContent||''))
-    .filter(name=>name&&name.length<=100);
-   const ranked=anchorNames.map(name=>({name,score:artistNameSimilarity(name,artist)})).sort((a,b)=>b.score-a.score);
-   if(ranked[0]?.score>=82)pageArtist=ranked[0].name;
-  }catch(_){}
+  if(Object.prototype.hasOwnProperty.call(current,'data')){current=current.data;continue}
+  return current;
  }
- const bodyKey=norm(bodyText),trackKey=norm(track);
- const trackMatch=!!trackKey&&bodyKey.includes(trackKey);
- const artistNames=artistSearchNames(artist).slice(0,5);
- const artistMatch=(!!pageArtist&&artistNameSimilarity(pageArtist,artist)>=82)||
-  artistNames.some(name=>{const key=norm(name);return key.length>=2&&bodyKey.includes(key)});
- return{
-  title:title||'Irama Nusantara release',
-  artist:pageArtist||artist,
-  context:pageArtist?(pageArtist+' · '+title):title,
-  trackMatch,
-  artistMatch
- };
+ return current;
 }
-async function enrichIramaResult(result,track='',artist=''){
- const data=await loadIramaReleaseData(result.url);
- const info=iramaReleasePageInfo(data.raw,track,artist);
- return{...result,...info,images:data.images};
-}
-function iramaFilteredSearchUrl(track){
- const u=new URL('https://www.iramanusantara.org/en/release');
- u.searchParams.set('filters[record_title][$startsWith]',String(track||'').trim());
- return u.toString();
-}
-function iramaArtistSlug(value){
- return String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
-  .toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
-}
-async function iramaArtistReleaseUrls(artistNames){
- const urls=new Map();
- for(const name of artistNames.slice(0,2)){
-  const slug=iramaArtistSlug(name);if(!slug)continue;
-  const pages=[
-   'https://www.iramanusantara.org/en/artist/'+encodeURIComponent(slug),
-   'https://www.iramanusantara.org/artist/'+encodeURIComponent(slug)
-  ];
-  for(const pageUrl of pages){
-   try{
-    const page=await loadIramaReleaseData(pageUrl);
-    if(!page.raw||typeof DOMParser==='undefined')continue;
-    const doc=new DOMParser().parseFromString(page.raw,'text/html');
-    doc.querySelectorAll('a[href]').forEach(anchor=>{
-     try{
-      const url=new URL(anchor.getAttribute('href')||anchor.href,pageUrl);
-      if(url.hostname.toLowerCase().replace(/^www\./,'')!=='iramanusantara.org')return;
-      if(!/\/(?:en\/)?release\/\d+(?:\/master)?\/?$/i.test(url.pathname))return;
-      url.hash='';
-      if(!urls.has(url.href))urls.set(url.href,url);
-     }catch(_){}
-    });
-   }catch(_){}
+function iramaApiRows(payload){
+ if(!payload||typeof payload!=='object')return[];
+ const candidates=[
+  payload.data,
+  payload.record?.data,
+  payload.records?.data,
+  payload.results,
+  payload.items,
+  payload.record,
+  payload.records
+ ];
+ for(const candidate of candidates){
+  if(Array.isArray(candidate))return candidate.map(iramaApiUnwrap).filter(x=>x&&typeof x==='object');
+  if(candidate&&typeof candidate==='object'){
+   const unwrapped=iramaApiUnwrap(candidate);
+   if(Array.isArray(unwrapped))return unwrapped.filter(x=>x&&typeof x==='object');
+   if(unwrapped&&typeof unwrapped==='object')return[unwrapped];
   }
  }
- return [...urls.values()].slice(0,24);
+ return[];
 }
-async function fetchIramaSearchPage(target){
+function iramaApiMainRecord(payload){
+ const rows=iramaApiRows(payload);
+ if(rows.length)return rows[0];
+ const direct=iramaApiUnwrap(payload?.data??payload?.record??payload);
+ return direct&&typeof direct==='object'&&!Array.isArray(direct)?direct:null;
+}
+function iramaApiPagination(payload){
+ return payload?.meta?.pagination||payload?.data?.meta?.pagination||payload?.pagination||{};
+}
+function iramaApiHasExpectedShape(payload){
+ if(!payload||typeof payload!=='object'||Array.isArray(payload))return false;
+ if(payload.error||payload.errors)return false;
+ return Array.isArray(payload.data)||!!(payload.data&&typeof payload.data==='object')||
+  Array.isArray(payload.results)||Array.isArray(payload.items)||!!payload.record||!!payload.records;
+}
+async function iramaApiJSON(url,label='archive API'){
  const attempts=[
-  {name:'cors.dev',url:'https://proxy.cors.dev/'+target},
-  {name:'CORS.lol',url:'https://api.cors.lol/?url='+encodeURIComponent(target)},
-  {name:'AllOrigins',url:'https://api.allorigins.win/raw?url='+encodeURIComponent(target)},
-  {name:'CodeTabs',url:'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(target)}
+  {name:'direct',url},
+  {name:'CORS.lol',url:'https://api.cors.lol/?url='+encodeURIComponent(url)},
+  {name:'cors.dev',url:'https://proxy.cors.dev/'+url},
+  {name:'AllOrigins',url:'https://api.allorigins.win/raw?url='+encodeURIComponent(url)},
+  {name:'CodeTabs',url:'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(url)}
  ];
  const failures=[];
  try{
   return await Promise.any(attempts.map(async attempt=>{
    try{
-    const body=await fetchText(attempt.url,{headers:{Accept:'text/html,application/xhtml+xml,text/plain'}},11000);
-    if(body&&body.trim().length>100)return body;
-    throw new Error('empty response');
+    const data=await fetchJSON(attempt.url,{headers:{Accept:'application/json'}},18000);
+    if(!iramaApiHasExpectedShape(data))throw new Error('Unexpected JSON shape');
+    return data;
    }catch(error){
     const reason=error?.status?'HTTP '+error.status:(error?.name==='TimeoutError'?'timeout':String(error?.message||error));
     failures.push(attempt.name+': '+reason);
@@ -951,85 +883,214 @@ async function fetchIramaSearchPage(target){
    }
   }));
  }catch(_){
-  throw new Error('All archive search proxies failed: '+(failures.length?failures.slice(0,3).join(' | '):'no readable response'));
+  throw new Error(label+' request failed: '+(failures.slice(0,4).join(' | ')||'no valid JSON response'));
  }
 }
-async function findIramaNusantara(track,artist){
- const qt=norm(track),artistNames=artistSearchNames(artist).slice(0,3);
- iramaSearchReport={queries:0,searchErrors:0,searchFailures:[],indexedUrls:0,profileReleaseUrls:0,readablePages:0,artistMatches:0,imagePages:0};
- if(!qt||!artistNames.length)return[];
- const exactQueries=[],artistQueries=[];
- artistNames.slice(0,2).forEach(searchArtist=>{
-  exactQueries.push('site:iramanusantara.org "'+track+'" "'+searchArtist+'"');
-  exactQueries.push('site:iramanusantara.org/release "'+track+'" "'+searchArtist+'"');
-  exactQueries.push('"'+track+'" "'+searchArtist+'"');
-  artistQueries.push('site:iramanusantara.org/release "'+searchArtist+'"');
-  artistQueries.push('site:iramanusantara.org "'+searchArtist+'" release');
- });
- const engines=[
-  'https://www.bing.com/search?format=rss&q=',
-  'https://www.bing.com/search?q='
- ];
- const releasePath=url=>/\/(?:en\/)?release\/\d+(?:\/master)?\/?$/i.test(url.pathname);
- const collect=async(queries,limit)=>{
-  const urls=new Map();
-  for(const query of [...new Set(queries)]){
-   iramaSearchReport.queries++;
-   let found=[];
-   try{found=await indexedLyricPageUrls(query,'iramanusantara.org',releasePath,limit,fetchIramaSearchPage,{engines})}
-   catch(error){
-    iramaSearchReport.searchErrors++;
-    const detail=String(error?.message||error).replace(/\s+/g,' ').slice(0,220);
-    if(detail&&!iramaSearchReport.searchFailures.includes(detail)&&iramaSearchReport.searchFailures.length<2)iramaSearchReport.searchFailures.push(detail);
-    break;
-   }
-   found.forEach(url=>{
-    const canonical=url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')+url.search;
-    if(!urls.has(canonical))urls.set(canonical,url);
-   });
-   if(urls.size>=limit)break;
+function iramaApiText(value,depth=0){
+ if(value==null||depth>5)return'';
+ if(typeof value==='string'||typeof value==='number')return String(value).trim();
+ if(Array.isArray(value))return value.map(item=>iramaApiText(item,depth+1)).filter(Boolean).join(' ');
+ if(typeof value!=='object')return'';
+ const source=value.attributes&&typeof value.attributes==='object'?{...value,...value.attributes}:value;
+ for(const key of ['title','name','track_title','song_title','track_name','song_name','record_title','label','text','filename']){
+  if(source[key]!=null){
+   const text=iramaApiText(source[key],depth+1);
+   if(text)return text;
   }
-  iramaSearchReport.indexedUrls+=urls.size;
-  return [...urls.values()].slice(0,limit);
- };
- const evaluate=async(candidates,priority)=>{
-  const checked=await Promise.all(candidates.map(async url=>{
-   let data;
-   try{data=await enrichIramaResult({title:'',url:url.href,context:''},track,artist)}
-   catch(_){return null}
-   if(data.raw)iramaSearchReport.readablePages++;
-   if(!data.artistMatch)return null;
-   iramaSearchReport.artistMatches++;
-   if(data.images&&data.images.length)iramaSearchReport.imagePages++;
-   const score=(data.trackMatch?100:0)+Math.min(data.images?data.images.length:0,8)*3+(data.title!=='Irama Nusantara release'?5:0)+priority;
-   return{...data,score,searchPriority:priority};
-  }));
-  return checked.filter(Boolean);
- };
- const exactUrls=await collect(exactQueries,16);
- let results=await evaluate(exactUrls,20);
- if(results.length<3&&!iramaSearchReport.searchErrors){
-  const artistUrls=await collect(artistQueries,24);
-  const seen=new Set(exactUrls.map(url=>url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')));
-  const additional=artistUrls.filter(url=>!seen.has(url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')));
-  if(additional.length)results.push(...await evaluate(additional,0));
  }
- if(results.length<3){
-  const profileUrls=await iramaArtistReleaseUrls(artistNames);
-  iramaSearchReport.profileReleaseUrls=profileUrls.length;
-  const seen=new Set([...exactUrls,...profileUrls].map(url=>url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')));
-  const additional=profileUrls.filter(url=>!seen.has(url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')));
-  if(additional.length)results.push(...await evaluate(additional,-10));
+ if(source.data!=null)return iramaApiText(source.data,depth+1);
+ return'';
+}
+function iramaApiRelationRows(value){
+ if(value==null)return[];
+ let source=value;
+ if(source&&typeof source==='object'&&!Array.isArray(source)&&Object.prototype.hasOwnProperty.call(source,'data'))source=source.data;
+ if(source==null)return[];
+ const rows=Array.isArray(source)?source:[source];
+ return rows.map(iramaApiUnwrap).filter(item=>item&&typeof item==='object');
+}
+function iramaRecordTrackRows(record){
+ const source=record?.attributes?{...record,...record.attributes}:record||{};
+ const raw=source.tracklists??source.tracklist??source.tracks??source.songs??source.track_list;
+ return iramaApiRelationRows(raw);
+}
+function iramaTracklistTitle(row){
+ const source=row?.attributes?{...row,...row.attributes}:row||{};
+ const direct=iramaApiText(source.title??source.track_title??source.song_title??source.track_name??source.song_name??source.name);
+ if(direct)return direct;
+ for(const key of ['file_track','song','track','record_track','audio_track']){
+  const nested=iramaApiText(source[key]);
+  if(nested)return nested;
  }
- return [...new Map(results.map(item=>[item.url,item])).values()]
-  .sort((a,b)=>b.score-a.score).slice(0,8);
+ return'';
+}
+function iramaTrackMatchScore(candidate,track){
+ const a=norm(candidate),b=norm(track);
+ if(!a||!b)return 0;
+ if(a===b)return 100;
+ if(a.includes(b)||b.includes(a))return 88;
+ const wanted=b.split(/\s+/).filter(token=>token.length>1);
+ if(!wanted.length)return 0;
+ const hits=wanted.filter(token=>a.split(/\s+/).includes(token)).length;
+ const ratio=hits/wanted.length;
+ return ratio>=0.9?82:ratio>=0.75?60:0;
+}
+function iramaRecordTitle(record){
+ const source=record?.attributes?{...record,...record.attributes}:record||{};
+ return iramaApiText(source.title??source.record_title??source.name??source.title_en??source.judul)||'Irama Nusantara release';
+}
+function iramaRecordId(record){
+ const source=record?.attributes?{...record,...record.attributes}:record||{};
+ const id=source.id??source.record_id??source.documentId;
+ return id==null?'':String(id).trim();
+}
+function iramaRecordTrackMatches(record,track){
+ const matches=[];
+ iramaRecordTrackRows(record).forEach((row,index)=>{
+  const title=iramaTracklistTitle(row);
+  const score=iramaTrackMatchScore(title,track);
+  if(score>=82){
+   const source=row?.attributes?{...row,...row.attributes}:row;
+   const side=iramaApiText(source?.side??source?.record_side??source?.disc_side);
+   const number=iramaApiText(source?.track_number??source?.number??source?.position??source?.track_no);
+   matches.push({title,score,side,number,index});
+  }
+ });
+ return matches.sort((a,b)=>b.score-a.score);
+}
+function iramaApiImages(payload){
+ const images=[],seen=new Set();
+ const add=value=>{
+  if(typeof value!=='string'||!value.trim())return;
+  const url=iramaImageSource(value,'https://core.iramanusantara.org/');
+  if(!url)return;
+  if(!seen.has(url)){seen.add(url);images.push(url)}
+ };
+ const walk=(value,depth=0)=>{
+  if(value==null||depth>12)return;
+  if(typeof value==='string'){add(value);return}
+  if(Array.isArray(value)){value.forEach(item=>walk(item,depth+1));return}
+  if(typeof value!=='object')return;
+  if(typeof value.url==='string')add(value.url);
+  Object.values(value).forEach(item=>walk(item,depth+1));
+ };
+ walk(payload);
+ return images.slice(0,64);
+}
+function iramaRecordsApiUrl(slug,page=1,pageSize=100){
+ const params=new URLSearchParams();
+ params.set('filters[artist][artist][slug][$eq]',slug);
+ params.set('populate',IRAMA_RECORD_LIST_POPULATE);
+ params.set('pagination[page]',String(page));
+ params.set('pagination[pageSize]',String(pageSize));
+ params.set('sort','id:desc');
+ return IRAMA_API_BASE+'/records?'+params.toString();
+}
+function iramaRecordDetailApiUrl(id){
+ const params=new URLSearchParams();
+ params.set('populate',IRAMA_RECORD_DETAIL_POPULATE);
+ params.set('locale','en');
+ return IRAMA_API_BASE+'/records/'+encodeURIComponent(id)+'?'+params.toString();
+}
+async function iramaFetchArtistRecords(slug){
+ const records=new Map(),pageSize=100,maxPages=20;
+ let page=1,pageCount=1;
+ while(page<=pageCount&&page<=maxPages){
+  const payload=await iramaApiJSON(iramaRecordsApiUrl(slug,page,pageSize),'Artist release search');
+  const rows=iramaApiRows(payload);
+  rows.forEach(record=>{
+   const id=iramaRecordId(record);
+   if(id&&!records.has(id))records.set(id,record);
+  });
+  const pagination=iramaApiPagination(payload);
+  const reportedPages=Number(pagination.pageCount??pagination.totalPages??0);
+  if(Number.isFinite(reportedPages)&&reportedPages>0)pageCount=reportedPages;
+  else if(rows.length>=pageSize)pageCount=page+1;
+  else pageCount=page;
+  if(!rows.length)break;
+  page++;
+ }
+ return[...records.values()];
+}
+async function iramaDetailResult(record,track,artist){
+ const id=iramaRecordId(record);
+ if(!id)return null;
+ const detailPayload=await iramaApiJSON(iramaRecordDetailApiUrl(id),'Release detail');
+ const detail=iramaApiMainRecord(detailPayload)||record;
+ const matches=iramaRecordTrackMatches(detail,track);
+ const fallbackMatches=iramaRecordTrackMatches(record,track);
+ const matched=matches[0]||fallbackMatches[0];
+ if(!matched)return null;
+ const title=iramaRecordTitle(detail)!=='Irama Nusantara release'?iramaRecordTitle(detail):iramaRecordTitle(record);
+ const images=[...new Set([...iramaApiImages(detailPayload),...iramaApiImages(record)])].slice(0,64);
+ const contextParts=[artist,title];
+ if(matched.side)contextParts.push('Side '+matched.side);
+ if(matched.number)contextParts.push('Track '+matched.number);
+ contextParts.push(matched.title);
+ return{
+  title,artist,url:'https://www.iramanusantara.org/release/'+encodeURIComponent(id),
+  context:contextParts.filter(Boolean).join(' · '),trackMatch:true,artistMatch:true,
+  matchedTrack:matched.title,images,score:matched.score+Math.min(images.length,8)*3,
+  apiRecordId:id
+ };
+}
+async function findIramaNusantara(track,artist){
+ const queryTrack=String(track||'').trim();
+ const artistNames=artistSearchNames(artist).slice(0,3);
+ iramaSearchReport={queries:0,searchErrors:0,searchFailures:[],indexedUrls:0,profileReleaseUrls:0,readablePages:0,artistMatches:0,imagePages:0,recordsFound:0,trackMatches:0,detailPages:0,slugs:[]};
+ if(!norm(queryTrack)||!artistNames.length)return[];
+ const slugs=[...new Set(artistNames.map(iramaArtistSlug).filter(Boolean))];
+ const records=new Map();
+ for(const slug of slugs){
+  iramaSearchReport.slugs.push(slug);
+  iramaSearchReport.queries++;
+  try{
+   const rows=await iramaFetchArtistRecords(slug);
+   rows.forEach(record=>{
+    const id=iramaRecordId(record);
+    if(id&&!records.has(id))records.set(id,record);
+   });
+   if(rows.length)break;
+  }catch(error){
+   iramaSearchReport.searchErrors++;
+   const detail=String(error?.message||error).replace(/\s+/g,' ').slice(0,260);
+   if(detail&&!iramaSearchReport.searchFailures.includes(detail))iramaSearchReport.searchFailures.push(detail);
+  }
+ }
+ iramaSearchReport.recordsFound=records.size;
+ const candidates=[...records.values()].map(record=>({
+  record,id:iramaRecordId(record),matches:iramaRecordTrackMatches(record,queryTrack)
+ })).filter(item=>item.id&&item.matches.length).sort((a,b)=>b.matches[0].score-a.matches[0].score);
+ iramaSearchReport.trackMatches=candidates.length;
+ const details=await Promise.all(candidates.slice(0,24).map(async candidate=>{
+  iramaSearchReport.detailPages++;
+  try{return await iramaDetailResult(candidate.record,queryTrack,artist)}
+  catch(error){
+   const detail=String(error?.message||error).replace(/\s+/g,' ').slice(0,180);
+   if(detail&&!iramaSearchReport.searchFailures.includes(detail))iramaSearchReport.searchFailures.push(detail);
+   const fallback=candidate.matches[0],record=candidate.record;
+   const images=iramaApiImages(record);
+   return{
+    title:iramaRecordTitle(record),artist,
+    url:'https://www.iramanusantara.org/release/'+encodeURIComponent(candidate.id),
+    context:[artist,iramaRecordTitle(record),fallback.side?'Side '+fallback.side:'',fallback.title].filter(Boolean).join(' · '),
+    trackMatch:true,artistMatch:true,matchedTrack:fallback.title,images,
+    score:fallback.score+Math.min(images.length,8)*3,apiRecordId:candidate.id
+   };
+  }
+ }));
+ const results=details.filter(Boolean);
+ iramaSearchReport.artistMatches=results.length;
+ iramaSearchReport.readablePages=iramaSearchReport.detailPages;
+ iramaSearchReport.imagePages=results.filter(item=>item.images?.length).length;
+ return[...new Map(results.map(item=>[item.url,item])).values()].sort((a,b)=>b.score-a.score).slice(0,8);
 }
 function iramaBox(results,track,artist,error=null){
  const box=E('section');box.appendChild(H2('Irama Nusantara · Indonesian music archive'));
  if(!results?.length){
   const message=error
    ?'Archive lookup failed: '+String(error.message||error).slice(0,220)
-   :iramaSearchReport ? 'No verified release page was found. Search queries: '+iramaSearchReport.queries+'; index URLs: '+iramaSearchReport.indexedUrls+'; readable pages: '+iramaSearchReport.readablePages+'; artist matches: '+iramaSearchReport.artistMatches+'; artist-page release links: '+iramaSearchReport.profileReleaseUrls+'; search errors: '+iramaSearchReport.searchErrors+'.'+(iramaSearchReport.searchFailures?.length?' First error: '+iramaSearchReport.searchFailures[0]:'') : 'No matching release pages were returned by the archive search.';
+   :iramaSearchReport ? 'No matching release tracklist was found. Artist releases checked: '+iramaSearchReport.recordsFound+'; tracklist matches: '+iramaSearchReport.trackMatches+'; detail requests: '+iramaSearchReport.detailPages+'; API errors: '+iramaSearchReport.searchErrors+'.'+(iramaSearchReport.searchFailures?.length?' First issue: '+iramaSearchReport.searchFailures[0]:'') : 'No matching release pages were returned by the archive API.';
   box.appendChild(E('div',error?'note error':'note',message));
   const actions=E('div','acts');
   const searchUrl='https://www.bing.com/search?q='+encodeURIComponent('site:iramanusantara.org/release "'+track+'" "'+artist+'"');
