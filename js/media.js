@@ -783,33 +783,41 @@ async function findIramaNusantara(track,artist){
   'https://www.bing.com/search?q=',
   'https://www.bing.com/search?format=rss&q='
  ];
- const urls=new Map();
  const releasePath=url=>/\/(?:en\/)?release\/\d+(?:\/master)?\/?$/i.test(url.pathname);
- const collect=async(queries,limit,priority)=>{
+ const collect=async(queries,limit)=>{
+  const urls=new Map();
   for(const query of [...new Set(queries)]){
    let found=[];
    try{found=await indexedLyricPageUrls(query,'iramanusantara.org',releasePath,limit,null,{engines})}
    catch(_){continue}
    found.forEach(url=>{
     const canonical=url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')+url.search;
-    const previous=urls.get(canonical);
-    if(!previous||priority>previous.priority)urls.set(canonical,{url,priority});
+    if(!urls.has(canonical))urls.set(canonical,url);
    });
    if(urls.size>=limit)break;
   }
+  return [...urls.values()].slice(0,limit);
  };
- await collect(exactQueries,16,2);
- if(urls.size<8)await collect(artistQueries,24,1);
- if(!urls.size)return[];
- const candidates=[...urls.values()].slice(0,24);
- const checked=await Promise.all(candidates.map(async entry=>{
-  const result={title:'',url:entry.url.href,context:''};
-  const data=await enrichIramaResult(result,track,artist);
-  if(!data.artistMatch||!data.images?.length)return null;
-  const score=(data.trackMatch?100:0)+Math.min(data.images.length,8)*3+(data.title!=='Irama Nusantara release'?5:0)+entry.priority*2;
-  return{...data,score,searchPriority:entry.priority};
- }));
- return checked.filter(Boolean).sort((a,b)=>b.score-a.score).slice(0,8);
+ const evaluate=async(candidates,priority)=>{
+  const checked=await Promise.all(candidates.map(async url=>{
+   const result={title:'',url:url.href,context:''};
+   const data=await enrichIramaResult(result,track,artist);
+   if(!data.artistMatch||!data.images?.length)return null;
+   const score=(data.trackMatch?100:0)+Math.min(data.images.length,8)*3+(data.title!=='Irama Nusantara release'?5:0)+priority;
+   return{...data,score,searchPriority:priority};
+  }));
+  return checked.filter(Boolean);
+ };
+ const exactUrls=await collect(exactQueries,16);
+ let results=await evaluate(exactUrls,20);
+ if(results.length<3){
+  const artistUrls=await collect(artistQueries,24);
+  const seen=new Set(exactUrls.map(url=>url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')));
+  const additional=artistUrls.filter(url=>!seen.has(url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')));
+  if(additional.length)results.push(...await evaluate(additional,0));
+ }
+ return [...new Map(results.map(item=>[item.url,item])).values()]
+  .sort((a,b)=>b.score-a.score).slice(0,8);
 }
 function iramaBox(results,track,artist){
  if(!results?.length)return null;
@@ -830,7 +838,7 @@ function iramaBox(results,track,artist){
   }
  });
  box.appendChild(grid);
- const total=results.reduce((n,r)=>n+(r.images?.length||0),0);const meta=E('div','muted',`${results.length} matching release(s) · ${total} cover/scan image(s)`);box.appendChild(meta);
+ const total=results.reduce((n,r)=>n+(r.images?.length||0),0);const meta=E('div','muted',`${results.length} artist-matched release(s) · ${total} cover/scan image(s). Track listings may be visible in the scans.`);box.appendChild(meta);
  return box;
 }
 
