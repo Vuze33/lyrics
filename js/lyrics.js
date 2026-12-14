@@ -2117,7 +2117,11 @@ function additionalLyricProviderLabel(provider){
 }
 function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sources'){
  const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim()).map((item,index)=>({item,index})).sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index).map(x=>x.item);
- const diagnostics=(checks||[]).filter(check=>!check.found&&(check.provider==='CifraClub'||!usable.length));
+ const hiddenEmptyDiagnostics=new Set(['Genius','Letras.com','Musica.com']);
+ const diagnostics=(checks||[]).filter(check=>{
+  if(check.found||hiddenEmptyDiagnostics.has(check.provider))return false;
+  return check.provider==='CifraClub'||!usable.length;
+ });
  if(!usable.length&&!diagnostics.length)return null;
  const box=E('section');
  if(usable.length)box.appendChild(H2(heading));
