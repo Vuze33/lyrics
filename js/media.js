@@ -723,10 +723,16 @@ async function loadIramaReleaseData(pageUrl){
   const responses=await Promise.allSettled(requests.map(x=>fetchText(x.url,x.opts,x.timeout)));
   const bodies=responses.filter(x=>x.status==='fulfilled'&&String(x.value||'').length>120).map(x=>String(x.value));
   if(!bodies.length){
-   try{
-    const fallback=await fetchText('https://api.allorigins.win/raw?url='+encodeURIComponent(pageUrl),{headers:{Accept:'text/html,application/xhtml+xml,text/plain'}},16000);
-    if(fallback&&fallback.length>120)bodies.push(fallback);
-   }catch(_){}
+   const fallbacks=[
+    'https://api.allorigins.win/raw?url='+encodeURIComponent(pageUrl),
+    'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(pageUrl)
+   ];
+   const settled=await Promise.allSettled(fallbacks.map(async url=>{
+    const body=await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml,text/plain'}},11000);
+    if(!body||body.length<=120)throw new Error('Archive page response was empty.');
+    return body;
+   }));
+   settled.filter(x=>x.status==='fulfilled').forEach(x=>bodies.push(x.value));
   }
   const images=[...new Set(bodies.flatMap(body=>extractIramaImages(body,pageUrl)))].slice(0,64);
   const raw=bodies.sort((a,b)=>b.length-a.length)[0]||'';
@@ -816,22 +822,30 @@ async function iramaArtistReleaseUrls(artistNames){
 }
 async function fetchIramaSearchPage(target){
  const attempts=[
-  'https://proxy.cors.dev/'+target,
-  'https://api.allorigins.win/raw?url='+encodeURIComponent(target)
+  {name:'cors.dev',url:'https://proxy.cors.dev/'+target},
+  {name:'AllOrigins',url:'https://api.allorigins.win/raw?url='+encodeURIComponent(target)},
+  {name:'CodeTabs',url:'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(target)}
  ];
- let lastError=null;
- for(const url of attempts){
-  try{
-   const body=await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml,text/plain'}},15000);
-   if(body&&body.trim().length>100)return body;
-   lastError=new Error('Search provider returned an empty page.');
-  }catch(error){lastError=error}
+ const failures=[];
+ try{
+  return await Promise.any(attempts.map(async attempt=>{
+   try{
+    const body=await fetchText(attempt.url,{headers:{Accept:'text/html,application/xhtml+xml,text/plain'}},11000);
+    if(body&&body.trim().length>100)return body;
+    throw new Error('empty response');
+   }catch(error){
+    const reason=error?.status?'HTTP '+error.status:(error?.name==='TimeoutError'?'timeout':String(error?.message||error));
+    failures.push(attempt.name+': '+reason);
+    throw error;
+   }
+  }));
+ }catch(_){
+  throw new Error('All archive search proxies failed: '+(failures.length?failures.slice(0,3).join(' | '):'no readable response'));
  }
- throw lastError||new Error('Irama search index could not be reached.');
 }
 async function findIramaNusantara(track,artist){
  const qt=norm(track),artistNames=artistSearchNames(artist).slice(0,3);
- iramaSearchReport={queries:0,searchErrors:0,indexedUrls:0,profileReleaseUrls:0,readablePages:0,artistMatches:0,imagePages:0};
+ iramaSearchReport={queries:0,searchErrors:0,searchFailures:[],indexedUrls:0,profileReleaseUrls:0,readablePages:0,artistMatches:0,imagePages:0};
  if(!qt||!artistNames.length)return[];
  const exactQueries=[],artistQueries=[];
  artistNames.slice(0,2).forEach(searchArtist=>{
@@ -853,7 +867,12 @@ async function findIramaNusantara(track,artist){
    iramaSearchReport.queries++;
    let found=[];
    try{found=await indexedLyricPageUrls(query,'iramanusantara.org',releasePath,limit,fetchIramaSearchPage,{engines})}
-   catch(_){iramaSearchReport.searchErrors++;continue}
+   catch(error){
+    iramaSearchReport.searchErrors++;
+    const detail=String(error?.message||error).replace(/\s+/g,' ').slice(0,220);
+    if(detail&&!iramaSearchReport.searchFailures.includes(detail)&&iramaSearchReport.searchFailures.length<2)iramaSearchReport.searchFailures.push(detail);
+    continue;
+   }
    found.forEach(url=>{
     const canonical=url.pathname.replace(/^\/en(?=\/)/i,'').replace(/\/$/,'')+url.search;
     if(!urls.has(canonical))urls.set(canonical,url);
@@ -900,7 +919,7 @@ function iramaBox(results,track,artist,error=null){
  if(!results?.length){
   const message=error
    ?'Archive lookup failed: '+String(error.message||error).slice(0,220)
-   :iramaSearchReport ? 'No verified release page was found. Search queries: '+iramaSearchReport.queries+'; index URLs: '+iramaSearchReport.indexedUrls+'; readable pages: '+iramaSearchReport.readablePages+'; artist matches: '+iramaSearchReport.artistMatches+'; artist-page release links: '+iramaSearchReport.profileReleaseUrls+'; search errors: '+iramaSearchReport.searchErrors+'.' : 'No matching release pages were returned by the archive search.';
+   :iramaSearchReport ? 'No verified release page was found. Search queries: '+iramaSearchReport.queries+'; index URLs: '+iramaSearchReport.indexedUrls+'; readable pages: '+iramaSearchReport.readablePages+'; artist matches: '+iramaSearchReport.artistMatches+'; artist-page release links: '+iramaSearchReport.profileReleaseUrls+'; search errors: '+iramaSearchReport.searchErrors+'.'+(iramaSearchReport.searchFailures?.length?' First error: '+iramaSearchReport.searchFailures[0]:'') : 'No matching release pages were returned by the archive search.';
   box.appendChild(E('div',error?'note error':'note',message));
   const actions=E('div','acts');
   const searchUrl='https://www.google.com/search?q='+encodeURIComponent('site:iramanusantara.org/release "'+track+'" "'+artist+'"');
