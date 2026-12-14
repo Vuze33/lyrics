@@ -714,6 +714,12 @@ async function loadIramaReleaseData(pageUrl){
   ];
   const responses=await Promise.allSettled(requests.map(x=>fetchText(x.url,x.opts,x.timeout)));
   const bodies=responses.filter(x=>x.status==='fulfilled'&&String(x.value||'').length>120).map(x=>String(x.value));
+  if(!bodies.length){
+   try{
+    const fallback=await fetchText('https://api.allorigins.win/raw?url='+encodeURIComponent(pageUrl),{headers:{Accept:'text/html,application/xhtml+xml,text/plain'}},16000);
+    if(fallback&&fallback.length>120)bodies.push(fallback);
+   }catch(_){}
+  }
   const images=[...new Set(bodies.flatMap(body=>extractIramaImages(body,pageUrl)))].slice(0,64);
   const raw=bodies.sort((a,b)=>b.length-a.length)[0]||'';
   return{raw,images};
