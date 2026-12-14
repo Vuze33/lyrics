@@ -665,45 +665,44 @@ function collectorSourcesBox(matches){if(!Array.isArray(matches)||!matches.lengt
 
 function hasKoreanText(text){return /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/u.test(String(text||''))}
 const iramaImageCache=new Map();
-function iramaImageSource(value){
- let raw=String(value||'').trim().replace(/&amp;/g,'&').replace(/[),.;]+$/,'');
- if(!raw)return'';
+function iramaImageSource(value,baseUrl='https://www.iramanusantara.org/'){
+ let raw=String(value||'').trim().replace(/&amp;/gi,'&').replace(/[),.;]+$/,'');
+ if(!raw||/^data:/i.test(raw)||/^blob:/i.test(raw))return'';
  try{
-  let u=new URL(raw);
-  if(u.hostname==='www.iramanusantara.org'&&u.pathname==='/_next/image'){
-   const inner=u.searchParams.get('url');if(inner)raw=inner;
+  let u=new URL(raw,baseUrl);
+  if(u.hostname.toLowerCase().replace(/^www\./,'')==='iramanusantara.org'&&u.pathname==='/_next/image'){
+   const inner=u.searchParams.get('url');if(!inner)return'';
+   u=new URL(inner);
   }
- }catch(_){}
- for(let i=0;i<2;i++){try{const decoded=decodeURIComponent(raw);if(decoded===raw)break;raw=decoded}catch(_){break}}
- try{
-  const u=new URL(raw);
   if(!/^https?:$/.test(u.protocol))return'';
   const host=u.hostname.toLowerCase();
   if(host!=='iramanusantara.s3.ap-southeast-1.amazonaws.com'&&!host.endsWith('.s3.ap-southeast-1.amazonaws.com'))return'';
-  if(!/\.(?:jpe?g|png|webp|avif)(?:$|\?)/i.test(u.pathname)&&!/^image\//i.test(u.searchParams.get('type')||''))return'';
+  if(!/\.(?:jpe?g|png|webp|avif)$/i.test(u.pathname)&&!/^image\//i.test(u.searchParams.get('type')||''))return'';
   const optimized=new URL('https://www.iramanusantara.org/_next/image');
   optimized.searchParams.set('url',u.href);optimized.searchParams.set('w','3840');optimized.searchParams.set('q','75');
   return optimized.href;
  }catch(_){return''}
 }
-function extractIramaImages(raw){
+function extractIramaImages(raw,baseUrl='https://www.iramanusantara.org/'){
  const text=String(raw||'')
   .replace(/&amp;/gi,'&').replace(/&#x2f;/gi,'/').replace(/&#47;/g,'/')
   .replace(/&quot;/gi,'"').replace(/&#39;/g,"'")
   .replace(/\\u0026/gi,'&').replace(/\\u003a/gi,':').replace(/\\u002f/gi,'/')
   .replace(/\\u003d/gi,'=').replace(/\\u0025/gi,'%').replace(/\\\//g,'/');
  const candidates=[];const seen=new Set();
- const add=v=>{const image=iramaImageSource(v);if(!image)return;const u=new URL(image);const original=u.searchParams.get('url')||image;if(!seen.has(original)){seen.add(original);candidates.push(image)}};
- for(const m of text.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)]+)\)/g))add(m[1]);
- for(const m of text.matchAll(/https?:\/\/[^\s"'<>()[\]`{}]+/g))add(m[0]);
+ const add=value=>{
+  const image=iramaImageSource(value,baseUrl);if(!image)return;
+  const u=new URL(image),original=u.searchParams.get('url')||image;
+  if(!seen.has(original)){seen.add(original);candidates.push(image)}
+ };
+ for(const m of text.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g))add(m[1]);
  for(const m of text.matchAll(/(?:src|srcset|data-src|data-srcset|data-lazy-src|data-original|content)\s*=\s*["']([^"']+)["']/gi)){
-  const value=m[1];for(const part of value.split(',')){const url=part.trim().split(/\s+/)[0];add(url)}
+  const value=m[1];if(/^data:/i.test(value.trim()))continue;
+  for(const part of value.split(','))add(part.trim().split(/\s+/)[0]);
  }
- for(const m of text.matchAll(/url=(https?%3A%2F%2F[^&\s"'<>]+)/gi))add(m[1]);
- for(const m of text.matchAll(/(?:https?:)?\/\/iramanusantara\.s3\.ap-southeast-1\.amazonaws\.com\/[^\s"'<>()[\]`{}]+/gi))add(m[0].startsWith('//')?'https:'+m[0]:m[0]);
+ for(const m of text.matchAll(/(?:https?:)?\/\/iramanusantara\.s3\.ap-southeast-1\.amazonaws\.com\/[^\s"'<>()[\]{}]+/gi))add(m[0].startsWith('//')?'https:'+m[0]:m[0]);
  return candidates.slice(0,64);
 }
-const iramaReleaseCache=new Map();
 async function loadIramaReleaseData(pageUrl){
  if(iramaReleaseCache.has(pageUrl))return iramaReleaseCache.get(pageUrl);
  const task=(async()=>{
@@ -713,7 +712,7 @@ async function loadIramaReleaseData(pageUrl){
   ];
   const responses=await Promise.allSettled(requests.map(x=>fetchText(x.url,x.opts,x.timeout)));
   const bodies=responses.filter(x=>x.status==='fulfilled'&&String(x.value||'').length>120).map(x=>String(x.value));
-  const images=[...new Set(bodies.flatMap(extractIramaImages))].slice(0,64);
+  const images=[...new Set(bodies.flatMap(body=>extractIramaImages(body,pageUrl)))].slice(0,64);
   const raw=bodies.sort((a,b)=>b.length-a.length)[0]||'';
   return{raw,images};
  })();iramaReleaseCache.set(pageUrl,task);
@@ -800,8 +799,8 @@ async function findIramaNusantara(track,artist){
  const checked=await Promise.all(candidates.map(async url=>{
   const result={title:'',url:url.href,context:''};
   const data=await enrichIramaResult(result,track,artist);
-  if(!data.trackMatch||!data.artistMatch)return null;
-  const score=100+qt.split(/\s+/).filter(Boolean).length*5+(data.title!=='Irama Nusantara release'?5:0);
+  if(!data.artistMatch||!data.images?.length)return null;
+  const score=100+(data.trackMatch?100:0)+Math.min(data.images.length,8)*3+(data.title!=='Irama Nusantara release'?5:0);
   return{...data,score};
  }));
  return checked.filter(Boolean).sort((a,b)=>b.score-a.score).slice(0,8);
