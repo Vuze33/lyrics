@@ -1032,7 +1032,7 @@ function iramaBox(results,track,artist,error=null){
    :iramaSearchReport ? 'No verified release page was found. Search queries: '+iramaSearchReport.queries+'; index URLs: '+iramaSearchReport.indexedUrls+'; readable pages: '+iramaSearchReport.readablePages+'; artist matches: '+iramaSearchReport.artistMatches+'; artist-page release links: '+iramaSearchReport.profileReleaseUrls+'; search errors: '+iramaSearchReport.searchErrors+'.'+(iramaSearchReport.searchFailures?.length?' First error: '+iramaSearchReport.searchFailures[0]:'') : 'No matching release pages were returned by the archive search.';
   box.appendChild(E('div',error?'note error':'note',message));
   const actions=E('div','acts');
-  const searchUrl='https://www.google.com/search?q='+encodeURIComponent('site:iramanusantara.org/release "'+track+'" "'+artist+'"');
+  const searchUrl='https://www.bing.com/search?q='+encodeURIComponent('site:iramanusantara.org/release "'+track+'" "'+artist+'"');
   actions.appendChild(A(searchUrl,'Search archive index'));
   actions.appendChild(A('https://www.iramanusantara.org/release','Open Irama Nusantara'));
   box.appendChild(actions);
