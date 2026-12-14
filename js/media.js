@@ -808,6 +808,11 @@ function extractIramaImages(raw,baseUrl='https://www.iramanusantara.org/'){
  for(const match of source.matchAll(/(?:https?:)?\/\/iramanusantara\.s3\.ap-southeast-1\.amazonaws\.com\/[^\s"'<>()[\]{}]+/gi))add(match[0].startsWith('//')?'https:'+match[0]:match[0]);
  return images.slice(0,64);
 }
+function iramaArtistSlug(value){
+ const source=String(value||'').trim();
+ if(!source)return'';
+ return norm(source).replace(/[^\\p{L}\\p{N}]+/gu,'-').replace(/^-+|-+$/g,'');
+}
 const IRAMA_API_BASE='https://core.iramanusantara.org/api';
 const IRAMA_RECORD_LIST_POPULATE='record_thumbnail,artist.artist,tracklists.file_track,format,credits,labels';
 const IRAMA_RECORD_DETAIL_POPULATE='artist,artist.artist,labels,tracklists,records,records.format,records.labels,record_thumbnail,records.record_thumbnail,format,record,credits,tracklists.credits.artists,articles.article_thumbnail';
