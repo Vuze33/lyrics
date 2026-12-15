@@ -48,7 +48,6 @@ function renderCacheVersion(){
   }
  });
 }
-renderCacheVersion();
 const A=(h,x)=>{const a=E('a','',x),url=ok(h);if(url){a.href=url;a.target='_blank';a.rel='noopener noreferrer'}return a};
 let runningSearch=null;
 const sleep=ms=>new Promise((resolve,reject)=>{
