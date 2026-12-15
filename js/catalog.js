@@ -1020,6 +1020,20 @@ function estilhacosProductTitleMatch(title,artist,albumNames){
  }
  return best;
 }
+function estilhacosProductArtistMatch(title,artist){
+ const heading=String(title||'').replace(/\s+/g,' ').trim();
+ const separators=[...heading.matchAll(/\s+[-–—]\s+/g)];
+ for(const separator of separators){
+  const pageArtist=heading.slice(0,separator.index).trim();
+  let pageAlbum=heading.slice(separator.index+separator[0].length).trim();
+  pageAlbum=pageAlbum.replace(/\s*[|–—-]\s*Estilhaços Discos.*$/i,'').trim();
+  const artistScore=artistNameMatchScore(pageArtist,artist);
+  if(artistScore>=95){
+   return{artist:pageArtist,album:estilhacosCleanProductAlbum(pageAlbum),artistScore,albumScore:0,score:artistScore,artistOnly:true};
+  }
+ }
+ return null;
+}
 function estilhacosProductImages(raw,doc,pageUrl){
  const found=new Map();
  const add=(value,priority=1)=>{
