@@ -439,6 +439,36 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
     ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
    }catch(_){}
   }
+  if(!relatedOnly){
+   const originalArtistUploads=new Set(videos.filter(video=>
+    video._source&&(video._source.artistChannel||video._source.artistTopic||(video.verified&&video._source.mentionsArtist))
+   ).map(video=>video.id)).size;
+   if(originalArtistUploads<=3){
+    const existingIds=new Set(videos.map(video=>video.id));
+    const acousticPattern=/\b(?:acoustic|unplugged|stripped)\b/i;
+    for(const searchArtist of searchArtists.slice(0,2)){
+     const acousticQuery=track+' '+searchArtist+' acoustic';
+     try{
+      const candidates=await ytCandidates(acousticQuery,14,3);
+      const ranked=candidates.map(video=>({...video,_source:youtubeSourceRank(video,artist,track,language,relatedTitles)}))
+       .filter(video=>
+        video._source.usable&&
+        acousticPattern.test(String(video.title||'')+' '+String(video.description||''))&&
+        (!excludedArtistKeys.length||!excludedCoverArtist(video))
+       );
+      ranked.forEach(video=>{
+       if(!video.id||existingIds.has(video.id))return;
+       existingIds.add(video.id);
+       video._isAcoustic=true;
+       video._originalArtistMatch=video._source.artistInTitle?3:
+        (video._source.artistChannel||video._source.artistTopic)?2:
+        video._source.mentionsArtist?1:0;
+       videos.push(video);
+      });
+     }catch(_){}
+    }
+   }
+  }
   videos.forEach(v=>{v._lyrics=lyricTextFromLooseText(v.description,track);v._lyricsSource=v._lyrics?'Video description':'';});
   videos=videos.filter(v=>v._source.usable);
   const primaryKoreanLyricsId=koreanSearch
@@ -449,13 +479,14 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
    :video._source.score;
   const sortVideos=(a,b)=>
    (options.prioritizeArtist?b._originalArtistMatch-a._originalArtistMatch:0)||
+   Number(!!a._isAcoustic)-Number(!!b._isAcoustic)||
    Number(b.id===primaryKoreanLyricsId)-Number(a.id===primaryKoreanLyricsId)||
    videoPriority(b)-videoPriority(a)||
    Number(!!b._lyrics)-Number(!!a._lyrics)||
    Number(b.views||0)-Number(a.views||0);
   videos.sort(sortVideos);
   if(!videos.length)throw new Error('No relevant videos returned by the public instances.');
-  videos=videos.slice(0,5);
+  videos=videos.slice(0,videos.some(video=>video._isAcoustic)?7:5);
   await Promise.all(videos.map(async v=>{
    try{
     if(v.base&&v.provider){
@@ -486,7 +517,7 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
    const c=E('div','video-card');const img=E('img');img.src=ok(v.thumb)||`https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`;img.loading='lazy';img.alt=v.title;c.appendChild(img);
    const body=E('div','video-main');body.appendChild(E('h3','',v.title||'Untitled YouTube video'));
    body.appendChild(E('div','muted',[v.author||'Unknown channel',v.views?Number(v.views).toLocaleString()+' views':''].filter(Boolean).join(' · ')));
-   const badges=E('div');badges.appendChild(pill(v._source.label,v._source.score>=85?'good':''));if(v._source.relatedAlbum)badges.appendChild(pill('Related album video'));
+   const badges=E('div');badges.appendChild(pill(v._isAcoustic?'Acoustic version':v._source.label,v._source.score>=85?'good':''));if(v._source.relatedAlbum)badges.appendChild(pill('Related album video'));
    if(v._lyrics){const lyricLabel=v._lyricsSource==='Pinned comment'?'Lyrics found in pinned comment':v._lyricsSource==='Most liked comment'?'Lyrics found in most-liked comment':'Lyrics found in description';badges.appendChild(pill(lyricLabel,'good'));found=true}
    body.appendChild(badges);
    const acts=E('div','acts');acts.appendChild(A('https://www.youtube.com/watch?v='+v.id,'Open YouTube video'));
