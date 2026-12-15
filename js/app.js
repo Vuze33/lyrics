@@ -50,14 +50,6 @@ async function run(){
    const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+(error.message||'request failed')));
    return{error,box:b,found:false,lyricsTexts:[],videoTitles:[]};
   });
-  const youtubeRelatedPromise=mbPromise.then(mbResult=>{
-   const relatedTitles=[...(mbResult?.all||[]).map(row=>row.album||row.title||''),...(mbResult?.unboxingAlbums||[]).map(row=>row.album||row.title||'')];
-   if(!relatedTitles.length)return null;
-   return renderYoutubeLyrics(queryTrack,queryArtist,language,'Related release videos',{relatedTitles,relatedOnly:true});
-  }).catch(error=>{
-   if(session.stopped)throw error;
-   return null;
-  });
   const secondHandPromise=secondHandSearch(queryTrack,queryArtist).catch(error=>{
    if(session.stopped)throw error;
    return null;
@@ -67,10 +59,6 @@ async function run(){
   const [additionalLyrics,ytResult]=await Promise.all([additionalLyricsPromise,youtubePromise]);
   assertSearchActive(session);
   youtubeSlot.appendChild(ytResult.box);
-  youtubeRelatedPromise.then(result=>{
-   if(session.stopped||!result?.box||!result.videoTitles?.length)return;
-   youtubeSlot.appendChild(result.box);
-  }).catch(()=>{});
   // SecondHandSongs runs in parallel with the main lyric searches.
   const koreanArtistCountryMatch=language==='ko'&&isKoreanBasedArtist(activeSearch.artistIdentity);
   const koreanArtistName=koreanArtistCountryMatch?musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist):queryArtist;
