@@ -106,7 +106,6 @@ async function run(){
   (mbData.all||[]).forEach(r=>addMatchAlbum(r.album||r.title));
   albumRows.forEach(r=>addMatchAlbum(r.album));
   activeSearch.albumNames=albumNames;
-  if(mbData.error)appendExtra(E('div','note','MusicBrainz album search was unavailable: MusicBrainz did not return usable album or release data.'));
 
   const byGroup=new Map();
   (mbData.all||[]).forEach(r=>{
@@ -190,25 +189,14 @@ async function run(){
     if(session.stopped)throw error;
     estilhacosResult={items:[],checked:0,matchedProducts:0,queryCount:0,error};
    }
-   const section=E('section');
-   section.appendChild(H2(estilhacosResult.items.length
-    ?'Estilhaços Discos · Album artwork ('+estilhacosResult.items.length+')'
-    :'Estilhaços Discos · Album artwork'));
    if(estilhacosResult.items.length){
+    const section=E('section');
+    section.appendChild(H2('Estilhaços Discos · Album artwork ('+estilhacosResult.items.length+')'));
     const grid=E('div','grid');
     estilhacosResult.items.forEach(item=>grid.appendChild(bookletCard(item)));
     section.appendChild(grid);
-   }else{
-    const message=estilhacosResult.error
-     ?'Estilhaços Discos lookup could not be completed: '+(estilhacosResult.error.message||'search or product pages were unavailable')+'.'
-     :!estilhacosResult.checked
-      ?'No indexed Estilhaços Discos product pages were found for the matched album titles.'
-      :!estilhacosResult.matchedProducts
-       ?'Checked '+estilhacosResult.checked+' product page(s); none matched both the album and artist.'
-       :'Matched '+estilhacosResult.matchedProducts+' product page(s), but no usable product artwork was extracted.';
-    section.appendChild(E('div','empty',message));
+    bookletSlot.appendChild(section);
    }
-   bookletSlot.appendChild(section);
   }
 
   let dcardResult={items:[],checked:0,matchedPosts:0,error:null};
@@ -308,6 +296,7 @@ async function run(){
    }
   }
 
+  if(!extraResults.childElementCount)extra.remove();
   progress.textContent='';
   status('');
  }catch(e){if(!session.stopped){const message=String(e?.message||e||'Unknown error').slice(0,240);status('Search failed: '+message);out.appendChild(E('div','note error',message))}}
