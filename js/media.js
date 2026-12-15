@@ -440,9 +440,19 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
    }catch(_){}
   }
   if(!relatedOnly){
-   const originalArtistUploads=new Set(videos.filter(video=>
-    video._source&&(video._source.artistChannel||video._source.artistTopic||(video.verified&&video._source.mentionsArtist))
-   ).map(video=>video.id)).size;
+   const isOriginalArtistUpload=video=>{
+    const source=video._source||{},channel=norm(video.author);
+    if(source.artistChannel||source.artistTopic)return true;
+    return searchArtists.some(name=>{
+     const target=norm(name);
+     if(!target)return false;
+     const prefix=channel===target||channel.startsWith(target+' ')||channel.startsWith('official '+target);
+     if(!prefix)return false;
+     const suffix=channel.startsWith(target)?channel.slice(target.length).trim():channel.slice(('official '+target).length).trim();
+     return !/^(?:fan(?:\s+page)?|fans|lyrics|updates?|news|archive|network)\b/.test(suffix);
+    });
+   };
+   const originalArtistUploads=new Set(videos.filter(isOriginalArtistUpload).map(video=>video.id)).size;
    if(originalArtistUploads<=3){
     const existingIds=new Set(videos.map(video=>video.id));
     const acousticPattern=/\b(?:acoustic|unplugged|stripped)\b/i;
