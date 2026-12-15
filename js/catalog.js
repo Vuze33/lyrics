@@ -1107,7 +1107,7 @@ async function estilhacosSearchProductUrls(query,limit=12){
     }catch(_){}
    };
    doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
-   for(const match of html.matchAll(/https?:\/\/estilhacosdiscos\.com\.br\/produto\/[^\\s"'<>]+/gi)){
+   for(const match of html.matchAll(/https?:\/\/estilhacosdiscos\.com\.br\/produto\/[^\s"'<>]+/gi)){
     add(match[0].replace(/[.,;]+$/,'').replace(/[)\]]+$/,''));
    }
    return[...found.values()].slice(0,limit);
