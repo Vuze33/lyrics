@@ -726,7 +726,39 @@ async function secondHandSearch(track,artist){
  await addRefs(workRefs,'work',2);
  if(!items.length)return showStatus();
 
+ // A performance already references the work it belongs to. Render that
+ // songwriting record inside the performance card instead of as a second card.
+ const performanceWorkPaths=new Set();
  for(const item of items){
+  if(item.kind!=='performance')continue;
+  const x=item.data||item.summary||{};
+  const works=[
+   ...(Array.isArray(x.works)?x.works:[]),
+   ...(Array.isArray(item.summary?.works)?item.summary.works:[])
+  ];
+  for(const work of works){
+   const uri=work?.uri||work?.url;
+   if(!uri)continue;
+   try{
+    let path=shsApiPath(uri).split('?')[0];
+    if(path.endsWith('/'))path=path.slice(0,-1);
+    performanceWorkPaths.add(path);
+   }catch(_){}
+  }
+ }
+ const visibleItems=items.filter(item=>{
+  if(item.kind!=='work')return true;
+  const x=item.data||item.summary||{};
+  const uri=x.uri||x.url||item.summary?.uri||item.summary?.url;
+  if(!uri)return true;
+  try{
+   let path=shsApiPath(uri).split('?')[0];
+   if(path.endsWith('/'))path=path.slice(0,-1);
+   return !performanceWorkPaths.has(path);
+  }catch(_){return true}
+ });
+
+ for(const item of visibleItems){
   try{
    const x=item.data||item.summary;
    const title=x.title||item.summary.title||'Untitled';
@@ -760,6 +792,12 @@ async function secondHandSearch(track,artist){
     const credits=shsCredits(wd?.credits||wd?.creditedArtists||[]);
     if(credits.length)d.appendChild(E('div','',`Songwriting / work credits: ${credits.join('; ')}`));
     else if(wd?.title)d.appendChild(E('div','muted','Work: '+wd.title));
+    const workUrl=shsRecordLink(wd,'work')||shsRecordLink(w,'work');
+    if(workUrl){
+     const workActs=E('div','acts');
+     workActs.appendChild(A(workUrl,'Open songwriting record'));
+     d.appendChild(workActs);
+    }
    }
 
    const direct=(Array.isArray(x.originals)?x.originals:[])
