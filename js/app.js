@@ -349,5 +349,9 @@ $('#clean').addEventListener('click',()=>window.location.reload());
 }));
 $('#home').addEventListener('click',e=>{
  e.preventDefault();
- window.location.reload();
+ stopSearch();
+ $('#track').value='';$('#artist').value='';
+ $('#out').replaceChildren();$('#status').textContent='';
+ activeSearch={track:'',artist:'',albums:[],albumNames:[]};
+ window.scrollTo({top:0,behavior:'smooth'});
 });
