@@ -366,17 +366,17 @@ function youtubeCollaborationArtists(title,track,artist){
  if(!raw||!needle)return[];
  const at=raw.toLocaleLowerCase().indexOf(needle.toLocaleLowerCase());
  if(at<0)return[];
- const before=raw.slice(0,at).replace(/[\\s|–—-:]+$/,'').trim();
- const after=raw.slice(at+needle.length).replace(/^[\\s|–—-:]+/,'').trim();
+ const before=raw.slice(0,at).replace(/[\s|–—:-]+$/,'').trim();
+ const after=raw.slice(at+needle.length).replace(/^[\s|–—:-]+/,'').trim();
  let credits=before||after;
  credits=credits
-  .replace(/\\[[^\\]]*(?:official|lyrics?|lyric|video|audio|visualizer|4k)[^\\]]*\\]/gi,' ')
-  .replace(/\\([^)]*(?:official|lyrics?|lyric|video|audio|visualizer|4k)[^)]*\\)/gi,' ')
-  .replace(/\\b(?:official|lyrics?|lyric|video|audio|visualizer|hd|4k|music video)\\b/gi,' ')
-  .replace(/\\s+/g,' ').trim();
+  .replace(/\[[^\]]*(?:official|lyrics?|lyric|video|audio|visualizer|4k)[^\]]*\]/gi,' ')
+  .replace(/\([^)]*(?:official|lyrics?|lyric|video|audio|visualizer|4k)[^)]*\)/gi,' ')
+  .replace(/\b(?:official|lyrics?|lyric|video|audio|visualizer|hd|4k|music video)\b/gi,' ')
+  .replace(/\s+/g,' ').trim();
  const ignored=/^(?:the|a|an|official|audio|video|lyrics?|lyric|visualizer|hd|4k)$/i;
  const primary=artistSearchNames(artist).map(norm).filter(Boolean);
- const parts=credits.split(/\\s*(?:,|&|\\+|\\/|\\bft\\.?\\s*|\\bfeat\\.?\\s*|\\bfeaturing\\b|\\bwith\\b|\\bx\\b|\\band\\b|\\bvs\\.?\\s*|×)\\s*/i);
+ const parts=credits.split(/\s*(?:,|&|\+|\/|\bft\.?\s*|\bfeat\.?\s*|\bfeaturing\b|\bwith\b|\bx\b|\band\b|\bvs\.?\s*|×)\s*/i);
  const found=new Map();
  parts.forEach(part=>{
   const name=part.replace(/^[-–—|:]+|[-–—|:]+$/g,'').trim(),key=norm(name);
@@ -390,7 +390,7 @@ function youtubeSourceRank(v,artist,track,language='en',relatedTitles=[],collabo
  const channel=norm(v.author),targets=artistSearchNames(artist).map(norm).filter(Boolean);
  const collaboratorTargets=(Array.isArray(collaboratorNames)?collaboratorNames:[]).map(norm).filter(Boolean).filter(name=>!targets.includes(name));
  const allTargets=[...new Set([...targets,...collaboratorTargets])],title=norm(v.title),description=norm(v.description);
- const compactName=value=>norm(value).replace(/\\s+/g,'');
+ const compactName=value=>norm(value).replace(/\s+/g,'');
  const compactChannel=compactName(v.author),compactTargets=allTargets.map(compactName).filter(Boolean);
  const textHasName=(text,target)=>!!target&&(' '+text+' ').includes(' '+target+' ');
  const artistChannel=compactTargets.some(target=>compactChannel===target||['official','vevo','music'].some(suffix=>compactChannel===target+suffix));
@@ -402,17 +402,17 @@ function youtubeSourceRank(v,artist,track,language='en',relatedTitles=[],collabo
  const descriptionMentionsArtist=targets.some(target=>textHasName(description,target));
  const descriptionMentionsCollaborator=collaboratorTargets.some(target=>textHasName(description,target));
  const authorArtistMatch=mentionsArtist||mentionsCollaborator||artistChannel||artistTopic;
- const lyricsVideo=/\\blyrics?\\b/i.test(String(v.title||'')),karaokeVideo=/\\bkaraoke\\b/i.test(String(v.title||''));
+ const lyricsVideo=/\blyrics?\b/i.test(String(v.title||'')),karaokeVideo=/\bkaraoke\b/i.test(String(v.title||''));
  const relatedMatch=(Array.isArray(relatedTitles)?relatedTitles:[]).some(value=>{
   const key=norm(value),tokens=key.split(' ').filter(token=>token.length>1);
   return !!key&&(title.includes(key)||(tokens.length>1&&tokens.every(token=>title.includes(token))));
  });
- const officialDescription=/\\b(?:official\\s+(?:lyric|lyrics|music\\s+)?video|provid(?:e|es|ed|ing)\\s+(?:the\\s+)?official\\s+(?:lyric|lyrics)\\s+video)\\b/i.test(String(v.description||''));
+ const officialDescription=/\b(?:official\s+(?:lyric|lyrics|music\s+)?video|provid(?:e|es|ed|ing)\s+(?:the\s+)?official\s+(?:lyric|lyrics)\s+video)\b/i.test(String(v.description||''));
  const officialPartnerLyric=lyricsVideo&&descriptionMentionsArtist&&descriptionMentionsCollaborator&&officialDescription;
  const officialLyric=lyricsVideo&&(artistChannel||artistTopic||officialPartnerLyric||(authorArtistMatch&&artistInTitle));
  const officialKaraoke=karaokeVideo&&!!v.verified&&(artistInTitle||collaboratorInTitle||authorArtistMatch);
  const artistKaraoke=karaokeVideo&&(artistInTitle||collaboratorInTitle||authorArtistMatch);
- const officialAudio=/\\bofficial (?:audio|music video|video)\\b/.test(title);
+ const officialAudio=/\bofficial (?:audio|music video|video)\b/.test(title);
  let score=0,label='Other matching video';
  if(language==='ko'&&lyricsVideo){score=230;label='Lyrics video'}
  else if(officialPartnerLyric){score=190;label='Official lyric video'}
@@ -424,7 +424,7 @@ function youtubeSourceRank(v,artist,track,language='en',relatedTitles=[],collabo
  else if(artistTopic){score=105;label='Artist Topic channel'}
  else if(v.verified){score=85;label='Verified channel'}
  else if(authorArtistMatch||artistInTitle||collaboratorInTitle||descriptionMentionsArtist||descriptionMentionsCollaborator){score=65;label='Artist-related video'}
- const junk=/\\b(?:instrumental|cover|reaction|reacts|review|tutorial|meaning explained|nightcore|slowed(?:\\s*\\+\\s*reverb)?|reverb|sped up|speed up|8d audio|fan made|fanmade|dance challenge|shorts)\\b/i;
+ const junk=/\b(?:instrumental|cover|reaction|reacts|review|tutorial|meaning explained|nightcore|slowed(?:\s*\+\s*reverb)?|reverb|sped up|speed up|8d audio|fan made|fanmade|dance challenge|shorts)\b/i;
  const titleHasTrack=String(track||'').split(/[()]/).filter(Boolean).some(value=>{
   const key=norm(value),tokens=key.split(' ').filter(token=>token.length>1);
   return !!key&&(title.includes(key)||(tokens.length>1&&tokens.every(token=>title.includes(token))));
