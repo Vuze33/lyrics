@@ -540,27 +540,83 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
    }catch(error){errors.push(error)}
   }
  }
+
  {
-  let recordings=[];
-  const recordingQueries=[
+  const recordingMap=new Map();
+  const targetedQueries=[
    ...(artistId?['recording:'+q(track)+' AND arid:'+artistId]:[]),
    ...artistSearchNames(artist).slice(0,3).flatMap(name=>[
     'recording:'+q(track)+' AND artistname:'+q(name),
     'recording:'+q(track)+' AND artist:'+q(name)
    ])
   ];
-  for(const query of recordingQueries){
+  const recordingTitleScore=value=>{
+   const candidate=norm(value),wanted=norm(track);
+   if(!candidate||!wanted)return 0;
+   if(candidate===wanted)return 100;
+   if(candidate.startsWith(wanted+' ')){
+    const suffix=candidate.slice(wanted.length);
+    return /\b(?:instrumental|remix|rework|edit|panda hustle version|karaoke|live version)\b/.test(suffix)?72:95;
+   }
+   if(candidate.includes(wanted)||wanted.includes(candidate))return 88;
+   const wantedTokens=wanted.split(/\s+/).filter(Boolean);
+   const candidateTokens=new Set(candidate.split(/\s+/).filter(Boolean));
+   const hits=wantedTokens.filter(token=>candidateTokens.has(token)).length;
+   const ratio=wantedTokens.length?hits/wantedTokens.length:0;
+   return ratio>=0.9?84:ratio>=0.75?70:0;
+  };
+  const recordingArtistScore=recording=>{
+   const credits=Array.isArray(recording?.['artist-credit'])?recording['artist-credit']:[];
+   const ids=credits.map(part=>part?.artist?.id).filter(Boolean);
+   if(artistId&&ids.includes(artistId))return 100;
+   const names=credits.map(part=>String(part?.artist?.name||part?.name||'').trim()).filter(Boolean);
+   const phrase=String(recording?.['artist-credit-phrase']||'').trim();
+   return Math.max(0,...names.map(name=>artistNameMatchScore(name,artist)),phrase?artistNameMatchScore(phrase,artist):0);
+  };
+  const addRecordingRows=rows=>{
+   (Array.isArray(rows)?rows:[]).forEach(recording=>{
+    if(recording?.id&&!recordingMap.has(recording.id))recordingMap.set(recording.id,recording);
+   });
+  };
+  let strongTargetedMatch=false;
+  for(const query of [...new Set(targetedQueries)]){
    try{
-    const data=await mb('recording/?query='+encodeURIComponent(query)+'&limit=30&inc=artist-credits');
-    const rows=data?.recordings||[];
-    if(rows.length){recordings=rows;break}
+    const data=await mb('recording/?query='+encodeURIComponent(query)+'&limit=50&inc=artist-credits');
+    addRecordingRows(data?.recordings||[]);
+    strongTargetedMatch=[...recordingMap.values()].some(recording=>
+     recordingTitleScore(recording.title)>=82&&recordingArtistScore(recording)>=72
+    );
+    if(strongTargetedMatch)break;
    }catch(error){errors.push(error)}
   }
-  recordingCount=recordings.length;
+  // Artist-name syntax can fail for punctuation-heavy credits such as stage names.
+  // Retry by exact recording title and verify the returned artist credit locally.
+  if(!strongTargetedMatch){
+   try{
+    const data=await mb('recording/?query='+encodeURIComponent('recording:'+q(track))+'&limit=100&inc=artist-credits');
+    addRecordingRows(data?.recordings||[]);
+   }catch(error){errors.push(error)}
+  }
+  const rankedRecordings=[...recordingMap.values()].map(recording=>({
+   recording,
+   titleScore:recordingTitleScore(recording.title),
+   artistScore:recordingArtistScore(recording)
+  })).filter(item=>
+   item.titleScore>=78&&(item.artistScore>=68||item.titleScore>=94)
+  ).sort((a,b)=>
+   (b.titleScore*1.2+b.artistScore)-(a.titleScore*1.2+a.artistScore)
+  );
+  let recordings=rankedRecordings.slice(0,8).map(item=>item.recording);
+  if(!recordings.length){
+   recordings=[...recordingMap.values()]
+    .filter(recording=>recordingTitleScore(recording.title)>=92)
+    .slice(0,3);
+  }
+  recordingCount=recordingMap.size;
   const exactRecordings=recordings.filter(recording=>norm(recording.title||'')===norm(track));
   (exactRecordings.length?exactRecordings:recordings).forEach(recording=>collectRecordingCollaborators(recording['artist-credit']));
-  for(const recording of recordings.slice(0,8)){
-   secondaryProgress('Searching album editions in MusicBrainz…');
+  for(const recording of recordings){
+   secondaryProgress('Searching releases attached to matching recordings in MusicBrainz…');
    let offset=0;
    for(let page=0;page<10;page++){
     try{
@@ -658,19 +714,20 @@ async function caaScan(rels,groups=[]){
  function addImages(data,item,kind){
   let added=0;
   (data?.images||[]).forEach(im=>{
-   const types=Array.isArray(im.types)?im.types.map(value=>String(value).trim()):[];
-   if(!types.some(type=>norm(type)==='booklet'))return;
+   const types=Array.isArray(im.types)?im.types.map(value=>String(value).trim()).filter(Boolean):[];
    const image=String(im.image||'').replace(/^http:/i,'https:');
    if(!image||seenImages.has(image))return;
    seenImages.add(image);
    const thumbs=im.thumbnails||{};
    const thumb=String(thumbs['500']||thumbs['1200']||thumbs.large||thumbs['250']||image).replace(/^http:/i,'https:');
    const page=String(data.release||'').trim()||(kind==='group'?'https://musicbrainz.org/release-group/'+item.gid:'https://musicbrainz.org/release/'+item.id);
+   const imageType=types.join(', ')||'Cover art';
+   const isBooklet=types.some(type=>norm(type)==='booklet');
    items.push({
-    key:image,url:image,thumb,title:item.album||item.title||'Booklet',
-    album:item.album||item.title||'',year:item.year||'',country:item.country||'',
-    label:item.label||'',sub:['Booklet',item.year,item.country,item.label,kind==='group'?'Release-group booklet':'Release booklet'].filter(Boolean).join(' · '),
-    page,booklet:true,releaseId:item.id||'',releaseGroupId:item.gid||''
+    key:image,url:image,thumb,title:item.album||item.title||'Cover art',
+    album:item.album||item.title||'',imageType,year:item.year||'',country:item.country||'',
+    label:item.label||'',sub:[imageType,item.year,item.country,item.label,kind==='group'?'Release-group artwork':'Release artwork'].filter(Boolean).join(' · '),
+    page,booklet:isBooklet,releaseId:item.id||'',releaseGroupId:item.gid||''
    });
    added++;
   });
