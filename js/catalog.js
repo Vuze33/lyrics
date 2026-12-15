@@ -1039,11 +1039,12 @@ function estilhacosProductImages(raw,doc,pageUrl){
    if(!old||priority>old.priority)found.set(key,{url:key,priority});
   }catch(_){}
  };
- doc.querySelectorAll('[data-image]').forEach(node=>add(node.getAttribute('data-image'),8));
  const gallery=doc.querySelector(
-  '.wcgs-woocommerce-product-gallery, .wcgs-slider-image, .woocommerce-product-gallery, .product .images, .woocommerce-product-gallery__wrapper'
+  '.wcgs-woocommerce-product-gallery, .woocommerce-product-gallery, .product .images, .woocommerce-product-gallery__wrapper'
  );
  if(gallery){
+  if(gallery.hasAttribute('data-image'))add(gallery.getAttribute('data-image'),8);
+  gallery.querySelectorAll('[data-image]').forEach(node=>add(node.getAttribute('data-image'),8));
   gallery.querySelectorAll('img').forEach(img=>{
    add(img.getAttribute('data-large_image'),8);
    add(img.getAttribute('data-image'),8);
@@ -1057,7 +1058,6 @@ function estilhacosProductImages(raw,doc,pageUrl){
    if(choices[0])add(choices[0].url,6);
    add(img.getAttribute('src'),4);
   });
-  gallery.querySelectorAll('[data-image]').forEach(node=>add(node.getAttribute('data-image'),8));
   gallery.querySelectorAll('a[href]').forEach(anchor=>{
    add(anchor.getAttribute('href'),anchor.matches('.wcgs-slider-lightbox')?8:6);
   });
@@ -1072,50 +1072,225 @@ function estilhacosProductImages(raw,doc,pageUrl){
  }
  return[...found.values()].sort((a,b)=>b.priority-a.priority).slice(0,6).map(item=>item.url);
 }
-function estilhacosProductArtistMatch(title,artist){
- const heading=String(title||'').replace(/\s+/g,' ').trim();
- const separators=[...heading.matchAll(/\s+[-–—]\s+/g)];
- for(const separator of separators){
-  const pageArtist=heading.slice(0,separator.index).trim();
-  let pageAlbum=heading.slice(separator.index+separator[0].length).trim();
-  pageAlbum=pageAlbum.replace(/\s*[|–—-]\s*Estilhaços Discos.*$/i,'').trim();
-  const artistScore=artistNameMatchScore(pageArtist,artist);
-  if(artistScore>=95){
-   return{artist:pageArtist,album:estilhacosCleanProductAlbum(pageAlbum),artistScore,albumScore:0,score:artistScore,artistOnly:true};
-  }
- }
- return null;
-}
-async function estilhacosSearchProductUrls(query,limit=12){
- const searchUrl=new URL('https://estilhacosdiscos.com.br/');
- searchUrl.searchParams.set('s',String(query||'').trim());
- searchUrl.searchParams.set('post_type','product');
+async function estilhacosFetchProductPage(url){
+ const cached=estilhacosProductPageCache.get(url);
+ if(cached&&cached.expires>Date.now())return cached.html;
+ if(cached)estilhacosProductPageCache.delete(url);
+ const attempts=[
+  'https://proxy.cors.dev/'+url,
+  url
+ ];
  let lastError=null;
- for(const target of ['https://proxy.cors.dev/'+searchUrl.href,searchUrl.href]){
+ for(const target of attempts){
   try{
    const html=await fetchText(target,{headers:{Accept:'text/html,application/xhtml+xml'}},16000);
-   if(!html||html.length<200)throw new Error('Estilhaços Discos product search returned incomplete HTML.');
-   const doc=new DOMParser().parseFromString(html,'text/html');
-   const found=new Map();
-   const add=value=>{
-    try{
-     const url=new URL(String(value||''),searchUrl.href);
-     if(url.hostname.toLowerCase().replace(/^www\./,'')!=='estilhacosdiscos.com.br')return;
-     if(!/^\/produto\/[^/]+\/?$/i.test(url.pathname))return;
-     url.search='';url.hash='';
-     if(!found.has(url.href))found.set(url.href,url);
-    }catch(_){}
-   };
-   doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
-   for(const match of html.matchAll(/https?:\/\/estilhacosdiscos\.com\.br\/produto\/[^\s"'<>]+/gi)){
-    add(match[0].replace(/[.,;]+$/,'').replace(/[)\]]+$/,''));
-   }
-   return[...found.values()].slice(0,limit);
+   if(!html||html.length<500)throw new Error('Product page returned incomplete HTML.');
+   estilhacosProductPageCache.set(url,{html,expires:Date.now()+12*60*60*1000});
+   return html;
   }catch(error){lastError=error}
+ }
+ throw lastError||new Error('Could not read Estilhaços Discos product page.');
+}
+async function findEstilhacosAlbumArtwork(artist,albums=[]){
+ const albumNames=[...new Map((albums||[]).map(item=>String(item?.album||item?.title||item||'').trim()).filter(Boolean).map(value=>[norm(value),value])).values()].slice(0,3);
+ if(!artist)return{items:[],checked:0,matchedProducts:0,queryCount:0,error:null};
+ const cacheKey=norm(artist)+'::'+albumNames.map(norm).join('|');
+ const cached=estilhacosSearchCache.get(cacheKey);
+ if(cached&&cached.expires>Date.now())return{...cached.result,items:[...cached.result.items]};
+ const candidates=new Map();
+ let queryCount=0,lastSearchError=null;
+ queryCount++;
+ try{
+  const urls=await estilhacosSearchProductUrls(artist,12);
+  urls.forEach(url=>candidates.set(url.href,url));
+ }catch(error){lastSearchError=error}
+ for(const album of albumNames){
+  queryCount++;
+  const query='site:estilhacosdiscos.com.br/produto "'+album+'" "'+artist+'"';
+  try{
+   const urls=await indexedLyricPageUrls(
+    query,'estilhacosdiscos.com.br',
+    url=>/^\/produto\/[^/]+\/?$/i.test(url.pathname),
+    6,
+    target=>fetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'application/rss+xml,application/xml,text/html;q=0.9,*/*;q=0.8'}},16000),
+    {engines:['https://www.bing.com/search?format=rss&q=']}
+   );
+   urls.forEach(url=>candidates.set(url.href,url));
+  }catch(error){lastSearchError=error}
+ }
+ queryCount++;
+ try{
+  const query='site:estilhacosdiscos.com.br/produto "'+artist+'"';
+  const urls=await indexedLyricPageUrls(
+   query,'estilhacosdiscos.com.br',
+   url=>/^\/produto\/[^/]+\/?$/i.test(url.pathname),
+   8,
+   target=>fetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'application/rss+xml,application/xml,text/html;q=0.9,*/*;q=0.8'}},16000),
+   {engines:['https://www.bing.com/search?format=rss&q=']}
+  );
+  urls.forEach(url=>candidates.set(url.href,url));
+ }catch(error){lastSearchError=error}
+ const items=[],seenImages=new Set();
+ let checked=0,matchedProducts=0,lastPageError=null;
+ for(const candidate of [...candidates.values()].slice(0,12)){
+  try{
+   const html=await estilhacosFetchProductPage(candidate.href);
+   checked++;
+   const doc=new DOMParser().parseFromString(html,'text/html');
+   const heading=String(
+    doc.querySelector('.product_title')?.textContent||
+    doc.querySelector('h1')?.textContent||
+    doc.querySelector('meta[property="og:title"]')?.getAttribute('content')||
+    doc.querySelector('title')?.textContent||''
+   ).replace(/\s+/g,' ').trim();
+   const match=estilhacosProductTitleMatch(heading,artist,albumNames)||estilhacosProductArtistMatch(heading,artist);
+   if(!match)continue;
+   matchedProducts++;
+   const galleryImages=estilhacosProductImages(html,doc,candidate.href);
+   if(!galleryImages.length)continue;
+   const summary=doc.querySelector('.summary.entry-summary, .summary, .woocommerce-product-details__short-description');
+   const summaryLines=summary?[...summary.querySelectorAll('p, li')].map(node=>node.textContent.trim()).filter(Boolean):[];
+   const summaryText=descriptionToText(summaryLines.length?summaryLines.join('\n'):summary?.textContent||'');
+   const label=(summaryText.match(/(?:selo|label)\s*:\s*([^\n]+?)(?=\s+(?:primeira\s+prensagem|capa|produto|\d+\s+em\s+estoque)\b|$)/i)||[])[1]?.trim()||'';
+   const year=(heading.match(/\b(?:19|20)\d{2}\b/)||[])[0]||'';
+   const format=(heading.match(/\((?:CD|LP|K7|DVD|Vinyl|Vinil|Cassete|Cassette)\)/i)||[])[0]?.replace(/[()]/g,'')||'';
+   galleryImages.forEach((imageUrl,index)=>{
+    if(seenImages.has(imageUrl))return;
+    seenImages.add(imageUrl);
+    items.push({
+     key:'estilhacos:'+candidate.href+':'+index,
+     url:imageUrl,thumb:imageUrl,
+     title:match.artist+' – '+match.album,
+     album:match.album,year,label,
+     sub:['Estilhaços Discos',format,year,label].filter(Boolean).join(' · '),
+     page:candidate.href,source:'Estilhaços Discos',imageAlt:match.artist+' – '+match.album+' album artwork'
+    });
+   });
+  }catch(error){lastPageError=error}
+ }
+ const result={items,checked,matchedProducts,queryCount,error:!candidates.size?(lastSearchError||null):(!items.length&&lastPageError?lastPageError:null)};
+ estilhacosSearchCache.set(cacheKey,{result,expires:Date.now()+6*60*60*1000});
+ return result;
+}
+async function fetchDcardPostPage(url){
+ const postId=String(url||'').match(/\/p\/(\d+)/i)?.[1]||String(url||'').match(/\/post\/(\d+)/i)?.[1]||'';
+ const apiAttempts=postId?[
+  {name:'Dcard public post API',url:'https://www.dcard.tw/service/api/v2/posts/'+postId,opts:{headers:{Accept:'application/json'}},timeout:10000},
+  {name:'Dcard public post API proxy',url:'https://proxy.cors.dev/https://www.dcard.tw/service/api/v2/posts/'+postId,opts:{headers:{Accept:'application/json'}},timeout:14000},
+  {name:'Dcard legacy post API',url:'https://www.dcard.tw/v2/posts/'+postId,opts:{headers:{Accept:'application/json'}},timeout:10000},
+  {name:'Dcard legacy post API proxy',url:'https://proxy.cors.dev/https://www.dcard.tw/v2/posts/'+postId,opts:{headers:{Accept:'application/json'}},timeout:14000}
+ ]:[];
+ const attempts=[
+  ...apiAttempts,
+  {name:'Reader browser HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Engine':'browser','X-No-Cache':'true','X-Timeout':'20'}},timeout:24000},
+  {name:'Reader browser Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Engine':'browser','X-No-Cache':'true','X-Timeout':'20'}},timeout:24000},
+  {name:'direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:8000},
+  {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000}
+ ];
+ let lastError=null;
+ for(const attempt of attempts){
+  try{
+   const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);
+   if(!body||body.trim().length<80)continue;
+   const meta=dcardPageMetadata(body);
+   const images=extractDcardImageUrls(body,new DOMParser().parseFromString(String(body),'text/html'));
+   if(images.length)return{body,title:meta.title,text:meta.text,images};
+   if(!lastError)lastError=new Error(attempt.name+': page returned no Dcard image assets');
+  }catch(error){lastError=error}
+ }
+ throw lastError||new Error('No readable public post page was returned.');
+}
+async function dcardSearchLyricCards(track,artist,albums=[]){
+ const albumNames=[...new Set((albums||[]).map(value=>String(value||'').trim()).filter(Boolean))].slice(0,4);
+ const queries=dcardSearchQueries(track,artist,albumNames).slice(0,3);
+ const candidates=new Map();
+ let searchFailures=0,lastSearchError=null,searchCount=0;
+ for(const query of queries){
+  searchCount++;
+  try{
+   const urls=await dcardSearchIndexedUrls(query,8,artist);
+   urls.forEach(url=>candidates.set(url.href,url));
+  }catch(error){searchFailures++;lastSearchError=error}
+  if(candidates.size>=16)break;
+ }
+ const items=[],seenImages=new Set();
+ let matchedPosts=0,readablePosts=0,fetchFailures=0;
+ for(const candidate of [...candidates.values()].slice(0,16)){
+  try{
+   const page=await fetchDcardPostPage(candidate.href);
+   readablePosts++;
+   const combined=page.title+'\n'+page.text;
+   if(!dcardPostRelevant(combined,track,artist,albumNames))continue;
+   matchedPosts++;
+   const rankedImages=page.images
+    .map((url,index)=>({url,index,score:/\/(?:1280|original)\.(?:webp|jpe?g|png)$/i.test(url)?3:/\/(?:1200|1024|960)\./i.test(url)?2:1}))
+    .sort((a,b)=>b.score-a.score||a.index-b.index);
+   for(const entry of rankedImages.slice(0,8)){
+    const imageUrl=entry.url;
+    if(seenImages.has(imageUrl))continue;
+    seenImages.add(imageUrl);
+    const imageId=(imageUrl.match(/\/images\/([^/]+)\//i)||[])[1]||imageUrl;
+    items.push({
+     key:'dcard:'+candidate.href+':'+imageId,
+     url:imageUrl,
+     thumb:imageUrl,
+     title:page.title||track+' — '+artist,
+     album:albumNames[0]||'',
+     sub:'Dcard lyric-card image',
+     page:candidate.href,
+     source:'Dcard',
+     booklet:true
+    });
+   }
+  }catch(_){fetchFailures++}
+ }
+ const error=!candidates.size&&queries.length>0&&searchFailures===queries.length?lastSearchError:null;
+ return{items,checked:candidates.size,readablePosts,matchedPosts,fetchFailures,queryCount:searchCount,error};
+}
+function renderAlbums(albums){
+ const unique=new Map();
+ (albums||[]).forEach(g=>{
+  const name=String(g?.album||g?.title||'').trim(),key=norm(name);
+  if(name&&isUsableAlbumTitle(name,'',true)&&!unique.has(key))unique.set(key,{...g,album:name});
+ });
+ const list=[...unique.values()].slice(0,5);
+ if(!list.length)return null;
+ const box=E('div','album-inline');box.appendChild(E('strong','','Found in album: '));
+ list.forEach((g,i)=>{if(i)box.appendChild(document.createTextNode(' · '));if(g.gid)box.appendChild(A('https://musicbrainz.org/release-group/'+g.gid,g.album));else box.appendChild(document.createTextNode(g.album));if(g.year)box.appendChild(document.createTextNode(' ('+g.year+')'))});
+ return box;
+}async function estilhacosSearchProductUrls(query,limit=12){
+ const bases=['https://estilhacosdiscos.com.br/','https://estilhacosdiscos.com.br/loja/'];
+ let lastError=null;
+ for(const base of bases){
+  const searchUrl=new URL(base);
+  searchUrl.searchParams.set('s',String(query||'').trim());
+  searchUrl.searchParams.set('post_type','product');
+  for(const target of ['https://proxy.cors.dev/'+searchUrl.href,searchUrl.href]){
+   try{
+    const html=await fetchText(target,{headers:{Accept:'text/html,application/xhtml+xml'}},16000);
+    if(!html||html.length<200)throw new Error('Estilhaços Discos product search returned incomplete HTML.');
+    const doc=new DOMParser().parseFromString(html,'text/html');
+    const found=new Map();
+    const add=value=>{
+     try{
+      const url=new URL(String(value||''),searchUrl.href);
+      if(url.hostname.toLowerCase().replace(/^www\./,'')!=='estilhacosdiscos.com.br')return;
+      if(!/^\/produto\/[^/]+\/?$/i.test(url.pathname))return;
+      url.search='';url.hash='';
+      if(!found.has(url.href))found.set(url.href,url);
+     }catch(_){}
+    };
+    doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
+    for(const match of html.matchAll(/https?:\/\/estilhacosdiscos\.com\.br\/produto\/[^\s"'<>]+/gi)){
+     add(match[0].replace(/[.,;]+$/,'').replace(/[)\]]+$/,''));
+    }
+    if(found.size)return[...found.values()].slice(0,limit);
+    lastError=new Error('No product links were found on the Estilhaços Discos search page.');
+   }catch(error){lastError=error}
+  }
  }
  throw lastError||new Error('Could not search the Estilhaços Discos product catalogue.');
 }
-
 async function estilhacosFetchProductPage(url){
  const cached=estilhacosProductPageCache.get(url);
  if(cached&&cached.expires>Date.now())return cached.html;
