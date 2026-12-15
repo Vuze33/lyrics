@@ -1937,7 +1937,15 @@ function cifraClubPageMetadata(doc,url,track,artist){
 async function cifraClubArtistListingCandidates(artist,trackNames){
  const found=new Map();
  const hostRoots=['cifraclub.com','cifraclub.com.br'];
- const add=value=>{
+ const matchesSongText=value=>{
+  const key=norm(String(value||''));
+  if(!key)return false;
+  return trackNames.some(name=>{
+   const wanted=norm(name);
+   return wanted&&(key===wanted||key.startsWith(wanted+' ')||key.includes(' '+wanted+' '));
+  });
+ };
+ const add=(value,context='')=>{
   try{
    const url=new URL(String(value||''),'https://www.cifraclub.com');
    const host=url.hostname.toLowerCase().replace(/^www\./,'');
@@ -1946,14 +1954,19 @@ async function cifraClubArtistListingCandidates(artist,trackNames){
    if(parts.length<2||parts.length>3)return;
    const expectedSlug=lyricsSlug(artist);
    if(lyricsSlug(decodeURIComponent(parts[0]))!==expectedSlug)return;
-   const songSlug=decodeURIComponent(parts[1]).replace(/-/g,' ');
-   const songKey=norm(songSlug);
-   const matchesTrack=trackNames.some(name=>{
-    const titleKey=norm(name);
-    return titleKey&&(songKey===titleKey||songKey.startsWith(titleKey+' '));
-   });
-   const score=Math.max(0,...trackNames.map(name=>matchScore(songSlug,'',name,'')));
-   if(!matchesTrack&&score<80)return;
+   const songPart=decodeURIComponent(parts[1]).replace(/-/g,' ');
+   const numericSongId=/^\d+$/.test(songPart);
+   if(numericSongId){
+    if(!matchesSongText(context))return;
+   }else{
+    const songKey=norm(songPart);
+    const matchesTrack=trackNames.some(name=>{
+     const titleKey=norm(name);
+     return titleKey&&(songKey===titleKey||songKey.startsWith(titleKey+' '));
+    });
+    const score=Math.max(0,...trackNames.map(name=>matchScore(songPart,'',name,'')));
+    if(!matchesTrack&&score<80)return;
+   }
    const path='/'+parts[0]+'/'+parts[1]+'/letra/';
    const candidate=new URL(path,url.origin);
    candidate.search='';
@@ -1977,10 +1990,20 @@ async function cifraClubArtistListingCandidates(artist,trackNames){
      const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);
      if(!body||body.trim().length<80)continue;
      const doc=new DOMParser().parseFromString(body,'text/html');
-     doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
-     const absolutePattern=/https?:\/\/(?:www\.)?cifraclub\.com(?:\.br)?\/[a-z0-9-]+\/[a-z0-9-]+(?:\/letra)?\/?/gi;
+     doc.querySelectorAll('a[href]').forEach(anchor=>{
+      const context=[
+       anchor.textContent,
+       anchor.getAttribute('title'),
+       anchor.getAttribute('aria-label'),
+       anchor.getAttribute('data-title'),
+       anchor.getAttribute('data-song-title'),
+       anchor.closest('li,article,[data-song]')?.textContent
+      ].filter(Boolean).join(' ');
+      add(anchor.getAttribute('href'),context);
+     });
+     const absolutePattern=/https?:\/\/(?:www\.)?cifraclub\.com(?:\.br)?\/[a-z0-9-]+\/(?:[a-z0-9-]+|\d+)(?:\/letra)?\/?/gi;
      for(const match of body.matchAll(absolutePattern))add(match[0]);
-     const relativePattern=new RegExp('/'+artistSlug+'/[a-z0-9-]+(?:/letra)?/?','gi');
+     const relativePattern=new RegExp('/'+artistSlug+'/(?:[a-z0-9-]+|\\d+)(?:/letra)?/?','gi');
      for(const match of body.matchAll(relativePattern))add(match[0]);
      if(found.size)break;
     }catch(_){}
@@ -2116,37 +2139,33 @@ function additionalLyricProviderLabel(provider){
  return String(provider||'Lyrics');
 }
 function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sources'){
- const usable=(results||[]).filter(x=>x?.lyrics&&x.lyrics.trim()).map((item,index)=>({item,index})).sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index).map(x=>x.item);
- const hiddenEmptyDiagnostics=new Set(['Genius','Letras.com','Musica.com']);
- const diagnostics=(checks||[]).filter(check=>{
-  if(check.found||hiddenEmptyDiagnostics.has(check.provider))return false;
-  return check.provider==='CifraClub'||!usable.length;
- });
- if(!usable.length&&!diagnostics.length)return null;
+ const usable=(results||[])
+  .filter(item=>item?.lyrics&&String(item.lyrics).trim())
+  .map((item,index)=>({item,index}))
+  .sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index)
+  .map(entry=>entry.item);
+ if(!usable.length)return null;
  const box=E('section');
- if(usable.length)box.appendChild(H2(heading));
+ box.appendChild(H2(heading));
  usable.forEach(item=>{
   const details=E('details','details');
   const providerLabel=additionalLyricProviderLabel(item.provider);
   details.appendChild(E('summary','',providerLabel+' · '+item.title+' — '+item.artist+(item.synced?' · Synced lyrics':'')));
-  const meta=E('div','muted',[item.album,item.language?'Language: '+item.language:'' ].filter(Boolean).join(' · '));if(meta.textContent)details.appendChild(meta);
+  const meta=E('div','muted',[item.album,item.language?'Language: '+item.language:'' ].filter(Boolean).join(' · '));
+  if(meta.textContent)details.appendChild(meta);
   const formattedLyrics=item.provider==='Musica.com'?normalizeAdditionalLyricsText(item.lyrics):normalizeCopyText(item.lyrics);
-  const pre=E('pre','',formattedLyrics);details.appendChild(pre);
-  const acts=E('div','acts');const cp=E('button','','Copy lyrics');cp.onclick=()=>copyText(formattedLyrics,cp);acts.appendChild(cp);if(item.url)acts.appendChild(A(item.url,'Open source'));details.appendChild(acts);box.appendChild(details);
- });
- if(diagnostics.length){
-  const details=E('details','details');
-  details.appendChild(E('summary','','Search diagnostics'));
-  diagnostics.forEach(check=>{
-   const row=E('div','muted');
-   row.textContent=check.provider+': '+check.note;
-   details.appendChild(row);
-  });
+  const pre=E('pre','',formattedLyrics);
+  details.appendChild(pre);
+  const acts=E('div','acts');
+  const cp=E('button','','Copy lyrics');
+  cp.onclick=()=>copyText(formattedLyrics,cp);
+  acts.appendChild(cp);
+  if(item.url)acts.appendChild(A(item.url,'Open source'));
+  details.appendChild(acts);
   box.appendChild(details);
- }
+ });
  return box;
 }
-
 
 function darkLyricsTrackTitleScore(candidate,track){
  const title=norm(String(candidate||'').replace(/^\s*\d+\s*[.)-]\s*/,''));
