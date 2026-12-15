@@ -154,7 +154,7 @@ async function run(){
     return box;
    })
    :Promise.resolve(null);
-  secondaryProgress('Checking Cover Art Archive for booklet scans only…');
+  secondaryProgress('Checking MusicBrainz releases for cover art and booklet scans…');
   const releaseMap=new Map();
   [...(mbData.coverArtReleases||[]),...(mbData.all||[])].forEach(r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)});
   const preferredAlbumNames=activeSearch.albums.map(x=>norm(x.album)).filter(Boolean);
@@ -183,12 +183,21 @@ async function run(){
    const key=String(item.key||item.url||'').trim();
    if(key)mergedBooklets.set(key,{...item,key});
   });
+  const artworkPriority=item=>{
+   const type=norm(item.imageType||item.sub||'');
+   if(/\bfront\b/.test(type))return 0;
+   if(/\bbooklet\b/.test(type))return 1;
+   if(/\bback\b/.test(type))return 2;
+   if(/\bmedium\b/.test(type))return 3;
+   if(/\btray\b/.test(type))return 4;
+   return 5;
+  };
   const sorted=[...mergedBooklets.values()].sort((a,b)=>
-   (Number(!!b.booklet)-Number(!!a.booklet))||
+   artworkPriority(a)-artworkPriority(b)||
    String(a.title||'').localeCompare(String(b.title||''))
   );
   if(sorted.length){
-   const art=E('div');art.appendChild(H2(`Booklet scans · Cover Art Archive (${sorted.length})`));
+   const art=E('div');art.appendChild(H2(`Cover art & booklet scans · Cover Art Archive (${sorted.length})`));
    const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i)));art.appendChild(grid);bookletSlot.appendChild(art);
   }
 
