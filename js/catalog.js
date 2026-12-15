@@ -1125,8 +1125,9 @@ async function findEstilhacosAlbumArtwork(artist,albums=[]){
    const galleryImages=estilhacosProductImages(html,doc,candidate.href);
    if(!galleryImages.length)continue;
    const summary=doc.querySelector('.summary.entry-summary, .summary, .woocommerce-product-details__short-description');
-   const summaryText=descriptionToText(summary?.textContent||'');
-   const label=(summaryText.match(/(?:selo|label)\s*:\s*([^\n]+)/i)||[])[1]?.trim()||'';
+   const summaryLines=summary?[...summary.querySelectorAll('p, li')].map(node=>node.textContent.trim()).filter(Boolean):[];
+   const summaryText=descriptionToText(summaryLines.length?summaryLines.join('\n'):summary?.textContent||'');
+   const label=(summaryText.match(/(?:selo|label)\s*:\s*([^\n]+?)(?=\s+(?:primeira\s+prensagem|capa|produto|\d+\s+em\s+estoque)\b|$)/i)||[])[1]?.trim()||'';
    const year=(heading.match(/\b(?:19|20)\d{2}\b/)||[])[0]||'';
    const format=(heading.match(/\((?:CD|LP|K7|DVD|Vinyl|Vinil|Cassete|Cassette)\)/i)||[])[0]?.replace(/[()]/g,'')||'';
    galleryImages.forEach((imageUrl,index)=>{
