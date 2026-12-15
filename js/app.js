@@ -180,6 +180,37 @@ async function run(){
    const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i)));art.appendChild(grid);bookletSlot.appendChild(art);
   }
 
+  if(language==='pt'){
+   secondaryProgress('Searching Estilhaços Discos for matching Portuguese album artwork…');
+   let estilhacosResult={items:[],checked:0,matchedProducts:0,queryCount:0,error:null};
+   try{
+    estilhacosResult=await findEstilhacosAlbumArtwork(queryArtist,activeSearch.albums);
+    assertSearchActive(session);
+   }catch(error){
+    if(session.stopped)throw error;
+    estilhacosResult={items:[],checked:0,matchedProducts:0,queryCount:0,error};
+   }
+   const section=E('section');
+   section.appendChild(H2(estilhacosResult.items.length
+    ?'Estilhaços Discos · Album artwork ('+estilhacosResult.items.length+')'
+    :'Estilhaços Discos · Album artwork'));
+   if(estilhacosResult.items.length){
+    const grid=E('div','grid');
+    estilhacosResult.items.forEach(item=>grid.appendChild(bookletCard(item)));
+    section.appendChild(grid);
+   }else{
+    const message=estilhacosResult.error
+     ?'Estilhaços Discos lookup could not be completed: '+(estilhacosResult.error.message||'search or product pages were unavailable')+'.'
+     :!estilhacosResult.checked
+      ?'No indexed Estilhaços Discos product pages were found for the matched album titles.'
+      :!estilhacosResult.matchedProducts
+       ?'Checked '+estilhacosResult.checked+' product page(s); none matched both the album and artist.'
+       :'Matched '+estilhacosResult.matchedProducts+' product page(s), but no usable product artwork was extracted.';
+    section.appendChild(E('div','empty',message));
+   }
+   bookletSlot.appendChild(section);
+  }
+
   let dcardResult={items:[],checked:0,matchedPosts:0,error:null};
   if(language==='ko'){
    secondaryProgress('Searching Dcard for Korean lyric-card images…');
