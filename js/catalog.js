@@ -714,20 +714,19 @@ async function caaScan(rels,groups=[]){
  function addImages(data,item,kind){
   let added=0;
   (data?.images||[]).forEach(im=>{
-   const types=Array.isArray(im.types)?im.types.map(value=>String(value).trim()).filter(Boolean):[];
+   const types=Array.isArray(im.types)?im.types.map(value=>String(value).trim()):[];
+   if(!types.some(type=>norm(type)==='booklet'))return;
    const image=String(im.image||'').replace(/^http:/i,'https:');
    if(!image||seenImages.has(image))return;
    seenImages.add(image);
    const thumbs=im.thumbnails||{};
    const thumb=String(thumbs['500']||thumbs['1200']||thumbs.large||thumbs['250']||image).replace(/^http:/i,'https:');
    const page=String(data.release||'').trim()||(kind==='group'?'https://musicbrainz.org/release-group/'+item.gid:'https://musicbrainz.org/release/'+item.id);
-   const imageType=types.join(', ')||'Cover art';
-   const isBooklet=types.some(type=>norm(type)==='booklet');
    items.push({
-    key:image,url:image,thumb,title:item.album||item.title||'Cover art',
-    album:item.album||item.title||'',imageType,year:item.year||'',country:item.country||'',
-    label:item.label||'',sub:[imageType,item.year,item.country,item.label,kind==='group'?'Release-group artwork':'Release artwork'].filter(Boolean).join(' · '),
-    page,booklet:isBooklet,releaseId:item.id||'',releaseGroupId:item.gid||''
+    key:image,url:image,thumb,title:item.album||item.title||'Booklet',
+    album:item.album||item.title||'',year:item.year||'',country:item.country||'',
+    label:item.label||'',sub:['Booklet',item.year,item.country,item.label,kind==='group'?'Release-group booklet':'Release booklet'].filter(Boolean).join(' · '),
+    page,booklet:true,releaseId:item.id||'',releaseGroupId:item.gid||''
    });
    added++;
   });
