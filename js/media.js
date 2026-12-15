@@ -361,41 +361,77 @@ function lyricTextFromLooseText(raw,track=''){
  const compact=out.filter(Boolean).join('\n').trim();
  return nonEmpty(out)>=4&&compact.length>=60?compact:'';
 }
-function youtubeSourceRank(v,artist,track,language='en',relatedTitles=[]){
- const channel=norm(v.author),targets=artistSearchNames(artist).map(norm).filter(Boolean),title=norm(v.title);
- const compactName=value=>norm(value).replace(/\s+/g,'');
- const compactChannel=compactName(v.author),compactTargets=targets.map(compactName).filter(Boolean);
+function youtubeCollaborationArtists(title,track,artist){
+ const raw=String(title||''),needle=String(track||'').trim();
+ if(!raw||!needle)return[];
+ const at=raw.toLocaleLowerCase().indexOf(needle.toLocaleLowerCase());
+ if(at<0)return[];
+ const before=raw.slice(0,at).replace(/[\\s|–—-:]+$/,'').trim();
+ const after=raw.slice(at+needle.length).replace(/^[\\s|–—-:]+/,'').trim();
+ let credits=before||after;
+ credits=credits
+  .replace(/\\[[^\\]]*(?:official|lyrics?|lyric|video|audio|visualizer|4k)[^\\]]*\\]/gi,' ')
+  .replace(/\\([^)]*(?:official|lyrics?|lyric|video|audio|visualizer|4k)[^)]*\\)/gi,' ')
+  .replace(/\\b(?:official|lyrics?|lyric|video|audio|visualizer|hd|4k|music video)\\b/gi,' ')
+  .replace(/\\s+/g,' ').trim();
+ const ignored=/^(?:the|a|an|official|audio|video|lyrics?|lyric|visualizer|hd|4k)$/i;
+ const primary=artistSearchNames(artist).map(norm).filter(Boolean);
+ const parts=credits.split(/\\s*(?:,|&|\\+|\\/|\\bft\\.?\\s*|\\bfeat\\.?\\s*|\\bfeaturing\\b|\\bwith\\b|\\bx\\b|\\band\\b|\\bvs\\.?\\s*|×)\\s*/i);
+ const found=new Map();
+ parts.forEach(part=>{
+  const name=part.replace(/^[-–—|:]+|[-–—|:]+$/g,'').trim(),key=norm(name);
+  if(!key||key.length<2||ignored.test(key)||primary.includes(key))return;
+  if(primary.some(target=>target===key||target.includes(key)||key.includes(target)))return;
+  if(!found.has(key))found.set(key,name);
+ });
+ return[...found.values()].slice(0,4);
+}
+function youtubeSourceRank(v,artist,track,language='en',relatedTitles=[],collaboratorNames=[]){
+ const channel=norm(v.author),targets=artistSearchNames(artist).map(norm).filter(Boolean);
+ const collaboratorTargets=(Array.isArray(collaboratorNames)?collaboratorNames:[]).map(norm).filter(Boolean).filter(name=>!targets.includes(name));
+ const allTargets=[...new Set([...targets,...collaboratorTargets])],title=norm(v.title),description=norm(v.description);
+ const compactName=value=>norm(value).replace(/\\s+/g,'');
+ const compactChannel=compactName(v.author),compactTargets=allTargets.map(compactName).filter(Boolean);
+ const textHasName=(text,target)=>!!target&&(' '+text+' ').includes(' '+target+' ');
  const artistChannel=compactTargets.some(target=>compactChannel===target||['official','vevo','music'].some(suffix=>compactChannel===target+suffix));
  const artistTopic=compactTargets.some(target=>compactChannel===target+'topic');
- const mentionsArtist=targets.some(target=>channel.includes(target));
- const artistInTitle=targets.some(target=>(' '+title+' ').includes(' '+target+' '));
- const lyricsVideo=/\blyrics?\b/i.test(String(v.title||'')),karaokeVideo=/\bkaraoke\b/i.test(String(v.title||''));
- const officialLyric=lyricsVideo&&(artistChannel||artistTopic);
+ const mentionsArtist=targets.some(target=>textHasName(channel,target));
+ const mentionsCollaborator=collaboratorTargets.some(target=>textHasName(channel,target));
+ const artistInTitle=targets.some(target=>textHasName(title,target));
+ const collaboratorInTitle=collaboratorTargets.some(target=>textHasName(title,target));
+ const descriptionMentionsArtist=targets.some(target=>textHasName(description,target));
+ const descriptionMentionsCollaborator=collaboratorTargets.some(target=>textHasName(description,target));
+ const authorArtistMatch=mentionsArtist||mentionsCollaborator||artistChannel||artistTopic;
+ const lyricsVideo=/\\blyrics?\\b/i.test(String(v.title||'')),karaokeVideo=/\\bkaraoke\\b/i.test(String(v.title||''));
  const relatedMatch=(Array.isArray(relatedTitles)?relatedTitles:[]).some(value=>{
   const key=norm(value),tokens=key.split(' ').filter(token=>token.length>1);
   return !!key&&(title.includes(key)||(tokens.length>1&&tokens.every(token=>title.includes(token))));
  });
- const officialKaraoke=karaokeVideo&&!!v.verified&&artistInTitle;
- const artistKaraoke=karaokeVideo&&artistInTitle;
- const officialAudio=/\bofficial (?:audio|music video|video)\b/.test(title);
+ const officialDescription=/\\b(?:official\\s+(?:lyric|lyrics|music\\s+)?video|provid(?:e|es|ed|ing)\\s+(?:the\\s+)?official\\s+(?:lyric|lyrics)\\s+video)\\b/i.test(String(v.description||''));
+ const officialPartnerLyric=lyricsVideo&&descriptionMentionsArtist&&descriptionMentionsCollaborator&&officialDescription;
+ const officialLyric=lyricsVideo&&(artistChannel||artistTopic||officialPartnerLyric||(authorArtistMatch&&artistInTitle));
+ const officialKaraoke=karaokeVideo&&!!v.verified&&(artistInTitle||collaboratorInTitle||authorArtistMatch);
+ const artistKaraoke=karaokeVideo&&(artistInTitle||collaboratorInTitle||authorArtistMatch);
+ const officialAudio=/\\bofficial (?:audio|music video|video)\\b/.test(title);
  let score=0,label='Other matching video';
  if(language==='ko'&&lyricsVideo){score=230;label='Lyrics video'}
- else if(officialLyric){score=160;label='Official lyric video'}
+ else if(officialPartnerLyric){score=190;label='Official lyric video'}
+ else if(officialLyric){score=170;label='Official lyric video'}
  else if(officialKaraoke){score=125;label='Official karaoke video'}
  else if(artistKaraoke){score=82;label='Artist karaoke video'}
  else if(artistChannel){score=130;label='Artist channel'}
- else if(officialAudio&&(v.verified||artistChannel||mentionsArtist)){score=108;label='Official video'}
+ else if(officialAudio&&(v.verified||artistChannel||authorArtistMatch)){score=108;label='Official video'}
  else if(artistTopic){score=105;label='Artist Topic channel'}
  else if(v.verified){score=85;label='Verified channel'}
- else if(mentionsArtist||artistInTitle){score=65;label='Artist-related video'}
- const junk=/\b(?:instrumental|cover|reaction|reacts|review|tutorial|meaning explained|nightcore|slowed(?:\s*\+\s*reverb)?|reverb|sped up|speed up|8d audio|fan made|fanmade|dance challenge|shorts)\b/i;
+ else if(authorArtistMatch||artistInTitle||collaboratorInTitle||descriptionMentionsArtist||descriptionMentionsCollaborator){score=65;label='Artist-related video'}
+ const junk=/\\b(?:instrumental|cover|reaction|reacts|review|tutorial|meaning explained|nightcore|slowed(?:\\s*\\+\\s*reverb)?|reverb|sped up|speed up|8d audio|fan made|fanmade|dance challenge|shorts)\\b/i;
  const titleHasTrack=String(track||'').split(/[()]/).filter(Boolean).some(value=>{
   const key=norm(value),tokens=key.split(' ').filter(token=>token.length>1);
   return !!key&&(title.includes(key)||(tokens.length>1&&tokens.every(token=>title.includes(token))));
  });
- const artistMatch=artistInTitle||artistChannel||artistTopic||mentionsArtist;
+ const artistMatch=artistInTitle||artistChannel||artistTopic||mentionsArtist||mentionsCollaborator||collaboratorInTitle||descriptionMentionsArtist||descriptionMentionsCollaborator;
  const relatedAlbum=relatedMatch&&!titleHasTrack;
- return{score,label,officialLyric,officialKaraoke,artistKaraoke,artistChannel,artistTopic,mentionsArtist,artistInTitle,lyricsVideo,karaokeVideo,relatedAlbum,titleHasTrack,relatedMatch,usable:!junk.test(v.title||'')&&(titleHasTrack||relatedMatch||artistKaraoke)&&artistMatch};
+ return{score,label,officialLyric,officialPartnerLyric,officialKaraoke,artistKaraoke,artistChannel,artistTopic,mentionsArtist,mentionsCollaborator,artistInTitle,collaboratorInTitle,descriptionMentionsArtist,descriptionMentionsCollaborator,lyricsVideo,karaokeVideo,relatedAlbum,titleHasTrack,relatedMatch,usable:!junk.test(v.title||'')&&(titleHasTrack||relatedMatch||artistKaraoke)&&artistMatch};
 }
 async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',options={}){
  const koreanSearch=language==='ko';
@@ -444,6 +480,31 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
     ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
    }catch(_){}
   }
+  const collaboratorNames=[...new Map(videos
+   .filter(video=>video._source?.titleHasTrack&&(video._source.artistInTitle||video._source.mentionsArtist))
+   .flatMap(video=>youtubeCollaborationArtists(video.title,track,artist))
+   .map(name=>[norm(name),name])).values()].slice(0,3);
+  if(!relatedOnly){
+   for(const collaborator of collaboratorNames.slice(0,2)){
+    try{
+     const candidates=await ytCandidates(track+' '+collaborator,16,4);
+     const ranked=candidates.map(video=>({...video,_source:youtubeSourceRank(video,artist,track,language,relatedTitles,collaboratorNames)}))
+      .filter(video=>video._source.usable&&(!excludedArtistKeys.length||!excludedCoverArtist(video)));
+     const seen=new Set(videos.map(video=>video.id));
+     ranked.forEach(video=>{
+      if(!seen.has(video.id)){
+       seen.add(video.id);
+       video._originalArtistMatch=video._source.artistInTitle?3:
+        (video._source.artistChannel||video._source.artistTopic)?2:
+        video._source.mentionsArtist?1:0;
+       videos.push(video);
+      }
+     });
+    }catch(_){}
+   }
+  }
+  videos.forEach(video=>{video._source=youtubeSourceRank(video,artist,track,language,relatedTitles,collaboratorNames)});
+  videos=videos.filter(video=>video._source.usable);
   if(!relatedOnly){
    const isOriginalArtistUpload=video=>{
     const source=video._source||{},channel=norm(video.author);
@@ -465,7 +526,7 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
      const acousticQuery=track+' '+searchArtist+' acoustic';
      try{
       const candidates=await ytCandidates(acousticQuery,14,3);
-      const ranked=candidates.map(video=>({...video,_source:youtubeSourceRank(video,artist,track,language,relatedTitles)}))
+      const ranked=candidates.map(video=>({...video,_source:youtubeSourceRank(video,artist,track,language,relatedTitles,collaboratorNames)}))
        .filter(video=>
         video._source.usable&&
         acousticPattern.test(String(video.title||'')+' '+String(video.description||''))&&
