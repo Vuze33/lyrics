@@ -24,16 +24,37 @@ const PIPED=[
  'https://pipedapi.adminforge.de',
  'https://piped-api.privacy.com.de'
 ];
-async function firstWorkingSearch(bases,buildUrl,parseVideos,provider,query,limit){
+const PIPED_COOLDOWNS=new Map();
+const PIPED_COOLDOWN_MS=90000;
+function markPipedInstanceFailure(base,error){
+ const status=Number(error?.status)||0;
+ const unavailable=status===403||status===404||status===410||status===429||status>=500||
+  error?.name==='TimeoutError'||error instanceof TypeError;
+ if(unavailable)PIPED_COOLDOWNS.set(base,Date.now()+PIPED_COOLDOWN_MS);
+}
+async function firstWorkingSearch(bases,buildUrl,parseVideos,provider,query,limit,options={}){
  const failures=[];
- for(let offset=0;offset<bases.length;offset+=3){
-  const batch=bases.slice(offset,offset+3);
+ const timeout=Math.max(500,Number(options.timeout)||6500);
+ const totalTimeout=Math.max(timeout,Number(options.totalTimeout)||timeout*2);
+ const cooldowns=options.cooldowns||null;
+ const availableBases=bases.filter(base=>!cooldowns||(cooldowns.get(base)||0)<=Date.now());
+ const deadline=Date.now()+totalTimeout;
+ for(let offset=0;offset<availableBases.length;offset+=3){
+  if(deadline-Date.now()<=0)break;
+  const batch=availableBases.slice(offset,offset+3);
   try{
    return await Promise.any(batch.map(async base=>{
-    const data=await fetchJSON(buildUrl(base,query),{},6500);
-    const videos=parseVideos(data).slice(0,limit);
-    if(!videos.length)throw new Error('No videos returned');
-    return{base,videos,provider};
+    try{
+     const requestTimeout=Math.min(timeout,Math.max(100,deadline-Date.now()));
+     const data=await fetchJSON(buildUrl(base,query),{},requestTimeout);
+     const videos=parseVideos(data).slice(0,limit);
+     if(!videos.length)throw new Error('No videos returned');
+     if(cooldowns)cooldowns.delete(base);
+     return{base,videos,provider};
+    }catch(error){
+     if(cooldowns)markPipedInstanceFailure(base,error);
+     throw error;
+    }
    }));
   }catch(error){
    if(error?.errors)failures.push(...error.errors);
@@ -47,7 +68,20 @@ async function invidiousSearch(query,limit=10){
  const bases=await invidiousSearchBases();
  return firstWorkingSearch(bases,(base,q)=>base+'/api/v1/search?'+new URLSearchParams({q,type:'video'}),data=>(Array.isArray(data)?data:[]).filter(x=>x.type==='video'||x.videoId),'invidious',query,limit);
 }
-async function pipedSearch(query,limit=10){return firstWorkingSearch(PIPED,(base,q)=>base+'/search?'+new URLSearchParams({q,filter:'videos'}),data=>{const arr=data.items||data.results||[];return arr.filter(x=>x.type==='stream'||x.type==='video'||x.videoId||x.url).map(x=>({...x,videoId:x.videoId||((x.url||'').match(/[?&]v=([^&]+)/)||[])[1]})).filter(x=>x.videoId)},'piped',query,limit)}
+async function pipedSearch(query,limit=10){
+ return firstWorkingSearch(
+  PIPED,
+  (base,q)=>base+'/search?'+new URLSearchParams({q,filter:'videos'}),
+  data=>{
+   const arr=data.items||data.results||[];
+   return arr.filter(x=>x.type==='stream'||x.type==='video'||x.videoId||x.url)
+    .map(x=>({...x,videoId:x.videoId||((x.url||'').match(/[?&]v=([^&]+)/)||[])[1]}))
+    .filter(x=>x.videoId);
+  },
+  'piped',query,limit,
+  {timeout:2500,totalTimeout:3000,cooldowns:PIPED_COOLDOWNS}
+ );
+}
 function decodeYoutubeSearchText(value){
  return String(value||'').replace(/<!\[CDATA\[/gi,'').replace(/\]\]>/g,'')
   .replace(/&amp;/gi,'&').replace(/&#38;/gi,'&').replace(/&quot;/gi,'"')
@@ -248,19 +282,23 @@ async function ytDetail(base,provider,v){
  const d=await fetchJSON(base+'/streams/'+encodeURIComponent(id),{},10000);
  return{id,title:d.title||v.title,author:d.uploader||v.uploader||v.uploaderName,verified:!!(d.uploaderVerified||d.uploaderVerifiedBadge||v.uploaderVerified),description:descriptionToText(d.description,d.descriptionHtml,v.description,v.descriptionHtml),views:d.views||v.views||0,thumb:d.thumbnailUrl||v.thumbnail||'',maxHeight:maxVideoHeight(d,'piped'),base,provider};
 }
-async function ytCandidates(query,limit=8,detailLimit=4){
- const searches=await Promise.allSettled([invidiousSearch(query,limit),pipedSearch(query,limit)]);
+const YT_CANDIDATES_CACHE=new Map();
+async function ytCandidatesUncached(query,limit=8,detailLimit=4){
  const byId=new Map();
- for(const result of searches){
-  if(result.status!=='fulfilled')continue;
-  const source=result.value;
+ const addSource=source=>{
   for(const video of source.videos||[]){
    const row={...video,_provider:source.provider,_base:source.base},id=row.videoId||row.id;
    if(!id)continue;
    const old=byId.get(id);if(!old||String(row.title||'').length>String(old.title||'').length)byId.set(id,row);
   }
+ };
+ const minimumResults=Math.min(4,Math.max(2,Math.ceil((Number(limit)||8)/4)));
+ try{addSource(await invidiousSearch(query,limit))}catch(_){}
+ // Piped is a fallback only when Invidious returns too few candidates.
+ if(byId.size<minimumResults){
+  try{addSource(await pipedSearch(query,limit))}catch(_){}
  }
- if(byId.size<Math.min(4,Math.max(1,limit))){
+ if(byId.size<minimumResults){
   try{
    const indexed=await youtubeWebSearch(query,limit);
    for(const video of indexed)if(video.id&&!byId.has(video.id))byId.set(video.id,{...video,_provider:'web-search',_base:''});
@@ -276,6 +314,17 @@ async function ytCandidates(query,limit=8,detailLimit=4){
  }));
  const detailedById=new Map(detailed.filter(video=>video?.id).map(video=>[video.id,video]));
  return candidates.map(video=>detailedById.get(video.videoId||video.id)||searchVideoFallback(video,video._provider,video._base)).filter(video=>video?.id);
+}
+async function ytCandidates(query,limit=8,detailLimit=4){
+ const key=norm(query)+'|'+Number(limit||8)+'|'+Number(detailLimit||4);
+ const now=Date.now();
+ for(const [cacheKey,value] of YT_CANDIDATES_CACHE)if(now-value.createdAt>45000)YT_CANDIDATES_CACHE.delete(cacheKey);
+ const existing=YT_CANDIDATES_CACHE.get(key);
+ if(existing&&now-existing.createdAt<=45000)return(await existing.promise).map(video=>({...video}));
+ const pending=ytCandidatesUncached(query,limit,detailLimit);
+ YT_CANDIDATES_CACHE.set(key,{createdAt:now,promise:pending});
+ try{return(await pending).map(video=>({...video}))}
+ catch(error){if(YT_CANDIDATES_CACHE.get(key)?.promise===pending)YT_CANDIDATES_CACHE.delete(key);throw error}
 }
 function commentTextOf(c){return descriptionToText(c?.commentText,c?.content,c?.text,c?.contentHtml,c?.comment?.text)||''}
 function normalizePublicComment(c){
@@ -295,17 +344,30 @@ async function fetchPublicComments(video,cfg){
  const url=cfg.provider==='piped'
   ?base+'/comments/'+encodeURIComponent(video.id)
   :base+'/api/v1/comments/'+encodeURIComponent(video.id)+'?sort_by=top&source=youtube';
- const data=await fetchJSON(url,{},9500);
- return(Array.isArray(data?.comments)?data.comments:[]).map(normalizePublicComment).filter(Boolean);
+ const timeout=cfg.provider==='piped'?2500:5000;
+ try{
+  const data=await fetchJSON(url,{},timeout);
+  return(Array.isArray(data?.comments)?data.comments:[]).map(normalizePublicComment).filter(Boolean);
+ }catch(error){
+  if(cfg.provider==='piped')markPipedInstanceFailure(base,error);
+  throw error;
+ }
 }
 async function ytVideoComments(video){
  const configs=[];
  if(video?.provider&&video?.base)configs.push({provider:video.provider,base:video.base});
- const alternatives=video?.provider==='piped'?INVIDIOUS_FALLBACKS.map(base=>({provider:'invidious',base})):PIPED.map(base=>({provider:'piped',base}));
- for(const cfg of alternatives){if(!configs.some(x=>x.provider===cfg.provider&&x.base===cfg.base))configs.push(cfg);if(configs.length>=3)break}
- const results=await Promise.allSettled(configs.map(cfg=>fetchPublicComments(video,cfg)));
+ const fallbackBases=await invidiousSearchBases().catch(()=>INVIDIOUS_FALLBACKS);
+ const fallbackBase=fallbackBases.find(base=>!configs.some(cfg=>cfg.provider==='invidious'&&cfg.base===base));
+ if(fallbackBase)configs.push({provider:'invidious',base:fallbackBase});
+ let comments=[];
+ for(const cfg of configs.slice(0,2)){
+  try{
+   comments=await fetchPublicComments(video,cfg);
+   if(comments.length)break;
+  }catch(_){}
+ }
  const merged=new Map();
- results.filter(x=>x.status==='fulfilled').flatMap(x=>x.value).forEach(c=>{
+ comments.forEach(c=>{
   const key=c.id||norm(c.author+' '+c.text).slice(0,240);
   const old=merged.get(key);
   if(!old||c.likes>old.likes||c.pinned&&!old.pinned)merged.set(key,{...old,...c,pinned:!!(old?.pinned||c.pinned),official:!!(old?.official||c.official),verified:!!(old?.verified||c.verified)});
@@ -374,7 +436,7 @@ function youtubeCollaborationArtists(title,track,artist){
   .replace(/\([^)]*(?:official|lyrics?|lyric|video|audio|visualizer|4k)[^)]*\)/gi,' ')
   .replace(/\b(?:official|lyrics?|lyric|video|audio|visualizer|hd|4k|music video)\b/gi,' ')
   .replace(/\s+/g,' ').trim();
- const ignored=/^(?:the|a|an|official|audio|video|lyrics?|lyric|visualizer|hd|4k)$/i;
+ const ignored=/^(?:the|a|an|official|audio|video|lyrics?|lyric|visualizer|hd|4k|grammy awards?)$/i;
  const primary=artistSearchNames(artist).map(norm).filter(Boolean);
  const parts=credits.split(/\s*(?:,|&|\+|\/|\bft\.?\s*|\bfeat\.?\s*|\bfeaturing\b|\bwith\b|\bx\b|\band\b|\bvs\.?\s*|×)\s*/i);
  const found=new Map();
@@ -449,7 +511,7 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
  try{
   status(relatedOnly?'Searching YouTube for related release titles…':'Searching YouTube by track name and artist…');
   let videos=[];
-  const searchArtists=artistSearchNames(artist).slice(0,4);
+  const searchArtists=artistSearchNames(artist).slice(0,2);
   const searchQueries=[];
   if(!relatedOnly&&koreanSearch){
    searchArtists.slice(0,2).forEach(searchArtist=>searchQueries.push({query:track+' '+searchArtist+' lyrics',targeted:true}));
@@ -474,7 +536,7 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
     }));
    const seen=new Set(videos.map(v=>v.id));
    ranked.forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);videos.push(v)}});
-   if(videos.length>=16)break;
+   if(videos.length>=8)break;
   }
   if(!videos.length){
    try{
@@ -489,9 +551,9 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
   const collaboratorNames=[...new Map(videos
    .filter(video=>video._source?.titleHasTrack&&(video._source.artistInTitle||video._source.mentionsArtist))
    .flatMap(video=>youtubeCollaborationArtists(video.title,track,artist))
-   .map(name=>[norm(name),name])).values()].slice(0,3);
+   .map(name=>[norm(name),name])).values()].slice(0,1);
   if(!relatedOnly){
-   for(const collaborator of collaboratorNames.slice(0,2)){
+   for(const collaborator of collaboratorNames.slice(0,1)){
     try{
      const candidates=await ytCandidates(track+' '+collaborator,16,4);
      const ranked=candidates.map(video=>({...video,_source:youtubeSourceRank(video,artist,track,language,relatedTitles,collaboratorNames)}))
@@ -525,10 +587,10 @@ async function renderYoutubeLyrics(track,artist,language='en',heading='YouTube',
     });
    };
    const originalArtistUploads=new Set(videos.filter(isOriginalArtistUpload).map(video=>video.id)).size;
-   if(originalArtistUploads<=3){
+   if(originalArtistUploads<=3&&videos.length<6){
     const existingIds=new Set(videos.map(video=>video.id));
     const acousticPattern=/\b(?:acoustic|unplugged|stripped)\b/i;
-    for(const searchArtist of searchArtists.slice(0,2)){
+    for(const searchArtist of searchArtists.slice(0,1)){
      const acousticQuery=track+' '+searchArtist+' acoustic';
      try{
       const candidates=await ytCandidates(acousticQuery,14,3);
