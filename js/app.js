@@ -36,15 +36,14 @@ async function run(){
    if(session.stopped)throw error;
    return{box:null,lyrics:[],results:[],checks:[],geniusRows:[]};
   });
+  const regionalLyricsPromise=(language==='pt'||language==='es')
+   ?searchLanguageSpecificLyrics(queryTrack,queryArtist,language,queryArtist,[])
+   :null;
 
   const youtubeSlot=E('section');youtubeSlot.id='youtubeResultsSlot';out.appendChild(youtubeSlot);
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const bookletSlot=E('section');bookletSlot.id='bookletResultsSlot';out.appendChild(bookletSlot);
 
-  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
-   if(session.stopped)throw error;
-   return{error};
-  });
   const youtubePromise=renderYoutubeLyrics(queryTrack,queryArtist,language).catch(error=>{
    if(session.stopped)throw error;
    const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+(error.message||'request failed')));
@@ -55,10 +54,17 @@ async function run(){
    return null;
   });
 
-  status('Searching lyric and media sources in parallel…');
+  status(language==='pt'||language==='es'
+   ?'Searching Genius, Letras and CifraClub in parallel…'
+   :'Searching lyric and media sources in parallel…');
   const [additionalLyrics,ytResult]=await Promise.all([additionalLyricsPromise,youtubePromise]);
   assertSearchActive(session);
   youtubeSlot.appendChild(ytResult.box);
+  // Start the full catalogue scan only after the primary lyric providers have returned.
+  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
+   if(session.stopped)throw error;
+   return{error};
+  });
   // SecondHandSongs runs in parallel with the main lyric searches.
   const koreanArtistCountryMatch=language==='ko'&&isKoreanBasedArtist(activeSearch.artistIdentity);
   const koreanArtistName=koreanArtistCountryMatch?musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist):queryArtist;
@@ -69,8 +75,10 @@ async function run(){
    pt:'Searching CifraClub for Portuguese lyrics…',
    es:'Searching CifraClub for Spanish lyrics…'
   };
-  if(regionalStatus[language])status(regionalStatus[language]);
-  const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]);
+  if(regionalStatus[language]&&!regionalLyricsPromise)status(regionalStatus[language]);
+  const regionalResults=regionalLyricsPromise
+   ?await regionalLyricsPromise
+   :await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]);
   assertSearchActive(session);
   const regionalChecks=[];
   if(language==='pt'||language==='es'){

@@ -1302,16 +1302,26 @@ async function discogsFetchHtml(url){
   const wait=Math.max(0,650-(Date.now()-discogsLastRequestAt));
   if(wait)await sleep(wait);
   discogsLastRequestAt=Date.now();
-  let lastError=null;
-  for(const target of ['https://proxy.cors.dev/'+url,url]){
+  const attempts=[
+   {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,timeout:16000},
+   {name:'Alternate proxy',url:'https://api.allorigins.win/raw?url='+encodeURIComponent(url),timeout:12000},
+   {name:'Direct',url,timeout:8000}
+  ];
+  const failures=[];
+  for(const attempt of attempts){
    try{
-    const html=await fetchText(target,{headers:{Accept:'text/html,application/xhtml+xml'}},16000);
+    const html=await fetchText(attempt.url,{headers:{Accept:'text/html,application/xhtml+xml'}},attempt.timeout);
     if(!html||html.length<300)throw new Error('The page returned incomplete HTML.');
+    if(/<title>\s*just a moment(?:\.\.\.)?\s*<\/title>|cf-browser-verification/i.test(html)){
+     throw new Error('Discogs returned an anti-bot challenge.');
+    }
     discogsPageCache.set(url,{html,expires:Date.now()+6*60*60*1000});
     return html;
-   }catch(error){lastError=error}
+   }catch(error){
+    failures.push(attempt.name+': '+(error?.message||String(error)));
+   }
   }
-  throw lastError||new Error('Could not read the album page.');
+  throw new Error('Could not load Discogs HTML. '+failures.join(' | ').slice(0,300));
  });
  discogsRequestQueue=task.then(()=>undefined,()=>undefined);
  return task;
@@ -1577,7 +1587,8 @@ async function findDiscogsAlbumArtwork(artist,albums=[],track=''){
   if(items.length>=8)break;
  }
  const result={items,checked,matchedAlbums,queryCount,candidates:candidatesFound,artistMatches,tracklists,tracklistMatches,imagePages,artistRejected,titleRejected,error:items.length?null:lastError};
- discogsPageCache.set('result:'+cacheKey,{result,expires:Date.now()+6*60*60*1000});
+ // Do not cache transient transport failures; a new search must be able to retry them.
+ if(items.length||!lastError)discogsPageCache.set('result:'+cacheKey,{result,expires:Date.now()+6*60*60*1000});
  return result;
 }
 function renderAlbums(albums){
