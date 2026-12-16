@@ -179,6 +179,27 @@ async function run(){
    const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i)));art.appendChild(grid);bookletSlot.appendChild(art);
   }
 
+  const shouldSearchDiscogs=language!=='en'||!sorted.length;
+  if(shouldSearchDiscogs&&activeSearch.albums.length){
+   secondaryProgress('Searching artwork for the matched album titles…');
+   let discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error:null};
+   try{
+    discogsResult=await findDiscogsAlbumArtwork(queryArtist,activeSearch.albums);
+    assertSearchActive(session);
+   }catch(error){
+    if(session.stopped)throw error;
+    discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error};
+   }
+   if(discogsResult.items.length){
+    const section=E('section');
+    section.appendChild(H2('Discogs album artwork ('+discogsResult.items.length+')'));
+    const grid=E('div','grid');
+    discogsResult.items.forEach(item=>grid.appendChild(bookletCard(item)));
+    section.appendChild(grid);
+    bookletSlot.appendChild(section);
+   }
+  }
+
   if(language==='pt'){
    secondaryProgress('Searching Estilhaços Discos for matching Portuguese album artwork…');
    let estilhacosResult={items:[],checked:0,matchedProducts:0,queryCount:0,error:null};
