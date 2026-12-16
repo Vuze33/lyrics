@@ -49,6 +49,10 @@ async function run(){
   const ytResult=await youtubePromise;
   assertSearchActive(session);
   youtubeSlot.appendChild(ytResult.box);
+  const artistIdentity=await artistIdentityPromise;
+  assertSearchActive(session);
+  activeSearch.artistIdentity=artistIdentity||{id:'',canonical:artist,names:[artist],aliases:[]};
+  activeSearch.artistNames=activeSearch.artistIdentity?.names?.length?activeSearch.artistIdentity.names:[artist];
   // SecondHandSongs runs in parallel with the main lyric searches.
   const koreanArtistCountryMatch=language==='ko'&&isKoreanBasedArtist(activeSearch.artistIdentity);
   const koreanArtistName=koreanArtistCountryMatch?musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist):queryArtist;
