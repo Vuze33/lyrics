@@ -1315,59 +1315,45 @@ async function discogsWaitForRequest(){
  if(wait>0)await sleep(wait);
  discogsLastRequestAt=Date.now();
 }
+function discogsStripExternalResources(raw){
+ return String(raw||'')
+  .replace(/<link\\b[^>]*>/gi,'')
+  .replace(/<script\\b(?=[^>]*\\bsrc\\s*=)[^>]*>[\\s\\S]*?<\\/script\\s*>/gi,'')
+  .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style\\s*>/gi,'')
+  .replace(/<iframe\\b[\\s\\S]*?<\\/iframe\\s*>/gi,'')
+  .replace(/<base\\b[^>]*>/gi,'')
+  .replace(/<meta\\b(?=[^>]*http-equiv\\s*=\\s*["']?refresh\\b)[^>]*>/gi,'');
+}
 async function discogsFetchHtml(url){
  const cached=discogsPageCache.get(url);
  if(cached&&cached.expires>Date.now())return cached.html;
  if(cached)discogsPageCache.delete(url);
  const task=discogsRequestQueue.then(async()=>{
+  await discogsWaitForRequest();
   const attempts=[
    {name:'Jina Reader HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'15'}},timeout:18000},
    {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:16000},
-   {name:'Alternate proxy',url:'https://api.allorigins.win/raw?url='+encodeURIComponent(url),opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000},
-   {name:'Jina Reader Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},timeout:18000},
-   {name:'Direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:8000}
+   {name:'Jina Reader Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},timeout:18000}
   ];
   const failures=[];
-  let throttleError=null;
-  const controller=new AbortController();
-  const signal=runningSearch?.controller?.signal||null;
-  const abortSearch=()=>controller.abort();
-  if(signal){
-   if(signal.aborted)controller.abort();
-   else signal.addEventListener('abort',abortSearch,{once:true});
-  }
-  const tasks=attempts.map(async attempt=>{
+  for(const attempt of attempts){
    try{
-    const html=await fetchText(attempt.url,{...(attempt.opts||{}),signal:controller.signal},attempt.timeout);
-    if(!html||html.length<100)throw new Error('The page returned incomplete HTML/text.');
-    if(/<title>\s*just a moment(?:\.\.\.)?\s*<\/title>|cf-browser-verification/i.test(html))throw new Error('Discogs returned an anti-bot challenge.');
-    return{html,name:attempt.name};
+    const response=await fetchText(attempt.url,attempt.opts,attempt.timeout);
+    if(!response||response.length<100)throw new Error('The page returned incomplete HTML/text.');
+    if(/<title>\\s*just a moment(?:\\.\\.\\.)?\\s*<\\/title>|cf-browser-verification/i.test(response))throw new Error('Discogs returned an anti-bot challenge.');
+    const html=discogsStripExternalResources(response);
+    discogsPageCache.set(url,{html,expires:Date.now()+6*60*60*1000});
+    return html;
    }catch(error){
-    if(Number(error?.status)===429)throttleError=error;
-    if(error?.name!=='AbortError'&&error?.message!=='Search stopped')failures.push(attempt.name+': '+(error?.message||String(error)));
-    throw error;
+    if(error?.name==='AbortError'||error?.message==='Search stopped')throw error;
+    if(Number(error?.status)===429){
+     const cooldown=discogsRetryAfterMs(error)||15000;
+     discogsRetryAfterAt=Math.max(discogsRetryAfterAt,Date.now()+cooldown);
+    }
+    failures.push(attempt.name+': '+(error?.message||String(error)));
    }
-  });
-  try{
-   const winner=await Promise.any(tasks);
-   if(signal?.aborted){const stopped=new Error('Search stopped');stopped.name='AbortError';throw stopped}
-   controller.abort();
-   await Promise.allSettled(tasks);
-   discogsPageCache.set(url,{html:winner.html,expires:Date.now()+6*60*60*1000});
-   return winner.html;
-  }catch(error){
-   controller.abort();
-   await Promise.allSettled(tasks);
-   if(signal?.aborted){const stopped=new Error('Search stopped');stopped.name='AbortError';throw stopped}
-   if(throttleError){
-    const cooldown=discogsRetryAfterMs(throttleError)||15000;
-    discogsRetryAfterAt=Math.max(discogsRetryAfterAt,Date.now()+cooldown);
-   }
-   throw new Error('Could not load Discogs HTML/text. '+(failures.join(' | ').slice(0,520)||error?.message||'All routes failed.'));
-  }finally{
-   controller.abort();
-   if(signal)signal.removeEventListener('abort',abortSearch);
   }
+  throw new Error('Could not load Discogs HTML/text. '+(failures.join(' | ').slice(0,520)||'All routes failed.'));
  });
  discogsRequestQueue=task.then(()=>undefined,()=>undefined);
  return task;
