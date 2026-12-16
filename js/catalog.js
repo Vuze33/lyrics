@@ -38,7 +38,7 @@ async function mbRequest(path){
  const url='https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json';
  let lastError=null;
  for(let attempt=0;attempt<4;attempt++){
-  const wait=Math.max(0,1100-(Date.now()-mbLast));
+  const wait=Math.max(0,1500-(Date.now()-mbLast));
   if(wait)await sleep(wait);
   mbLast=Date.now();
   let retryDelay=0;

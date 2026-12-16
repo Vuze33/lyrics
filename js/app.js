@@ -40,6 +40,11 @@ async function run(){
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const bookletSlot=E('section');bookletSlot.id='bookletResultsSlot';out.appendChild(bookletSlot);
 
+  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
+   if(session.stopped)throw error;
+   return{error};
+  });
+
   const youtubePromise=renderYoutubeLyrics(queryTrack,queryArtist,language).catch(error=>{
    if(session.stopped)throw error;
    const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+(error.message||'request failed')));
@@ -73,11 +78,6 @@ async function run(){
   const ytResult=await youtubePromise;
   assertSearchActive(session);
   youtubeSlot.appendChild(ytResult.box);
-  // Start the full catalogue scan only after the primary lyric providers have returned.
-  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
-   if(session.stopped)throw error;
-   return{error};
-  });
   // SecondHandSongs runs in parallel with the main lyric searches.
   const koreanArtistCountryMatch=language==='ko'&&isKoreanBasedArtist(activeSearch.artistIdentity);
   const koreanArtistName=koreanArtistCountryMatch?musicBrainzKoreanArtistName(activeSearch.artistIdentity,queryArtist):queryArtist;
@@ -189,7 +189,7 @@ async function run(){
    const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i)));art.appendChild(grid);bookletSlot.appendChild(art);
   }
 
-  const shouldSearchDiscogs=language!=='en'||!sorted.length;
+  const shouldSearchDiscogs=!sorted.length;
   if(shouldSearchDiscogs&&(activeSearch.albums.length||queryTrack)){
    secondaryProgress('Searching artwork for the matched album titles…');
    let discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error:null};
