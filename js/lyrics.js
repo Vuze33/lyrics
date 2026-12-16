@@ -942,6 +942,11 @@ async function musicaComSearch(track,artist){
  lyricDiag('Musica.com','Native and indexed searches completed',detail+'; no matching song-page links or usable lyric containers were found.');
  return null;
 }
+function geniusIsNonStandardLyricsVariant(...values){
+ const combined=values.filter(Boolean).join(' ');
+ return /\b(?:isolated[\s_-]+vocals?|vocal[\s_-]+isolation|vocals?[\s_-]+only|vocal[\s_-]+stems?|instrumental(?:[\s_-]+version)?|karaoke(?:[\s_-]+version)?|backing[\s_-]+track|a[\s_-]*cappella|acapella)\b/i.test(combined);
+}
+
 async function geniusPublicMetadataSearch(track,artist){
  const results=new Map();
  const queries=[artist+' '+track,track+' '+artist].filter(Boolean);
@@ -960,6 +965,7 @@ async function geniusPublicMetadataSearch(track,artist){
    const artists=String(song.artist_names||primary||'').trim();
    const url=String(song.url||'').trim();
    if(!url||!title)return;
+   if(geniusIsNonStandardLyricsVariant(title,song.full_title||song.title_with_featured,url))return;
    const score=matchScore(title,primary||artists,track,artist);
    if(score<125)return;
    const meta={
@@ -999,7 +1005,7 @@ async function geniusMetadataSearch(track,artist){
   }
   const rows=Array.isArray(data?.all)&&data.all.length?data.all:(data?.top?[data.top]:[]);
   rows.map(x=>({...x,_score:matchScore(x.meta?.title,x.meta?.primaryArtist?.name||x.meta?.artists,track,artist)}))
-   .filter(x=>x.url&&x._score>=125)
+   .filter(x=>x.url&&x._score>=125&&!geniusIsNonStandardLyricsVariant(x.meta?.title,x.meta?.fullTitle,x.url))
    .forEach(item=>results.set(item.url,{...results.get(item.url),...item,_score:Math.max(item._score,results.get(item.url)?._score||0)}));
   if(results.size>=3)break;
  }
