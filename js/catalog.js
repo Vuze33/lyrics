@@ -819,27 +819,24 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
   if(gid&&!uniqueGroups.has(gid)&&(groupLimit===0||uniqueGroups.size<groupLimit))uniqueGroups.set(gid,{...g,gid,album:g.album||g.title||''});
  });
  let done=0,failed=0;
- function addImages(data,item,kind){
-  let added=0;
+ function collectImages(data,item,kind){
+  const entries=[];
   (data?.images||[]).forEach(im=>{
    const types=Array.isArray(im.types)?im.types.map(value=>String(value).trim()):[];
    if(!types.some(type=>norm(type)==='booklet'))return;
    const image=String(im.image||'').replace(/^http:/i,'https:');
-   if(!image||seenImages.has(image))return;
-   seenImages.add(image);
+   if(!image)return;
    const thumbs=im.thumbnails||{};
    const thumb=String(thumbs['500']||thumbs['1200']||thumbs.large||thumbs['250']||image).replace(/^http:/i,'https:');
    const page=String(data.release||'').trim()||(kind==='group'?'https://musicbrainz.org/release-group/'+item.gid:'https://musicbrainz.org/release/'+item.id);
-   const entry={
+   entries.push({
     key:image,url:image,thumb,title:item.album||item.title||'Booklet',
-    album:item.album||item.title||'',year:item.year||'',country:item.country||'',
-    label:item.label||'',sub:['Booklet',item.year,item.country,item.label,kind==='group'?'Release-group booklet':'Release booklet'].filter(Boolean).join(' · '),
+    album:item.album||item.title||'',year:item.year||String(item.date||'').slice(0,4),country:item.country||'',
+    label:item.label||'',sub:['Booklet',item.year||String(item.date||'').slice(0,4),item.country,item.label,kind==='group'?'Release-group booklet':'Release booklet'].filter(Boolean).join(' · '),
     page,booklet:true,releaseId:item.id||'',releaseGroupId:item.gid||''
-   };
-   if(maxItems>0&&items.length>=maxItems)overflowItems.push(entry);
-   else{items.push(entry);added++}
+   });
   });
-  return added;
+  return entries;
  }
  async function request(url,item,kind){
   let data=null,lastError=null;
@@ -859,16 +856,30 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
   done++;
   if(kind==='release'&&item?.id&&(data||String(lastError?.message||lastError).includes('HTTP 404')))checkedReleaseIds.add(item.id);
   secondaryProgress('Checking booklet scans only… '+done+'/'+(uniqueGroups.size+uniqueReleases.size)+' checked');
-  if(data)return addImages(data,item,kind);
+  if(data)return collectImages(data,item,kind);
   if(lastError&&!String(lastError?.message||lastError).includes('HTTP 404'))failed++;
-  return 0;
+  return [];
  }
  const tasks=[
   ...[...uniqueGroups.values()].map(item=>({url:'https://coverartarchive.org/release-group/'+item.gid,item,kind:'group'})),
   ...[...uniqueReleases.values()].map(item=>({url:'https://coverartarchive.org/release/'+item.id,item,kind:'release'}))
  ];
+ const normalizedDate=value=>{
+  const match=String(value||'').match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
+  return match?match[1]+'-'+(match[2]||'01')+'-'+(match[3]||'01'):'9999-99-99';
+ };
+ const taskDate=task=>task.kind==='release'
+  ?normalizedDate(task.item.date||task.item.year)
+  :normalizedDate(task.item.firstReleaseDate||task.item['first-release-date']||task.item.date||task.item.year);
+ // Always scan the earliest edition first, regardless of MusicBrainz API response order.
+ tasks.sort((a,b)=>
+  taskDate(a).localeCompare(taskDate(b))||
+  String(a.item.country||'').localeCompare(String(b.item.country||''))||
+  String(a.item.id||a.item.gid||'').localeCompare(String(b.item.id||b.item.gid||''))
+ );
  const total=tasks.length,MAX_CONCURRENT=3,START_GAP_MS=250;
  let nextTask=0,nextStartAt=0;
+ const orderedResults=new Array(total);
  secondaryProgress('Checking booklet scans only… 0/'+total+' checked ('+Math.min(MAX_CONCURRENT,total)+' parallel)');
  async function worker(){
   while(true){
@@ -879,10 +890,20 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
    const wait=startAt-Date.now();
    if(wait>0)await sleep(wait);
    const task=tasks[index];
-   await request(task.url,task.item,task.kind);
+   // Store by sorted task index. Network completion order must not change display order.
+   orderedResults[index]=await request(task.url,task.item,task.kind);
   }
  }
  await Promise.all(Array.from({length:Math.min(MAX_CONCURRENT,total)},()=>worker()));
+ orderedResults.forEach(entries=>{
+  (entries||[]).forEach(entry=>{
+   const key=String(entry.key||entry.url||'').trim();
+   if(!key||seenImages.has(key))return;
+   seenImages.add(key);
+   if(maxItems>0&&items.length>=maxItems)overflowItems.push(entry);
+   else items.push(entry);
+  });
+ });
  return{items,overflowItems,checkedReleaseIds:[...checkedReleaseIds],failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size};
 }
 function extractDcardImageUrls(raw,doc=null){
