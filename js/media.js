@@ -430,6 +430,7 @@ function lyricTextFromLooseText(raw,track=''){
  const header=/^(?:official\s+)?(?:lyrics?|song lyrics|paroles?|letras?|letra|lirik(?:\s+lagu)?|şarkı sözleri|가사|歌詞|歌词|गीत)(?:\s*[:：-].*)?$/i;
  const isLyricsHeader=s=>header.test(cleanHeadingLine(s));
  const credits=/^(?:söz(?:ler)?(?:\s*(?:&|and)\s*müzik)?|müzik|music|song|track|singer|vocals?|vokal(?:ler)?|geri vokal|backing vocals?|composer|besteci|lyricist|written by|songwriter|album|movie|label|producer|produced by|gitar|bas gitar|guitar|bass(?: guitar)?|davul|drums?|percussion|keyboard|piano|mix(?:ing)?|mastering|arrang(?:ed|ement)?|kapak|cover(?: art)?|artwork|camera|kamera|director|recorded by|publisher|management|booking|contact|klip|yönetmen|fotoğraf|ışık|kurgu|edit|cast|oyuncu|starring)\s*(?:&\s*[^:：]+)?\s*[:：]/i;
+ const metadataFooter=/^(?:release(?:\s+date)?|released|tags?|keywords?|hashtags?|video tags?)\s*(?:[:：]|$)/i;
  const footer=/^(?:#|[©℗]|copyright|all rights reserved|provided to youtube|subscribe|follow|stream|listen|buy|download|available on|connect with|abone|takip|booking|contact|instagram|facebook|twitter|tiktok|spotify|youtube channel|join our|join the|discord|want to get featured|share and tag|hit subscribe|find us on|link in bio|get tickets|whatsapp|mailing list|newsletter|cell\s*:|email\s*:|store\s*:|lyric video for\b|music video by\b|official (?:music )?video by\b)/i;
  const promo=/\b(?:join (?:our|the)|discord|community|request your|favourite songs|favorite songs|meet other singers|brand new game|bigger, bolder|hit the beta|sign up|drop the tracks|drop the vocals|duet with us|tiktok|want to get featured|share and tag us|curated playlists|hit subscribe|subscribe|follow us|find us on|get tickets|buy tickets|shop exclusive|exclusive vinyl|whatsapp|mailing list|newsletter|link in bio)\b/i;
  const nonEmpty=arr=>arr.filter(x=>x&&x.trim()).length;
@@ -446,7 +447,7 @@ function lyricTextFromLooseText(raw,track=''){
  for(let i=start;i<lines.length;i++){
   const line=lines[i];
   if(!line)continue;
-  if(footer.test(cleanHeadingLine(line))||promo.test(line))break;
+  if(metadataFooter.test(cleanHeadingLine(line))||footer.test(cleanHeadingLine(line))||promo.test(line))break;
   if(isLyricsHeader(line)||credits.test(cleanHeadingLine(line)))continue;
   if(/^https?:\/\//i.test(line)||/www\./i.test(line))continue;
   if(isTitleLine(line)&&nonEmpty(out)===0)continue;
