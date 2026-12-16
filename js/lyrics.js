@@ -15,10 +15,7 @@ async function lrclibSearch(track,artist){
     const key=String(row.id||norm((row.trackName||row.name)+' '+row.artistName));
     if(!found.has(key))found.set(key,row);
    });
-   const good=[...found.values()].some(row=>
-    (norm(row.trackName||row.name)===norm(track)||norm(row.trackName||row.name).includes(norm(track))||norm(track).includes(norm(row.trackName||row.name)))&&
-    artistNameMatchScore(row.artistName,artist)>=82
-   );
+   const good=[...found.values()].some(row=>titleEquivalent(track,row.trackName||row.name||'')&&artistCreditMatchScore(row.artistName,artist,true)>=95);
    if(good)break;
   }catch(error){errors.push(error)}
  }
@@ -26,17 +23,18 @@ async function lrclibSearch(track,artist){
  const liveTerms=/\b(live|concert|unplugged|acoustic session|demo|bootleg|karaoke|rehearsal|soundcheck)\b/i;
  const alternateTerms=/\b(remix|radio edit|edit version|sped up|slowed|reverb|nightcore|instrumental|cover version)\b/i;
  const ranked=[...found.values()].map(x=>{
-  const tn=norm(x.trackName||x.name),an=norm(x.artistName),album=String(x.albumName||'');
-  const versionText=(String(x.trackName||'')+' '+album);
+  const trackName=String(x.trackName||x.name||''),tn=norm(trackName),album=String(x.albumName||'');
+  const exactTrack=tn===norm(track),trackMatch=titleEquivalent(track,trackName);
+  const versionText=(trackName+' '+album);
   const isLive=liveTerms.test(versionText),isAlternate=alternateTerms.test(versionText);
   const normalAlbum=isUsableAlbumTitle(album,'',false)&&!isLive&&!isAlternate;
   const studioAlbumSynced=normalAlbum&&!!x.syncedLyrics;
   const koreanLyrics=hasHangulText([x.trackName,x.plainLyrics,x.syncedLyrics].filter(Boolean).join(' '));
   const wordSynced=x.hasWordSync===true||x.hasWordSync===1||String(x.hasWordSync).toLowerCase()==='true';
-  const aliasScore=artistNameMatchScore(an,artist);
+  const aliasScore=artistCreditMatchScore(x.artistName,artist,true);
   let score=0;
-  if(tn===norm(track))score+=160;else if(tn.includes(norm(track))||norm(track).includes(tn))score+=35;
-  if(aliasScore>=95)score+=120;else if(aliasScore>=82)score+=95;else if(aliasScore>=70)score+=70;
+  if(exactTrack)score+=160;else if(trackMatch)score+=130;
+  if(aliasScore>=95)score+=120;
   if(x.syncedLyrics)score+=180;
   if(wordSynced)score+=35;
   if(x.plainLyrics)score+=12;
@@ -47,15 +45,16 @@ async function lrclibSearch(track,artist){
   if(isLive)score-=650;
   if(isAlternate)score-=360;
   if(x.instrumental)score-=180;
-  return{...x,_score:score,_exactTrack:tn===norm(track),_exactArtist:aliasScore>=95,_trackMatch:tn===norm(track)||tn.includes(norm(track))||norm(track).includes(tn),_artistMatch:aliasScore>=70,_artistMatchScore:aliasScore,_hasAlbum:isUsableAlbumTitle(album,'',false),_isLive:isLive,_isAlternate:isAlternate,_studioAlbumSynced:studioAlbumSynced,_isKoreanLyrics:koreanLyrics,_wordSynced:wordSynced};
+  return{...x,_score:score,_exactTrack:exactTrack,_exactArtist:aliasScore>=95,_trackMatch:trackMatch,_artistMatch:aliasScore>=95,_artistMatchScore:aliasScore,_hasAlbum:isUsableAlbumTitle(album,'',false),_isLive:isLive,_isAlternate:isAlternate,_studioAlbumSynced:studioAlbumSynced,_isKoreanLyrics:koreanLyrics,_wordSynced:wordSynced};
  });
- const koreanWordSynced=ranked.filter(x=>x._isKoreanLyrics&&x._wordSynced&&x._trackMatch&&x._artistMatch&&!x._isLive&&!x._isAlternate&&!x.instrumental);
+ const accepted=ranked.filter(x=>x._trackMatch&&x._artistMatch);
+ const koreanWordSynced=accepted.filter(x=>x._isKoreanLyrics&&x._wordSynced&&!x._isLive&&!x._isAlternate&&!x.instrumental);
  const koreanAlbumWordSynced=koreanWordSynced.filter(x=>x._hasAlbum);
- const koreanSynced=ranked.filter(x=>x._isKoreanLyrics&&x.syncedLyrics&&x._trackMatch&&x._artistMatch&&!x._isLive&&!x._isAlternate&&!x.instrumental);
+ const koreanSynced=accepted.filter(x=>x._isKoreanLyrics&&x.syncedLyrics&&!x._isLive&&!x._isAlternate&&!x.instrumental);
  const koreanAlbumSynced=koreanSynced.filter(x=>x._hasAlbum);
- const studioSynced=ranked.filter(x=>x._studioAlbumSynced&&x._trackMatch&&x._artistMatch);
- const regularSynced=ranked.filter(x=>x.syncedLyrics&&!x._isLive&&!x._isAlternate&&x._trackMatch&&x._artistMatch);
- const preferred=koreanAlbumWordSynced.length?koreanAlbumWordSynced:koreanWordSynced.length?koreanWordSynced:koreanAlbumSynced.length?koreanAlbumSynced:koreanSynced.length?koreanSynced:studioSynced.length?studioSynced:regularSynced.length?regularSynced:ranked;
+ const studioSynced=accepted.filter(x=>x._studioAlbumSynced);
+ const regularSynced=accepted.filter(x=>x.syncedLyrics&&!x._isLive&&!x._isAlternate);
+ const preferred=koreanAlbumWordSynced.length?koreanAlbumWordSynced:koreanWordSynced.length?koreanWordSynced:koreanAlbumSynced.length?koreanAlbumSynced:koreanSynced.length?koreanSynced:studioSynced.length?studioSynced:regularSynced.length?regularSynced:accepted;
  return preferred.sort((a,b)=>b._score-a._score||Number(!!b._wordSynced)-Number(!!a._wordSynced)||Number(!!b.syncedLyrics)-Number(!!a.syncedLyrics)||Number(!!b.albumName)-Number(!!a.albumName));
 }
 function bestLrclib(rows){return Array.isArray(rows)&&rows.length?rows[0]:null}

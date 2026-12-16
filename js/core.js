@@ -68,6 +68,17 @@ languageSelect.addEventListener('change',()=>store.set('vbf_language',languageSe
 const ok=u=>/^https?:\/\//i.test(u||'')?u:'';
 const norm=s=>(s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const searchFold=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/\u0307/g,'').replace(/\s+/g,' ').trim();
+function titleIdentityParts(value){
+ const normalized=searchFold(value).replace(/[‘’′ʼ]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/\s+/g,' ').trim();
+ if(!normalized)return{base:'',qualifier:''};
+ const stripQuotes=text=>text.length>=2&&['"','“','”'].includes(text[0])&&['"','“','”'].includes(text[text.length-1])?text.slice(1,-1).trim():text;
+ const bracket=normalized.match(/^(.+?)\s*(?:\(([^()\[\]]+)\)|\[([^\[\]()]+)\])$/);
+ if(bracket){const base=norm(stripQuotes(bracket[1]));const qualifier=norm(bracket[2]||bracket[3]||'');if(base&&qualifier)return{base,qualifier}}
+ const dash=normalized.lastIndexOf(' - ');
+ if(dash>0){const base=norm(stripQuotes(normalized.slice(0,dash).trim()));const qualifier=norm(normalized.slice(dash+3).trim());if(base&&qualifier)return{base,qualifier}}
+ return{base:norm(stripQuotes(normalized)),qualifier:''};
+}
+function titleEquivalent(left,right){const a=titleIdentityParts(left),b=titleIdentityParts(right);return !!a.base&&a.base===b.base&&a.qualifier===b.qualifier}
 let activeSearch={track:'',artist:'',albums:[],albumNames:[]},activeLrclibSyncedLyrics='',mbLast=0;
 const status=t=>{if(runningSearch?.stopped)return;$('#status').textContent=t};
 function secondaryProgress(t){if(runningSearch?.stopped)return;const el=$('#secondaryStatus');if(el)el.textContent=t;else status(t)}
