@@ -87,8 +87,9 @@ async function run(){
    fr:'Adding Paroles.net for French lyrics…'
   };
   if(regionalStatus[language])status(regionalStatus[language]);
+  const regionalResults=[];
   if(language!=='pt'&&language!=='es'){
-   const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]);
+   regionalResults.push(...await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]));
    assertSearchActive(session);
    const regionalBox=renderAdditionalLyrics(regionalResults,[]);
    if(regionalBox)additionalLyricsSlot.appendChild(regionalBox);
