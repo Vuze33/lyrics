@@ -14,13 +14,16 @@ async function run(){
  const out=$('#out');out.replaceChildren();activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};activeLrclibSyncedLyrics='';
  try{
   assertSearchActive(session);
-  status('Resolving artist name and aliases…');
-  activeSearch.artistIdentity=await resolveArtistIdentity(queryArtist).catch(error=>{if(session.stopped)throw error;return{id:'',canonical:artist,names:[artist],aliases:[]}});
+  const additionalLyricsSearchPromise=searchAdditionalLyrics(queryTrack,queryArtist,language)
+   .catch(error=>({box:null,lyrics:[],results:[],checks:[],geniusRows:[],error}));
+  status('Resolving artist, LRCLIB and primary lyric sources…');
+  const artistIdentityPromise=resolveArtistIdentity(queryArtist)
+   .catch(error=>({id:'',canonical:artist,names:[artist],aliases:[]}));
+  const lrclibPromise=lrclibSearch(queryTrack,queryArtist).catch(error=>({error}));
+  const [artistIdentity,lrclibResult]=await Promise.all([artistIdentityPromise,lrclibPromise]);
   assertSearchActive(session);
+  activeSearch.artistIdentity=artistIdentity||{id:'',canonical:artist,names:[artist],aliases:[]};
   activeSearch.artistNames=activeSearch.artistIdentity?.names?.length?activeSearch.artistIdentity.names:[artist];
-  status('Searching LRCLIB…');
-  const lrclibResult=await lrclibSearch(queryTrack,queryArtist).catch(error=>{if(session.stopped)throw error;return{error}});
-  assertSearchActive(session);
   const lyricRows=Array.isArray(lrclibResult)?lrclibResult:[];
   const selectedLyric=bestLrclib(lyricRows);
   activeLrclibSyncedLyrics=String(selectedLyric?.syncedLyrics||'');
@@ -28,13 +31,13 @@ async function run(){
   if(lrclibResult?.error)out.appendChild(E('div','note','LRCLIB could not be reached: '+(lrclibResult.error.message||'request failed')+'. Other lyric sources will still be searched.'));
 
   const additionalLyricsSlot=E('section');additionalLyricsSlot.id='additionalLyricsSlot';out.appendChild(additionalLyricsSlot);
-  const additionalLyricsPromise=searchAdditionalLyrics(queryTrack,queryArtist,language).then(result=>{
-   assertSearchActive(session);
-   if(result.box)additionalLyricsSlot.appendChild(result.box);
+  const additionalLyricsPromise=additionalLyricsSearchPromise.then(result=>{
+   if(!session.stopped&&result.box)additionalLyricsSlot.appendChild(result.box);
    return result;
-  }).catch(error=>{
+  });
+  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
    if(session.stopped)throw error;
-   return{box:null,lyrics:[],results:[],checks:[],geniusRows:[]};
+   return{error};
   });
   const youtubeSlot=E('section');youtubeSlot.id='youtubeResultsSlot';out.appendChild(youtubeSlot);
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
@@ -42,9 +45,6 @@ async function run(){
 
 
 
-  status('Searching Genius, Letras and primary lyric sources…');
-  const additionalLyrics=await additionalLyricsPromise;
-  assertSearchActive(session);
   let regionalLyricsPromise=null;
   if(language==='pt'||language==='es'){
    status('Primary lyric sources finished. Searching CifraClub…');
@@ -89,17 +89,12 @@ async function run(){
    if(regionalBox)additionalLyricsSlot.appendChild(regionalBox);
   }
 
-  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
-   if(session.stopped)throw error;
-   return{error};
-  });
-
   const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and editions'));
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing booklet scan lookup…';
   const extraResults=E('div');extraResults.id='secondaryResults';extra.append(progress,extraResults);out.appendChild(extra);
   const appendExtra=node=>{if(node)extraResults.appendChild(node)};
   secondaryProgress('Searching MusicBrainz releases…');
-  const mbResult=await mbPromise;
+  const [mbResult,additionalLyrics]=await Promise.all([mbPromise,additionalLyricsPromise]);
   assertSearchActive(session);
   const mbData=mbResult?.error?{...mbResult,all:[],vinyl:[]}:mbResult;
   let musicBrainzBookletsFound=false;
@@ -305,8 +300,28 @@ async function run(){
    secondaryProgress('No regional collector archive list is configured for '+languageLabel+'.');
   }
 
+
+  if(language==='en'||language==='ko'){
+   secondaryProgress('Searching English and Korean YouTube album unboxings…');
+   let unboxings=null;
+   try{
+    unboxings=await findUnboxings(
+     [...(selectedLyric?.albumName?[{album:selectedLyric.albumName}]:[]),...activeSearch.albums],
+     queryArtist,queryTrack,language
+    );
+    assertSearchActive(session);
+   }catch(error){
+    if(session.stopped)throw error;
+    const box=E('section');
+    box.appendChild(H2('Album unboxings · YouTube'));
+    box.appendChild(E('div','note','YouTube unboxing search failed: '+(error.message||'request failed')));
+    unboxings=box;
+   }
+   appendExtra(unboxings);
+  }
+
   if(!musicBrainzBookletsFound&&(activeSearch.albums.length||queryTrack)){
-   secondaryProgress('Searching artwork for the matched album titles…');
+   secondaryProgress('Searching Discogs album artwork (final step)…');
    let discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error:null};
    try{
     discogsResult=await findDiscogsAlbumArtwork(queryArtist,activeSearch.albums,queryTrack);
@@ -330,28 +345,9 @@ async function run(){
       :'Discogs ran '+discogsResult.queryCount+' title searches but found no release-page links.';
     section.appendChild(note);
    }
-   bookletSlot.appendChild(section);
+   appendExtra(section);
   }
 
-
-  if(language==='en'||language==='ko'){
-   secondaryProgress('Searching English and Korean YouTube album unboxings…');
-   let unboxings=null;
-   try{
-    unboxings=await findUnboxings(
-     [...(selectedLyric?.albumName?[{album:selectedLyric.albumName}]:[]),...activeSearch.albums],
-     queryArtist,queryTrack,language
-    );
-    assertSearchActive(session);
-   }catch(error){
-    if(session.stopped)throw error;
-    const box=E('section');
-    box.appendChild(H2('Album unboxings · YouTube'));
-    box.appendChild(E('div','note','YouTube unboxing search failed: '+(error.message||'request failed')));
-    unboxings=box;
-   }
-   appendExtra(unboxings);
-  }
   if(!extraResults.childElementCount)extra.remove();
   progress.textContent='';
   status('');

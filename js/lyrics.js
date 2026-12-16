@@ -236,20 +236,42 @@ async function fetchLetrasMusPage(url){
  throw new Error(failures.join(' | ').slice(0,240)||'Letras.mus.br page was not readable.');
 }
 
+async function fetchFirstSuccessfulText(attempts,minLength=80,failureLabel='Source page was not readable.'){
+ const controller=new AbortController();
+ const searchSignal=runningSearch?.controller?.signal||null;
+ const abortSearch=()=>controller.abort();
+ if(searchSignal){
+  if(searchSignal.aborted)controller.abort();
+  else searchSignal.addEventListener('abort',abortSearch,{once:true});
+ }
+ const failures=[];
+ try{
+  const tasks=attempts.map(async attempt=>{
+   try{
+    const body=await fetchText(attempt.url,{...(attempt.opts||{}),signal:controller.signal},attempt.timeout);
+    if(body&&body.trim().length>minLength)return body;
+    throw new Error('empty response');
+   }catch(error){
+    if(error?.name!=='AbortError'&&error?.message!=='Search stopped'){
+     failures.push((attempt.name||'Request')+': '+(error?.message||String(error)));
+    }
+    throw error;
+   }
+  });
+  return await Promise.any(tasks);
+ }catch(error){
+  throw new Error(failures.join(' | ').slice(0,260)||failureLabel);
+ }finally{
+  controller.abort();
+  if(searchSignal)searchSignal.removeEventListener('abort',abortSearch);
+ }
+}
 async function fetchMusicaComReaderPage(url){
  const attempts=[
   {name:'Jina Reader HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'15'}},timeout:18000},
   {name:'Jina Reader Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},timeout:18000}
  ];
- const failures=[];
- for(const attempt of attempts){
-  try{
-   const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);
-   if(body&&body.trim().length>80)return body;
-   failures.push(attempt.name+': empty response');
-  }catch(error){failures.push(attempt.name+': '+(error?.message||String(error)))}
- }
- throw new Error(failures.join(' | ').slice(0,220)||'Musica.com Reader request failed.');
+ return fetchFirstSuccessfulText(attempts,80,'Musica.com Reader request failed.');
 }
 
 async function fetchLetrasComPage(url){
@@ -259,15 +281,7 @@ async function fetchLetrasComPage(url){
   {name:'Jina Reader Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},timeout:18000},
   {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000}
  ];
- const failures=[];
- for(const attempt of attempts){
-  try{
-   const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);
-   if(body&&body.trim().length>100)return body;
-   failures.push(attempt.name+': empty response');
-  }catch(error){failures.push(attempt.name+': '+(error?.message||String(error)))}
- }
- throw new Error(failures.join(' | ').slice(0,240)||'Letras.com page was not readable.');
+ return fetchFirstSuccessfulText(attempts,100,'Letras.com page was not readable.');
 }
 async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPage=null,options={}){
  const found=new Map();
@@ -620,12 +634,16 @@ async function musicaComFetchVariants(url,timeout=12000){
   seen.add(key);
   pages.push({body:text,source,url});
  };
- try{add(await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8000),'direct')}
- catch(error){lyricDiag('Musica.com','Direct request failed',error)}
- try{add(await fetchMusicaComReaderPage(url),'Jina Reader HTML/Markdown')}
- catch(error){lyricDiag('Musica.com','Jina Reader request failed',error)}
- try{add(await fetchText('https://proxy.cors.dev/'+url,{headers:{Accept:'text/html,application/xhtml+xml'}},timeout),'CORS proxy HTML')}
- catch(error){lyricDiag('Musica.com','CORS proxy request failed',error)}
+ const settled=await Promise.allSettled([
+  fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8000),
+  fetchMusicaComReaderPage(url),
+  fetchText('https://proxy.cors.dev/'+url,{headers:{Accept:'text/html,application/xhtml+xml'}},timeout)
+ ]);
+ const labels=['direct','Jina Reader HTML/Markdown','CORS proxy HTML'];
+ settled.forEach((result,index)=>{
+  if(result.status==='fulfilled')add(result.value,labels[index]);
+  else if(result.reason?.name!=='AbortError')lyricDiag('Musica.com',labels[index]+' request failed',result.reason);
+ });
  return pages;
 }
 function musicaComExtractLinks(raw,baseUrl){
@@ -718,14 +736,21 @@ async function musicaComFetchRequestVariants(request,timeout=14000){
   seen.add(key);
   pages.push({body:text,source,url:request.url});
  };
- try{add(await fetchText(request.url,request.opts||{},8000),'native form request')}
- catch(error){lyricDiag('Musica.com','Native search form request failed',error)}
+ const tasks=[
+  fetchText(request.url,request.opts||{},8000)
+ ];
+ const labels=['native form request'];
  if((request.opts?.method||'GET').toUpperCase()==='GET'){
-  try{add(await fetchMusicaComReaderPage(request.url),'Jina Reader HTML/Markdown form request')}
-  catch(error){lyricDiag('Musica.com','Jina Reader form request failed',error)}
-  try{add(await fetchText('https://proxy.cors.dev/'+request.url,{headers:{Accept:'text/html,application/xhtml+xml'}},timeout),'CORS proxy HTML form request')}
-  catch(error){lyricDiag('Musica.com','CORS proxy form request failed',error)}
+  tasks.push(fetchMusicaComReaderPage(request.url));
+  labels.push('Jina Reader HTML/Markdown form request');
+  tasks.push(fetchText('https://proxy.cors.dev/'+request.url,{headers:{Accept:'text/html,application/xhtml+xml'}},timeout));
+  labels.push('CORS proxy HTML form request');
  }
+ const settled=await Promise.allSettled(tasks);
+ settled.forEach((result,index)=>{
+  if(result.status==='fulfilled')add(result.value,labels[index]);
+  else if(result.reason?.name!=='AbortError')lyricDiag('Musica.com',labels[index]+' failed',result.reason);
+ });
  return pages;
 }
 function musicaComCandidateList(raw,baseUrl,track,artist){
@@ -1020,10 +1045,14 @@ async function geniusPageVariants(url){
   if(seen.has(key))return;
   seen.add(key);pages.push({body:text,source,url});
  };
- try{add(await fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8500),'direct page')}
- catch(error){lyricDiag('Genius','Direct lyrics page request failed',error)}
- try{add(await fetchText('https://proxy.cors.dev/'+url,{headers:{Accept:'text/html,application/xhtml+xml'}},14000),'CORS proxy raw HTML')}
- catch(error){lyricDiag('Genius','CORS proxy HTML request failed',error)}
+ const settled=await Promise.allSettled([
+  fetchText(url,{headers:{Accept:'text/html,application/xhtml+xml'}},8500),
+  fetchText('https://proxy.cors.dev/'+url,{headers:{Accept:'text/html,application/xhtml+xml'}},14000)
+ ]);
+ if(settled[0].status==='fulfilled')add(settled[0].value,'direct page');
+ else if(settled[0].reason?.name!=='AbortError')lyricDiag('Genius','Direct lyrics page request failed',settled[0].reason);
+ if(settled[1].status==='fulfilled')add(settled[1].value,'CORS proxy raw HTML');
+ else if(settled[1].reason?.name!=='AbortError')lyricDiag('Genius','CORS proxy HTML request failed',settled[1].reason);
  return pages;
 }
 async function geniusLyricsSearch(track,artist){
