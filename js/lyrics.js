@@ -2089,6 +2089,9 @@ async function cifraClubArtistListingCandidates(artist,trackNames,language='pt')
      if(exploreBody)scanBody(exploreBody,exploreUrl);
     }
    }
+   const allSongsUrl=origin+'/'+artistSlug+'/musicas.html';
+   const allSongsBody=await readPage(allSongsUrl);
+   if(allSongsBody)scanBody(allSongsBody,allSongsUrl);
    if(found.size)break;
   }
   if(found.size)break;
