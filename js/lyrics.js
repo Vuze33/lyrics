@@ -274,14 +274,61 @@ async function fetchMusicaComReaderPage(url){
  return fetchFirstSuccessfulText(attempts,80,'Musica.com Reader request failed.');
 }
 
-async function fetchLetrasComPage(url){
+async function fetchLetrasComPage(url,track=''){
  const attempts=[
   {name:'direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:7000},
   {name:'Jina Reader HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'15'}},timeout:18000},
   {name:'Jina Reader Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},timeout:18000},
   {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000}
  ];
- return fetchFirstSuccessfulText(attempts,100,'Letras.com page was not readable.');
+ const controller=new AbortController();
+ const searchSignal=runningSearch?.controller?.signal||null;
+ const abortSearch=()=>controller.abort();
+ if(searchSignal){
+  if(searchSignal.aborted)controller.abort();
+  else searchSignal.addEventListener('abort',abortSearch,{once:true});
+ }
+ const failures=[];
+ let remaining=attempts.length,completed=false,best=null,resolveWinner;
+ const winnerPromise=new Promise(resolve=>{resolveWinner=resolve});
+ const tasks=attempts.map(async attempt=>{
+  try{
+   const body=await fetchText(attempt.url,{...(attempt.opts||{}),signal:controller.signal},attempt.timeout);
+   if(!body||body.trim().length<=100)throw new Error('empty response');
+   const extracted=extractLetrasComLyrics(body)||extractLyricsFromHtml(body)||extractLyricsFromReaderText(body,track);
+   const lineCount=String(extracted||'').split(/\\r?\\n/).filter(Boolean).length;
+   const hasLyrics=String(extracted||'').length>=60&&lineCount>=4;
+   const markerScore=/cnt-letra|lyric-original|itemprop=["']lyrics|data-testid=["']lyrics/i.test(body)?1000:0;
+   const score=(hasLyrics?10000:markerScore)+Math.min(body.length,100000)/100000+Math.min(lineCount,100)*10+Math.min(String(extracted||'').length,10000)/1000;
+   const candidate={body,score,hasLyrics,source:attempt.name};
+   if(!best||candidate.score>best.score)best=candidate;
+   if(hasLyrics&&!completed){
+    completed=true;
+    resolveWinner(candidate);
+   }
+  }catch(error){
+   if(error?.name!=='AbortError'&&error?.message!=='Search stopped'){
+    failures.push(attempt.name+': '+(error?.message||String(error)));
+   }
+  }finally{
+   remaining--;
+   if(remaining===0&&!completed){
+    completed=true;
+    resolveWinner(best);
+   }
+  }
+ });
+ try{
+  const winner=await winnerPromise;
+  if(searchSignal?.aborted){const stopped=new Error('Search stopped');stopped.name='AbortError';throw stopped}
+  controller.abort();
+  await Promise.allSettled(tasks);
+  if(!winner)throw new Error(failures.join(' | ').slice(0,260)||'Letras.com page was not readable.');
+  return winner.body;
+ }finally{
+  controller.abort();
+  if(searchSignal)searchSignal.removeEventListener('abort',abortSearch);
+ }
 }
 async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPage=null,options={}){
  const found=new Map();
@@ -345,7 +392,7 @@ async function letrasComIndexedSearch(track,artist){
  let lastError=null;
  for(const url of urls){
   try{
-   const page=await fetchLetrasComPage(url.href);
+   const page=await fetchLetrasComPage(url.href,track);
    const doc=new DOMParser().parseFromString(page,'text/html');
    const heading=providerTextClean(doc.querySelector('div.cnt-head_title h1')?.textContent||doc.querySelector('h1')?.textContent||doc.querySelector('meta[property="og:title"]')?.content||doc.querySelector('title')?.textContent||track);
    const parts=heading.split(/\s+[-–—|]\s+(?:Letra|Lyrics?)\s+[-–—|]\s+/i);
@@ -550,7 +597,7 @@ async function letrasComSearch(track,artist){
   const url='https://www.letras.com/'+lyricsSlug(searchArtist)+'/'+lyricsSlug(track)+'/';
   lyricDiag('Letras.com','Fetching lyric page for '+searchArtist);
   try{
-   const page=await fetchLetrasComPage(url);
+   const page=await fetchLetrasComPage(url,track);
    const doc=new DOMParser().parseFromString(page,'text/html');
    const heading=providerTextClean(doc.querySelector('div.cnt-head_title h1')?.textContent||doc.querySelector('h1')?.textContent||doc.querySelector('meta[property="og:title"]')?.content||doc.querySelector('title')?.textContent||track);
    const parts=heading.split(/\s+[-–—|]\s+(?:Letra|Lyrics?)\s+[-–—|]\s+/i);
