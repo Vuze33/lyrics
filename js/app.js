@@ -130,6 +130,7 @@ async function run(){
   secondaryProgress('Preparing the first 40 MusicBrainz booklet candidates…');
   const scannedGroupIds=new Set();
   let bookletHeading=null,bookletGrid=null,bookletTotal=0;
+  const displayedBookletKeys=new Set();
   const getBookletCandidates=()=>{
    const preferredAlbumNames=activeSearch.albums.map(x=>norm(x.album)).filter(Boolean);
    const preferredGroupIds=new Set(activeSearch.albums.map(x=>x.gid||x.id).filter(Boolean));
@@ -172,8 +173,15 @@ async function run(){
      bookletSlot.appendChild(bookletHeading);
      bookletGrid=E('div','grid');bookletSlot.appendChild(bookletGrid);
     }
-    result.items.forEach(item=>bookletGrid.appendChild(bookletCard(item)));
-    bookletTotal+=result.items.length;
+    let added=0;
+    result.items.forEach(item=>{
+     const key=String(item.key||item.url||'').trim();
+     if(key&&displayedBookletKeys.has(key))return;
+     if(key)displayedBookletKeys.add(key);
+     bookletGrid.appendChild(bookletCard(item));
+     added++;
+    });
+    bookletTotal+=added;
     bookletHeading.querySelector('h2').textContent='Booklet scans · Cover Art Archive ('+bookletTotal+')';
     musicBrainzBookletsFound=true;
    }

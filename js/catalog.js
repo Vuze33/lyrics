@@ -721,7 +721,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
   if(g.id)addGroup({gid:g.id,album:g.title||r.title,primaryType:g['primary-type']||'',year:String(r.date||'').slice(0,4)});
  });
  const singles=[...groupMap.values()].filter(g=>/^(single|ep)$/i.test(g.primaryType||''));
- const relatedSingles=singles.slice(0,8);
+ const relatedSingles=allMatches?singles.slice(0,3):singles.slice(0,8);
  for(const single of relatedSingles){
   try{
    const detail=await mb('release-group/'+single.gid+'?inc=release-group-rels');
