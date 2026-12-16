@@ -723,6 +723,31 @@ function musicaComPageTitleAndArtist(page,fallbackTitle,fallbackArtist){
  return{title,artist};
 }
 
+
+async function musicaComIndexedSearch(track,artist){
+ const queries=[
+  'site:musica.com/letras.asp "'+track+'" "'+artist+'"',
+  'site:musica.com "'+track+'" "'+artist+'"'
+ ];
+ let lastError=null;
+ for(const query of queries){
+  const urls=await indexedLyricPageUrls(query,'musica.com',url=>/\/letras\.asp$/i.test(url.pathname)&&!!url.searchParams.get('letra'),8);
+  for(const url of urls){
+   try{
+    const pages=await musicaComFetchVariants(url.href,14000);
+    for(const page of pages){
+     const meta=musicaComPageTitleAndArtist(page.body,track,artist);
+     if(matchScore(meta.title,meta.artist||artist,track,artist)<145)continue;
+     const lyrics=normalizeCopyText(extractMusicaComLyrics(page.body)||extractLyricsFromReaderText(page.body,meta.title)||extractLyricsFromReaderText(page.body,track));
+     if(lyrics&&lyrics.length>=60)return{provider:'Musica.com',title:meta.title||track,artist:meta.artist||artist,url:url.href,lyrics,synced:false};
+    }
+   }catch(error){lastError=error}
+  }
+ }
+ if(lastError)lyricDiag('Musica.com','Indexed search fallback could not read a matching page',lastError);
+ return null;
+}
+
 async function musicaComSearch(track,artist){
  const query=String(track+' '+artist).trim();
  if(!query)return null;
