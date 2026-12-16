@@ -204,8 +204,8 @@ async function run(){
     note.textContent=discogsResult.error
      ?'Discogs artwork search could not be completed: '+(discogsResult.error.message||'request failed')
      :discogsResult.checked
-      ?'Discogs checked '+discogsResult.checked+' release page(s) across '+discogsResult.queryCount+' title searches, but found no matching album artwork.'
-      :'Discogs ran '+discogsResult.queryCount+' title searches, but no matching release pages were returned.';
+      ?'Discogs checked '+discogsResult.checked+' release page(s) from '+discogsResult.candidates+' result links across '+discogsResult.queryCount+' title searches. Artist matches: '+discogsResult.artistMatches+'; pages with tracklists: '+discogsResult.tracklists+'; tracklist matches: '+discogsResult.tracklistMatches+'; pages with images: '+discogsResult.imagePages+'.'
+      :'Discogs ran '+discogsResult.queryCount+' title searches but found no release-page links.';
     section.appendChild(note);
    }
    bookletSlot.appendChild(section);

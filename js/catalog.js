@@ -1318,9 +1318,13 @@ function discogsStructuredAlbum(doc){
 }
 function discogsPageTracklist(doc){
  const titles=[],seen=new Set();
- const rows=[...doc.querySelectorAll('tr[data-track-position], table.tracklist_odjYc tr, #tracklist tr')];
+ const rows=[...doc.querySelectorAll(
+  'tr[data-track-position], table[class*="tracklist"] tr, #tracklist tr, [data-track-position]'
+ )];
  rows.forEach(row=>{
-  const cell=row.querySelector('td[class*="trackTitle"], td:nth-child(3)');
+  const cell=row.matches('td[class*="trackTitle"]')
+   ?row
+   :row.querySelector('td[class*="trackTitle"], td:nth-child(3)');
   const title=String(cell?.textContent||'').replace(/\s+/g,' ').trim();
   const key=norm(title);
   if(title&&key&&!seen.has(key)){seen.add(key);titles.push(title)}
@@ -1338,45 +1342,73 @@ function discogsTracklistMatches(tracklist,track){
   return /^(?:remix|version|edit|radio|extended|acoustic|live|instrumental|remastered|feat|ft|featuring)\b/.test(suffix);
  });
 }
-function discogsPageMetadata(raw){
- const doc=new DOMParser().parseFromString(String(raw||''),'text/html');
+function discogsHeadingArtistAndAlbum(heading,artist,tracklist,track){
+ const source=String(heading||'').replace(/\s+/g,' ').trim();
+ const separators=[' - ',' – ',' — '];
+ const candidates=[];
+ separators.forEach(separator=>{
+  let from=0,index=-1;
+  while((index=source.indexOf(separator,from))>=0){
+   const artistPart=source.slice(0,index).trim();
+   const albumPart=source.slice(index+separator.length).trim();
+   if(artistPart&&albumPart){
+    const artistScore=artistNameMatchScore(artistPart,artist);
+    const trackMatch=discogsTracklistMatches(tracklist,track);
+    const titleMatch=artistTextSimilarity(albumPart,track)>=84;
+    candidates.push({artist:artistPart,album:albumPart,artistScore,trackMatch,titleMatch});
+   }
+   from=index+separator.length;
+  }
+ });
+ candidates.sort((a,b)=>
+  Number(b.trackMatch)-Number(a.trackMatch)||
+  Number(b.titleMatch)-Number(a.titleMatch)||
+  b.artistScore-a.artistScore
+ );
+ return candidates.find(item=>item.artistScore>=82)||null;
+}
+function discogsPageMetadata(raw,requestedArtist='',requestedAlbum='',track=''){
+ const source=String(raw||'');
+ const doc=new DOMParser().parseFromString(source,'text/html');
  const structured=discogsStructuredAlbum(doc)||{};
- const heading=String(doc.querySelector('main h1, h1')?.textContent||'').replace(/\s+/g,' ').trim();
- const artistLink=doc.querySelector('main h1 a[href*="/artist/"], h1 a[href*="/artist/"]');
- const linkedArtist=String(artistLink?.textContent||'').replace(/\s+/g,' ').trim();
- let headingAlbum=heading;
- if(linkedArtist){
-  const index=heading.toLowerCase().indexOf(linkedArtist.toLowerCase());
-  if(index>=0)headingAlbum=heading.slice(index+linkedArtist.length).replace(/^\s*[-–—:|]\s*/,'').trim();
- }else{
-  const parts=heading.match(/^(.+?)\s+[–—-]\s+(.+)$/);
-  if(parts){headingAlbum=parts[2].trim()}
- }
+ const headingNode=doc.querySelector('main h1, h1');
+ const heading=String(headingNode?.textContent||'').replace(/\s+/g,' ').trim();
+ const tracklist=discogsPageTracklist(doc);
+ const headingParts=discogsHeadingArtistAndAlbum(heading,requestedArtist,tracklist,track);
+ const linkedArtists=[...new Set(
+  [...(headingNode?.querySelectorAll('a[href*="/artist/"]')||[])]
+   .map(anchor=>String(anchor.textContent||'').replace(/\s+/g,' ').trim())
+   .filter(Boolean)
+ )];
  const artistValue=structured.byArtist;
  const structuredArtistRows=(Array.isArray(artistValue)?artistValue:[artistValue])
   .map(value=>typeof value==='string'?value:value?.name||'')
   .map(value=>String(value||'').replace(/\s+/g,' ').trim()).filter(Boolean);
  const artistNames=[],artistKeys=new Set();
- [...structuredArtistRows,linkedArtist].forEach(value=>{
-  const key=norm(value);
-  if(key&&!artistKeys.has(key)){artistKeys.add(key);artistNames.push(value)}
- });
+ const addArtist=value=>{
+  const name=String(value||'').replace(/\s+/g,' ').trim(),key=norm(name);
+  if(name&&key&&!artistKeys.has(key)){artistKeys.add(key);artistNames.push(name)}
+ };
+ if(structuredArtistRows.length)structuredArtistRows.forEach(addArtist);
+ else if(linkedArtists.length)linkedArtists.forEach(addArtist);
+ else if(headingParts?.artist)addArtist(headingParts.artist);
  const artist=artistNames.join(' & ');
  const openGraphTitle=String(doc.querySelector('meta[property="og:title"]')?.getAttribute('content')||'')
   .replace(/\s+[|–—-]\s+Discogs.*$/i,'').trim();
+ const headingAlbum=headingParts?.album||
+  (heading&&!artist?heading:'');
  const album=cleanAlbumTitle(String(
   structured.name||
-  (norm(headingAlbum)!==norm(artist)?headingAlbum:'')||
+  (headingAlbum&&norm(headingAlbum)!==norm(artist)?headingAlbum:'')||
   openGraphTitle||
   headingAlbum||''
  ).replace(/\s+[|–—-]\s+Discogs.*$/i,''));
  const date=String(structured.datePublished||doc.querySelector('time[datetime]')?.getAttribute('datetime')||'');
  const label=String(doc.querySelector('a[href*="/label/"]')?.textContent||'').replace(/\s+/g,' ').trim();
- const tracklist=discogsPageTracklist(doc);
- return{doc,album,artist,artists:artistNames,tracklist,year:date.slice(0,4),label};
+ return{doc,raw:source,heading,headingArtist:headingParts?.artist||'',headingAlbum,album,artist,artists:artistNames,tracklist,year:date.slice(0,4),label};
 }
 function discogsImageUrl(value){
- let candidate=String(value||'').replace(/&amp;/gi,'&').trim();
+ let candidate=String(value||'').replace(/&amp;/gi,'&').replace(/\\u002f/gi,'/').replace(/\\\//g,'/').trim();
  if(candidate.startsWith('//'))candidate='https:'+candidate;
  try{
   const url=new URL(candidate);
@@ -1400,18 +1432,29 @@ function discogsPageImages(metadata,pageUrl){
  };
  const collectValue=value=>{
   if(Array.isArray(value)){value.forEach(collectValue);return}
-  if(typeof value==='string'){add(value,6);return}
-  if(value&&typeof value==='object')add(value.url||value.contentUrl||value['@id'],6);
+  if(typeof value==='string'){add(value,7);return}
+  if(value&&typeof value==='object')add(value.url||value.contentUrl||value['@id'],7);
  };
  const structured=discogsStructuredAlbum(metadata.doc);
  if(structured?.image)collectValue(structured.image);
- const ogImage=metadata.doc.querySelector('meta[property="og:image"]')?.getAttribute('content');
- if(ogImage)add(ogImage,5);
- metadata.doc.querySelectorAll('main article header img, #versions img, #release-tracklist img').forEach(img=>{
-  ['src','data-src','data-lazy-src','data-original','data-image'].forEach(attribute=>add(img.getAttribute(attribute),attribute==='src'?3:2));
-  const srcset=img.getAttribute('srcset')||img.getAttribute('data-srcset')||'';
-  srcset.split(',').forEach(part=>add(part.trim().split(/\s+/)[0],4));
+ ['meta[property="og:image"]','meta[name="twitter:image"]','meta[itemprop="image"]'].forEach(selector=>{
+  const image=metadata.doc.querySelector(selector)?.getAttribute('content');
+  if(image)add(image,6);
  });
+ metadata.doc.querySelectorAll('main article header img, main article img, #versions img, #release-tracklist img').forEach(img=>{
+  ['src','data-src','data-lazy-src','data-original','data-image','data-image-url'].forEach(attribute=>{
+   add(img.getAttribute(attribute),attribute==='src'?4:3);
+  });
+  const srcset=img.getAttribute('srcset')||img.getAttribute('data-srcset')||'';
+  srcset.split(',').forEach(part=>add(part.trim().split(/\s+/)[0],5));
+ });
+ if(!found.size){
+  metadata.doc.querySelectorAll('img,source').forEach(img=>{
+   ['src','data-src','data-lazy-src','data-original','data-image','data-image-url'].forEach(attribute=>add(img.getAttribute(attribute),2));
+   const srcset=img.getAttribute('srcset')||img.getAttribute('data-srcset')||'';
+   srcset.split(',').forEach(part=>add(part.trim().split(/\s+/)[0],1));
+  });
+ }
  return[...found.values()].sort((a,b)=>b.priority-a.priority).slice(0,8).map(item=>item.url);
 }
 async function findDiscogsAlbumArtwork(artist,albums=[],track=''){
@@ -1429,12 +1472,16 @@ async function findDiscogsAlbumArtwork(artist,albums=[],track=''){
  const trackTitle=cleanAlbumTitle(String(track||'').trim());
  if(isUsableAlbumTitle(trackTitle,'',true)&&!albumNames.some(name=>norm(name)===norm(trackTitle)))albumNames.push(trackTitle);
  const names=albumNames.slice(0,6);
- if(!artist||!names.length)return{items:[],checked:0,matchedAlbums:0,queryCount:0,error:null};
+ if(!artist||!names.length)return{
+  items:[],checked:0,matchedAlbums:0,queryCount:0,candidates:0,
+  artistMatches:0,tracklists:0,tracklistMatches:0,imagePages:0,artistRejected:0,titleRejected:0
+ };
  const cacheKey=norm(artist)+'::'+names.map(norm).join('|');
  const cached=discogsPageCache.get('result:'+cacheKey);
  if(cached&&cached.expires>Date.now())return{...cached.result,items:[...cached.result.items]};
  const items=[],seenImages=new Set(),checkedPages=new Set();
  let checked=0,matchedAlbums=0,queryCount=0,lastError=null;
+ let candidatesFound=0,artistMatches=0,tracklists=0,tracklistMatches=0,imagePages=0,artistRejected=0,titleRejected=0;
  for(const album of names){
   let matchedThisAlbum=false;
   for(const type of ['master','release']){
@@ -1445,7 +1492,8 @@ async function findDiscogsAlbumArtwork(artist,albums=[],track=''){
    let candidates=[];
    try{
     const searchHtml=await discogsFetchHtml(searchUrl.href);
-    candidates=discogsSearchResultUrls(searchHtml,type).slice(0,5);
+    candidates=discogsSearchResultUrls(searchHtml,type).slice(0,10);
+    candidatesFound+=candidates.length;
    }catch(error){lastError=error;continue}
    for(const pageUrl of candidates){
     if(checkedPages.has(pageUrl))continue;
@@ -1453,15 +1501,21 @@ async function findDiscogsAlbumArtwork(artist,albums=[],track=''){
     checked++;
     try{
      const raw=await discogsFetchHtml(pageUrl);
-     const metadata=discogsPageMetadata(raw);
+     const metadata=discogsPageMetadata(raw,artist,album,track);
      const artistScore=artistNameMatchScore(metadata.artist,artist);
      const albumScore=artistTextSimilarity(metadata.album,album);
      const tracklistMatch=discogsTracklistMatches(metadata.tracklist,track);
-     const albumTitleUsable=isUsableAlbumTitle(metadata.album,'',true)&&artistNameMatchScore(metadata.album,artist)<95;
-     if(artistScore<82||(!tracklistMatch&&albumScore<84)||(!albumTitleUsable&&!isUsableAlbumTitle(album,'',true))||isCompilationArtworkTarget({album:metadata.album}))continue;
-     const displayAlbum=albumTitleUsable?metadata.album:album;
+     if(metadata.tracklist.length)tracklists++;
+     if(artistScore>=82)artistMatches++;
+     if(tracklistMatch)tracklistMatches++;
+     if(artistScore<82){artistRejected++;continue}
+     const albumTitleMatch=albumScore>=84&&isUsableAlbumTitle(metadata.album,'',true);
+     if(!tracklistMatch&&!albumTitleMatch){titleRejected++;continue}
+     if(isCompilationArtworkTarget({album:metadata.album})){titleRejected++;continue}
+     const displayAlbum=isUsableAlbumTitle(metadata.album,'',true)?metadata.album:album;
      const images=discogsPageImages(metadata,pageUrl);
      if(!images.length)continue;
+     imagePages++;
      matchedAlbums++;
      for(const image of images){
       if(seenImages.has(image))continue;
@@ -1483,11 +1537,10 @@ async function findDiscogsAlbumArtwork(artist,albums=[],track=''){
   }
   if(items.length>=8)break;
  }
- const result={items,checked,matchedAlbums,queryCount,error:items.length?null:lastError};
+ const result={items,checked,matchedAlbums,queryCount,candidates:candidatesFound,artistMatches,tracklists,tracklistMatches,imagePages,artistRejected,titleRejected,error:items.length?null:lastError};
  discogsPageCache.set('result:'+cacheKey,{result,expires:Date.now()+6*60*60*1000});
  return result;
 }
-
 function renderAlbums(albums){
  const unique=new Map();
  (albums||[]).forEach(g=>{
