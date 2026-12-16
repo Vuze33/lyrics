@@ -808,7 +808,7 @@ function isCompilationArtworkTarget(item={}){
   titleValues.some(isBravoHitsAlbum)||
   /\b(?:greatest hits|best of|the hits|hits? collection|anthology|compilation|complete collection|essential(?:s)?|definitive collection)\b/i.test(title);
 }
-async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
+async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0,maxConcurrent=3){
  const items=[],overflowItems=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map(),checkedReleaseIds=new Set();
  const groupLimit=Number.isFinite(Number(maxGroupRequests))?Math.max(0,Math.floor(Number(maxGroupRequests))):6;
  (rels||[]).filter(r=>!isBravoHitsAlbum(r.album||r.title||r['release-group']?.title||r.releaseGroup?.title)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
@@ -877,7 +877,7 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
   String(a.item.country||'').localeCompare(String(b.item.country||''))||
   String(a.item.id||a.item.gid||'').localeCompare(String(b.item.id||b.item.gid||''))
  );
- const total=tasks.length,MAX_CONCURRENT=3,START_GAP_MS=250;
+ const total=tasks.length,MAX_CONCURRENT=Math.max(1,Math.min(8,Math.floor(Number(maxConcurrent)||3))),START_GAP_MS=250;
  let nextTask=0,nextStartAt=0;
  const orderedResults=new Array(total);
  secondaryProgress('Checking booklet scans only… 0/'+total+' checked ('+Math.min(MAX_CONCURRENT,total)+' parallel)');

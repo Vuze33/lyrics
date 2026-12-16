@@ -990,7 +990,13 @@ async function musicaComSearch(track,artist){
 }
 function geniusIsNonStandardLyricsVariant(...values){
  const combined=values.filter(Boolean).join(' ');
- return /\b(?:isolated[\s_-]+vocals?|vocal[\s_-]+isolation|vocals?[\s_-]+only|vocal[\s_-]+stems?|remix(?:es|ed)?|re[\s_-]?mix(?:es|ed)?|club[\s_-]+mix)\b/i.test(combined);
+ return /\b(?:isolated[\s_-]+vocals?|vocal[\s_-]+isolation|vocals?[\s_-]+only|vocal[\s_-]+stems?|remix(?:es|ed)?|re[\s_-]?mix(?:es|ed)?|club[\s_-]+mix|demo(?:[\s_-]+version)?|rough[\s_-]+mix|alternate[\s_-]+take|live[\s_-]+version|karaoke|instrumental)\b/i.test(combined);
+}
+
+function geniusIsExactRequestedSong(title,primaryArtist,track,artist){
+ const songTitle=String(title||'').trim();
+ const mainArtist=String(primaryArtist||'').trim();
+ return !!songTitle&&norm(songTitle)===norm(track)&&!!mainArtist&&artistSameNameScore(mainArtist,artist)>=95;
 }
 
 async function geniusPublicMetadataSearch(track,artist){
@@ -1011,9 +1017,9 @@ async function geniusPublicMetadataSearch(track,artist){
    const artists=String(song.artist_names||primary||'').trim();
    const url=String(song.url||'').trim();
    if(!url||!title)return;
+   if(!geniusIsExactRequestedSong(title,primary,track,artist))return;
    if(geniusIsNonStandardLyricsVariant(title,song.full_title||song.title_with_featured,url))return;
    const score=matchScore(title,primary||artists,track,artist);
-   if(score<125)return;
    const meta={
     title,
     fullTitle:song.full_title||song.title_with_featured||title,
@@ -1023,9 +1029,9 @@ async function geniusPublicMetadataSearch(track,artist){
    };
    if(!results.has(url)||results.get(url)._score<score)results.set(url,{url,meta,_score:score});
   });
-  if(results.size>=3)break;
+  if(results.size>=1)break;
  }
- return [...results.values()].sort((a,b)=>b._score-a._score).slice(0,3);
+ return [...results.values()].sort((a,b)=>b._score-a._score).slice(0,1);
 }
 
 async function geniusMetadataSearch(track,artist){
@@ -1051,9 +1057,10 @@ async function geniusMetadataSearch(track,artist){
   }
   const rows=Array.isArray(data?.all)&&data.all.length?data.all:(data?.top?[data.top]:[]);
   rows.map(x=>({...x,_score:matchScore(x.meta?.title,x.meta?.primaryArtist?.name||x.meta?.artists,track,artist)}))
-   .filter(x=>x.url&&x._score>=125&&!geniusIsNonStandardLyricsVariant(x.meta?.title,x.meta?.fullTitle,x.url))
+   .filter(x=>x.url&&geniusIsExactRequestedSong(x.meta?.title,x.meta?.primaryArtist?.name,track,artist)&&
+    !geniusIsNonStandardLyricsVariant(x.meta?.title,x.meta?.fullTitle,x.url))
    .forEach(item=>results.set(item.url,{...results.get(item.url),...item,_score:Math.max(item._score,results.get(item.url)?._score||0)}));
-  if(results.size>=3)break;
+  if(results.size>=1)break;
  }
  if(!results.size){
   const fallback=await geniusPublicMetadataSearch(track,artist).catch(error=>{
@@ -1064,7 +1071,7 @@ async function geniusMetadataSearch(track,artist){
   if(fallback.length)delete lyricDiagnostics['Genius'];
   else if(metadataEndpointFailure)lyricDiag('Genius','Metadata service unavailable; public search returned no match',metadataEndpointFailure);
  }
- return [...results.values()].sort((a,b)=>b._score-a._score).slice(0,3);
+ return [...results.values()].sort((a,b)=>b._score-a._score).slice(0,1);
 }
 
 function cleanGeniusLyricsText(raw,track=''){

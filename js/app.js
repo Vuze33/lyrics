@@ -249,7 +249,7 @@ async function run(){
    secondaryProgress(initial
     ?'Checking matched album editions for booklet scans…'
     :'Checking more matched album editions for booklet scans…');
-   const result=await caaScan(releaseRows,[],0,Math.max(1,maxNewImages));
+   const result=await caaScan(releaseRows,[],0,Math.max(1,maxNewImages),initial?5:3);
    assertSearchActive(bookletSession||session);
    appendBookletItems(result.items||[]);
    queueOverflowBooklets(result.overflowItems||[]);
