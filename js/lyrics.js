@@ -944,7 +944,7 @@ async function musicaComSearch(track,artist){
 }
 function geniusIsNonStandardLyricsVariant(...values){
  const combined=values.filter(Boolean).join(' ');
- return /\b(?:isolated[\s_-]+vocals?|vocal[\s_-]+isolation|vocals?[\s_-]+only|vocal[\s_-]+stems?|instrumental(?:[\s_-]+version)?|karaoke(?:[\s_-]+version)?|backing[\s_-]+track|a[\s_-]*cappella|acapella)\b/i.test(combined);
+ return /\b(?:isolated[\s_-]+vocals?|vocal[\s_-]+isolation|vocals?[\s_-]+only|vocal[\s_-]+stems?)\b/i.test(combined);
 }
 
 async function geniusPublicMetadataSearch(track,artist){
