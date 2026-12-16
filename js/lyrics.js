@@ -1795,10 +1795,32 @@ function extractCifraClubReaderLyrics(raw,track,artist){
   out.push(line);
  }
  const lyrics=providerTextClean(out.join('\n'));
- const usefulLines=lyrics.split(/\n/).filter(Boolean).length;
- return lyrics.length>=60&&usefulLines>=4?lyrics:'';
+ return cifraClubLyricsIsComplete(lyrics)?lyrics:'';
 }
 
+function cifraClubLyricsMetrics(value){
+ const text=providerTextClean(cifraClubDecodePayloadString(String(value||''))
+  .replace(/<br\s*\/?>/gi,'\n')
+  .replace(/<\/(?:p|div|li|section|article)>/gi,'\n')
+  .replace(/<[^>]*>/g,' ')
+  .replace(/&nbsp;/gi,' ')
+  .replace(/&amp;/gi,'&')
+  .replace(/&quot;/gi,'"')
+  .replace(/&#39;|&apos;/gi,"'"));
+ const lines=text.split(/\n/).map(line=>line.trim()).filter(Boolean);
+ const words=text.match(/[\p{L}\p{N}]+/gu)||[];
+ return{text,characters:text.length,lineCount:lines.length,wordCount:words.length,score:text.length+words.length*4+lines.length*9};
+}
+function cifraClubLyricsIsComplete(value){
+ const stats=cifraClubLyricsMetrics(value);
+ return stats.characters>=280&&stats.wordCount>=45&&stats.lineCount>=8;
+}
+function cifraClubBestLyrics(candidates){
+ return(candidates||[])
+  .map(value=>cifraClubLyricsMetrics(value))
+  .filter(item=>item.text&&item.characters>=280&&item.wordCount>=45&&item.lineCount>=8)
+  .sort((a,b)=>b.score-a.score||b.characters-a.characters)[0]?.text||'';
+}
 function cifraClubDecodePayloadString(value){
  let decoded=String(value||'');
  for(let pass=0;pass<2;pass++){
@@ -1857,9 +1879,21 @@ async function fetchCifraClubPage(url,track,artist){
    const html=await fetchText(attempt.url,attempt.opts,attempt.timeout);
    if(!html||html.trim().length<=100){failures.push(attempt.name+': empty response');continue}
    const payload=cifraClubSongPayload(html);
-   const lyrics=payload?.content||extractCifraClubLyrics(html)||extractLyricsFromReaderText(html,track)||extractCifraClubReaderLyrics(html,track,artist);
+   const lyrics=cifraClubBestLyrics([
+    payload?.content,
+    extractCifraClubLyrics(html),
+    extractLyricsFromReaderText(html,track),
+    extractCifraClubReaderLyrics(html,track,artist)
+   ]);
    if(lyrics)return{html,lyrics,url:pageUrl,songId:payload?.id||0};
-   failures.push(attempt.name+': no readable lyric block');
+   const partialCandidates=[
+    payload?.content,
+    extractCifraClubLyrics(html),
+    extractLyricsFromReaderText(html,track),
+    extractCifraClubReaderLyrics(html,track,artist)
+   ].map(cifraClubLyricsMetrics).sort((a,b)=>b.score-a.score);
+   const partial=partialCandidates[0];
+   failures.push(attempt.name+': no complete lyric block'+(partial?.text?' ('+partial.lineCount+' lines, '+partial.wordCount+' words)':''));
   }catch(error){failures.push(attempt.name+': '+(error?.message||String(error)))}
  }
  throw new Error(failures.join(' | ').slice(0,240)||'No readable lyrics response was returned.');
@@ -1868,37 +1902,24 @@ function extractCifraClubLyrics(html){
  if(!html||typeof DOMParser==='undefined')return'';
  try{
   const payload=cifraClubSongPayload(html);
-  if(payload?.content){
-   const lines=payload.content.split(/\r?\n/).filter(line=>line.trim());
-   if(payload.content.length>=60&&lines.length>=4)return payload.content;
-  }
   const doc=new DOMParser().parseFromString(String(html),'text/html');
+  const candidates=[payload?.content];
   const selectors=[
-   'article[data-chord-container="true"] [data-chord-content="true"] p._0TPj',
-   '[data-chord-content="true"] p._0TPj',
+   'article[data-chord-container="true"] [data-chord-content="true"]',
+   '[data-chord-content="true"]',
+   'article[data-chord-container="true"]',
+   'article [class*="lyrics"]',
+   'article [class*="lyric"]',
    'article p._0TPj',
    'p._0TPj'
   ];
   for(const selector of selectors){
-   const nodes=[...doc.querySelectorAll(selector)];
-   if(!nodes.length)continue;
-   const paragraphs=nodes.map(node=>{
-    const clone=node.cloneNode(true);
-    clone.querySelectorAll('script,style,noscript,button,svg').forEach(item=>item.remove());
-    clone.querySelectorAll('br').forEach(item=>item.replaceWith(doc.createTextNode('\n')));
-    return String(clone.textContent||'')
-     .replace(/[\u200b\u200e\u200f\ufeff]/g,'')
-     .replace(/\u00a0/g,' ')
-     .split(/\r?\n/)
-     .map(line=>line.replace(/[ \t]+/g,' ').trim())
-     .join('\n')
-     .trim();
-   }).filter(Boolean);
-   const lyrics=paragraphs.join('\n\n').trim();
-   const lineCount=lyrics.split(/\r?\n/).filter(Boolean).length;
-   if(lyrics.length>=60&&lineCount>=4)return lyrics;
+   doc.querySelectorAll(selector).forEach(node=>{
+    const text=textFromLyricsNode(node);
+    if(text)candidates.push(text);
+   });
   }
-  return'';
+  return cifraClubBestLyrics(candidates);
  }catch(_){return''}
 }
 function cifraClubTrackSearchNames(track,artist){
