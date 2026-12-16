@@ -780,7 +780,10 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
  initialResult.loadMore=async()=>{
   if(!allMatches||!recordingWorkQueue.length)return null;
   const processed=await processRecordingBatch(8);
-  return processed?buildResult():null;
+  if(!processed)return null;
+  const nextResult=buildResult();
+  nextResult.loadMore=initialResult.loadMore;
+  return nextResult;
  };
  return initialResult;
 }
