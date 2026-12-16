@@ -14,31 +14,26 @@ async function run(){
  const out=$('#out');out.replaceChildren();activeSearch={track,artist,albums:[],albumNames:[],artistNames:[artist],artistIdentity:null};activeLrclibSyncedLyrics='';
  try{
   assertSearchActive(session);
-  const additionalLyricsSearchPromise=searchAdditionalLyrics(queryTrack,queryArtist,language)
-   .catch(error=>({box:null,lyrics:[],results:[],checks:[],geniusRows:[],error}));
-  status('Resolving artist, LRCLIB and primary lyric sources…');
+  status('Searching LRCLIB…');
   const artistIdentityPromise=resolveArtistIdentity(queryArtist)
    .catch(error=>({id:'',canonical:artist,names:[artist],aliases:[]}));
-  const lrclibPromise=lrclibSearch(queryTrack,queryArtist).catch(error=>({error}));
-  const [artistIdentity,lrclibResult]=await Promise.all([artistIdentityPromise,lrclibPromise]);
+  const lrclibResult=await lrclibSearch(queryTrack,queryArtist).catch(error=>({error}));
   assertSearchActive(session);
-  activeSearch.artistIdentity=artistIdentity||{id:'',canonical:artist,names:[artist],aliases:[]};
-  activeSearch.artistNames=activeSearch.artistIdentity?.names?.length?activeSearch.artistIdentity.names:[artist];
   const lyricRows=Array.isArray(lrclibResult)?lrclibResult:[];
   const selectedLyric=bestLrclib(lyricRows);
   activeLrclibSyncedLyrics=String(selectedLyric?.syncedLyrics||'');
-  const lyrics=renderLyrics(lyricRows,track,artist);if(lyrics.box)out.appendChild(lyrics.box);
-  if(lrclibResult?.error)out.appendChild(E('div','note','LRCLIB could not be reached: '+(lrclibResult.error.message||'request failed')+'. Other lyric sources will still be searched.'));
+  const lrclibSlot=E('section');lrclibSlot.id='lrclibResultsSlot';out.appendChild(lrclibSlot);
+  const lyrics=renderLyrics(lyricRows,track,artist);
+  if(lyrics.box)lrclibSlot.appendChild(lyrics.box);
+  if(lrclibResult?.error)lrclibSlot.appendChild(E('div','note','LRCLIB could not be reached: '+(lrclibResult.error.message||'request failed')+'. Other lyric sources will still be searched.'));
 
   const additionalLyricsSlot=E('section');additionalLyricsSlot.id='additionalLyricsSlot';out.appendChild(additionalLyricsSlot);
-  const additionalLyricsPromise=additionalLyricsSearchPromise.then(result=>{
-   if(!session.stopped&&result.box)additionalLyricsSlot.appendChild(result.box);
-   return result;
-  });
-  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
-   if(session.stopped)throw error;
-   return{error};
-  });
+  status('Searching Genius, Letras, Musica and configured lyric sources…');
+  const additionalLyrics=await searchAdditionalLyrics(queryTrack,queryArtist,language)
+   .catch(error=>({box:null,lyrics:[],results:[],checks:[],geniusRows:[],error}));
+  assertSearchActive(session);
+  if(additionalLyrics.box)additionalLyricsSlot.appendChild(additionalLyrics.box);
+  else if(additionalLyrics.error)additionalLyricsSlot.appendChild(E('div','note','Additional lyric source searches could not be completed: '+(additionalLyrics.error.message||'request failed')));
   const youtubeSlot=E('section');youtubeSlot.id='youtubeResultsSlot';out.appendChild(youtubeSlot);
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const bookletSlot=E('section');bookletSlot.id='bookletResultsSlot';out.appendChild(bookletSlot);
@@ -75,8 +70,12 @@ async function run(){
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing booklet scan lookup…';
   const extraResults=E('div');extraResults.id='secondaryResults';extra.append(progress,extraResults);out.appendChild(extra);
   const appendExtra=node=>{if(node)extraResults.appendChild(node)};
+  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
+   if(session.stopped)throw error;
+   return{error};
+  });
   secondaryProgress('Searching MusicBrainz releases…');
-  const [mbResult,additionalLyrics]=await Promise.all([mbPromise,additionalLyricsPromise]);
+  const mbResult=await mbPromise;
   assertSearchActive(session);
   const mbData=mbResult?.error?{...mbResult,all:[],vinyl:[]}:mbResult;
   let musicBrainzBookletsFound=false;

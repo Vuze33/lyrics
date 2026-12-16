@@ -2253,9 +2253,16 @@ function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sour
   .map((item,index)=>({item,index}))
   .sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index)
   .map(entry=>entry.item);
- if(!usable.length)return null;
  const box=E('section');
  box.appendChild(H2(heading));
+ if(!usable.length){
+  if(!checks.length)return null;
+  box.appendChild(E('div','muted','All configured lyric source searches finished; no matching lyrics were found.'));
+  checks.forEach(check=>{
+   box.appendChild(E('div','muted',additionalLyricProviderLabel(check.provider)+': '+check.note));
+  });
+  return box;
+ }
  usable.forEach(item=>{
   const details=E('details','details');
   const providerLabel=additionalLyricProviderLabel(item.provider);
