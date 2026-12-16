@@ -223,10 +223,21 @@ async function run(){
    let releaseRows;
    if(initial){
     secondaryProgress('Looking up the earliest edition of the matched album(s)…');
+    const groupsById=new Map((mbData.coverArtGroups||[]).map(group=>[group.gid||group.id,group]));
     const expandedRows=await Promise.all([...groupIds].map(async groupId=>{
      try{
       const detail=await getReleaseGroupReleases(groupId,1);
-      return detail?.releases||[];
+      const group=groupsById.get(groupId)||{};
+      // Release-group browse results do not include their parent group ID on each release.
+      // Attach it here so the first-pass edition selector can associate them with the match.
+      return (detail?.releases||[]).map(release=>({
+       ...release,
+       gid:release.gid||groupId,
+       album:release.album||group.album||release.title||'',
+       primaryType:release.primaryType||group.primaryType||'',
+       firstReleaseDate:release.firstReleaseDate||group.firstReleaseDate||group['first-release-date']||'',
+       year:release.year||String(release.date||'').slice(0,4)
+      }));
      }catch(_){return[]}
     }));
     releaseRows=getEarliestReleaseRows(groupIds,expandedRows.flat());
@@ -242,6 +253,13 @@ async function run(){
    try{result=await caaScan([...releaseMap.values()],initial?[]:batch,0,initial?10:0)}
    catch(error){if(bookletSession.stopped)throw error;secondaryProgress('Booklet batch could not be completed: '+error.message)}
    assertSearchActive(bookletSession);
+   if(initial&&!result.items?.length){
+    const note=E('div','note');
+    note.textContent=releaseMap.size
+     ?'The matched album’s earliest edition(s) were checked, but no Booklet scans were returned by Cover Art Archive.'
+     :'MusicBrainz matched the album, but its release editions could not be retrieved for the initial booklet scan.';
+    bookletSlot.appendChild(note);
+   }
    if(result.items?.length){
     if(!bookletHeading){
      bookletHeading=E('div');bookletHeading.appendChild(H2('Booklet scans · Cover Art Archive'));
