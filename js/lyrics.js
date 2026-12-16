@@ -1789,7 +1789,7 @@ function extractCifraClubReaderLyrics(raw,track,artist){
 }
 
 function cifraClubLyricsMetrics(value){
- const text=providerTextClean(cifraClubDecodePayloadString(String(value||''))
+ const raw=providerTextClean(cifraClubDecodePayloadString(String(value||''))
   .replace(/<br\s*\/?>/gi,'\n')
   .replace(/<\/(?:p|div|li|section|article)>/gi,'\n')
   .replace(/<[^>]*>/g,' ')
@@ -1797,7 +1797,22 @@ function cifraClubLyricsMetrics(value){
   .replace(/&amp;/gi,'&')
   .replace(/&quot;/gi,'"')
   .replace(/&#39;|&apos;/gi,"'"));
- const lines=text.split(/\n/).map(line=>line.trim()).filter(Boolean);
+ const lines=[];
+ for(const rawLine of raw.split(/\n/)){
+  let line=rawLine.trim();
+  if(!line)continue;
+  // Drop CifraClub's standalone source/chord-tab links, including Markdown links.
+  line=line
+   .replace(/\[[^\]]*\]\(\s*https?:\/\/[^)]+\)/gi,' ')
+   .replace(/\(\s*https?:\/\/[^)]+\)/gi,' ')
+   .replace(/https?:\/\/\S+/gi,' ')
+   .trim();
+  if(!line)continue;
+  // These are page controls, not lyric text. Everything after them is UI as well.
+  if(/^(?:key|scroll|options)$/i.test(line))break;
+  lines.push(line);
+ }
+ const text=lines.join('\n').trim();
  const words=text.match(/[\p{L}\p{N}]+/gu)||[];
  return{text,characters:text.length,lineCount:lines.length,wordCount:words.length,score:text.length+words.length*4+lines.length*9};
 }
