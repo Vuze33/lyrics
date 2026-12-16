@@ -36,10 +36,6 @@ async function run(){
    if(session.stopped)throw error;
    return{box:null,lyrics:[],results:[],checks:[],geniusRows:[]};
   });
-  const regionalLyricsPromise=(language==='pt'||language==='es')
-   ?searchLanguageSpecificLyrics(queryTrack,queryArtist,language,queryArtist,[])
-   :null;
-
   const youtubeSlot=E('section');youtubeSlot.id='youtubeResultsSlot';out.appendChild(youtubeSlot);
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const bookletSlot=E('section');bookletSlot.id='bookletResultsSlot';out.appendChild(bookletSlot);
@@ -54,10 +50,27 @@ async function run(){
    return null;
   });
 
-  status(language==='pt'||language==='es'
-   ?'Searching Genius, Letras and CifraClub in parallel…'
-   :'Searching lyric and media sources in parallel…');
-  const [additionalLyrics,ytResult]=await Promise.all([additionalLyricsPromise,youtubePromise]);
+  status('Searching primary lyric and media sources…');
+  const additionalLyrics=await additionalLyricsPromise;
+  assertSearchActive(session);
+  let regionalLyricsPromise=null;
+  if(language==='pt'||language==='es'){
+   status('Primary lyric sources finished. Searching CifraClub…');
+   regionalLyricsPromise=searchLanguageSpecificLyrics(queryTrack,queryArtist,language,queryArtist,[])
+    .then(results=>{
+     assertSearchActive(session);
+     const box=renderAdditionalLyrics(results,[],'CifraClub');
+     if(box)additionalLyricsSlot.appendChild(box);
+     else additionalLyricsSlot.appendChild(E('div','muted','CifraClub search finished without a matching lyric.'));
+     return results;
+    })
+    .catch(error=>{
+     if(session.stopped)throw error;
+     additionalLyricsSlot.appendChild(E('div','note','CifraClub search could not be completed: '+(error.message||'request failed')));
+     return[];
+    });
+  }
+  const ytResult=await youtubePromise;
   assertSearchActive(session);
   youtubeSlot.appendChild(ytResult.box);
   // Start the full catalogue scan only after the primary lyric providers have returned.
@@ -71,30 +84,15 @@ async function run(){
   const regionalStatus={
    hi:'Adding HindiTracks to the regular Genius/Letras lyric results…',
    ko:'Adding Genie and Bugs using the MusicBrainz Korean artist name…',
-   fr:'Adding Paroles.net for French lyrics…',
-   pt:'Searching CifraClub for Portuguese lyrics…',
-   es:'Searching CifraClub for Spanish lyrics…'
+   fr:'Adding Paroles.net for French lyrics…'
   };
-  if(regionalStatus[language]&&!regionalLyricsPromise)status(regionalStatus[language]);
-  const regionalResults=regionalLyricsPromise
-   ?await regionalLyricsPromise
-   :await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]);
-  assertSearchActive(session);
-  const regionalChecks=[];
-  if(language==='pt'||language==='es'){
-   const diagnostic=lyricDiagnostics['CifraClub'];
-   regionalChecks.push({
-    provider:'CifraClub',
-    found:regionalResults.some(item=>item.provider==='CifraClub'&&!!item.lyrics),
-    note:diagnostic?diagnostic.stage+' · '+diagnostic.error:'Search completed without a diagnostic error.'
-   });
+  if(regionalStatus[language])status(regionalStatus[language]);
+  if(language!=='pt'&&language!=='es'){
+   const regionalResults=await searchLanguageSpecificLyrics(queryTrack,queryArtist,language,koreanArtistName,ytResult.videoTitles||[]);
+   assertSearchActive(session);
+   const regionalBox=renderAdditionalLyrics(regionalResults,[]);
+   if(regionalBox)additionalLyricsSlot.appendChild(regionalBox);
   }
-  const combinedLyricsBox=renderAdditionalLyrics(
-   [...(additionalLyrics.results||[]),...regionalResults],
-   [...(additionalLyrics.checks||[]),...regionalChecks]
-  );
-  additionalLyricsSlot.replaceChildren();
-  if(combinedLyricsBox)additionalLyricsSlot.appendChild(combinedLyricsBox);
 
   const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and editions'));
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing booklet scan lookup…';
@@ -336,6 +334,7 @@ async function run(){
    }
   }
 
+  if(regionalLyricsPromise)await regionalLyricsPromise;
   if(!extraResults.childElementCount)extra.remove();
   progress.textContent='';
   status('');

@@ -1375,11 +1375,11 @@ function discogsTracklistMatches(tracklist,track){
  const wanted=norm(track);
  if(!wanted)return false;
  return(tracklist||[]).some(value=>{
+  if(titleEquivalent(value,track))return true;
   const candidate=norm(value);
-  if(candidate===wanted)return true;
   if(!candidate.startsWith(wanted+' '))return false;
   const suffix=candidate.slice(wanted.length).trim();
-  return /^(?:remix|version|edit|radio|extended|acoustic|live|instrumental|remastered|feat|ft|featuring)\b/.test(suffix);
+  return /^(?:feat|ft|featuring)\b/.test(suffix);
  });
 }
 function discogsCleanArtistCreditPart(value){return String(value||'').replace(/\s+/g,' ').trim().replace(/\s*\*\s*$/,'').replace(/\s+\(\d+\)\s*$/,'').trim()}
@@ -1424,25 +1424,63 @@ function discogsPageMetadata(raw,requestedArtist='',requestedAlbum='',track=''){
  const tracklist=discogsPageTracklist(doc);
  const headingParts=discogsHeadingArtistAndAlbum(heading,requestedArtist,requestedAlbum,tracklist,track);
  const linkedArtists=[...new Set(
-  [...(headingNode?.querySelectorAll('a[href*="/artist/"]')||[])]
+  [...doc.querySelectorAll('a[href*="/artist/"], [itemprop="byArtist"] a, [data-testid*="artist"] a')]
    .map(anchor=>String(anchor.textContent||'').replace(/\s+/g,' ').trim())
    .filter(Boolean)
  )];
- const artistValue=structured.byArtist;
- const structuredArtistRows=(Array.isArray(artistValue)?artistValue:[artistValue])
-  .map(value=>typeof value==='string'?value:value?.name||'')
-  .map(value=>String(value||'').replace(/\s+/g,' ').trim()).filter(Boolean);
  const artistNames=[],artistKeys=new Set();
  const addArtist=value=>{
   const name=String(value||'').replace(/\s+/g,' ').trim(),key=norm(name);
   if(name&&key&&!artistKeys.has(key)){artistKeys.add(key);artistNames.push(name)}
  };
- if(structuredArtistRows.length)structuredArtistRows.forEach(addArtist);
- else if(linkedArtists.length)linkedArtists.forEach(addArtist);
- else if(headingParts?.artist)addArtist(headingParts.artist);
+ const addStructuredArtist=value=>{
+  if(Array.isArray(value)){value.forEach(addStructuredArtist);return}
+  if(typeof value==='string'){addArtist(value);return}
+  if(!value||typeof value!=='object')return;
+  if(value.name)addArtist(value.name);
+  else if(value['@id']&&value['@id']!==value.url)addArtist(value['@id']);
+ };
+ [structured.byArtist,structured.artist,structured.author].forEach(addStructuredArtist);
+ linkedArtists.forEach(addArtist);
+ // Some pages render a two-part artist credit as two adjacent links.
+ for(let i=0;i<linkedArtists.length-1;i++){
+  addArtist(linkedArtists[i]+' & '+linkedArtists[i+1]);
+ }
+ if(headingParts?.artist)addArtist(headingParts.artist);
+ [
+  'meta[name="author"]',
+  'meta[property="music:musician"]',
+  'meta[property="og:audio:artist"]',
+  'meta[name="twitter:creator"]',
+  'meta[itemprop="byArtist"]'
+ ].forEach(selector=>{
+  const value=doc.querySelector(selector)?.getAttribute('content');
+  if(value)addArtist(value);
+ });
+ doc.querySelectorAll('[itemprop="byArtist"], [data-testid*="artist"], [class*="artist"] a').forEach(node=>{
+  const value=String(node.textContent||'').replace(/\s+/g,' ').trim();
+  if(value)addArtist(value);
+ });
+ // When Discogs exposes a credit in page text but omits its link/structured field, use exact artist tokens.
+ const bodyText=norm(doc.body?.textContent||'');
+ const bodyTokens=new Set(bodyText.split(/\s+/).filter(Boolean));
+ const hasRequestedArtist=artistNames.some(name=>discogsArtistCreditMatchScore(name,requestedArtist)>=95);
+ if(!hasRequestedArtist&&bodyText){
+  const bodyMention=artistSearchNames(requestedArtist).find(name=>{
+   const key=norm(name);
+   if(!key)return false;
+   if((' '+bodyText+' ').includes(' '+key+' '))return true;
+   const tokens=artistCoreTokens(key);
+   return tokens.length>=2&&tokens.every(token=>bodyTokens.has(token));
+  });
+  if(bodyMention)addArtist(bodyMention);
+ }
  const artist=artistNames.join(' & ');
- const openGraphTitle=String(doc.querySelector('meta[property="og:title"]')?.getAttribute('content')||'')
-  .replace(/\s+[|–—-]\s+Discogs.*$/i,'').trim();
+ const openGraphTitle=String(
+  doc.querySelector('meta[property="og:title"]')?.getAttribute('content')||
+  doc.querySelector('meta[name="twitter:title"]')?.getAttribute('content')||
+  doc.querySelector('title')?.textContent||''
+ ).replace(/\s+[|–—-]\s+Discogs.*$/i,'').trim();
  const headingAlbum=headingParts?.album||
   (heading&&!artist?heading:'');
  const album=cleanAlbumTitle(String(
@@ -1472,11 +1510,13 @@ function discogsImageUrl(value){
 function discogsPageImages(metadata,pageUrl){
  const found=new Map();
  const add=(raw,priority=1)=>{
-  const url=discogsImageUrl(raw);
-  if(!url)return;
-  const key=url.pathname.split('/').filter(Boolean).pop()||url;
+  const imageUrl=discogsImageUrl(raw);
+  if(!imageUrl)return;
+  let parsed;
+  try{parsed=new URL(imageUrl)}catch(_){return}
+  const key=parsed.pathname.split('/').filter(Boolean).pop()||imageUrl;
   const previous=found.get(key);
-  if(!previous||priority>previous.priority)found.set(key,{url,priority});
+  if(!previous||priority>previous.priority)found.set(key,{url:imageUrl,priority});
  };
  const collectValue=value=>{
   if(Array.isArray(value)){value.forEach(collectValue);return}
