@@ -2247,7 +2247,6 @@ function additionalLyricProviderRank(provider){
  if(key.includes('paroles.net'))return 3;
  if(key.includes('letras.com')||key==='letras')return 4;
  if(key.includes('musica.com')||key==='musica')return 5;
- if(key.includes('darklyrics'))return 6;
  if(key.includes('letras.mus.br')||key.includes('letrasbr'))return 6;
  return 99;
 }
@@ -2261,7 +2260,6 @@ function additionalLyricProviderLabel(provider){
  if(key.includes('paroles.net'))return'Paroles.net';
  if(key.includes('letras.mus.br')||key.includes('letrasbr'))return'LetrasBR';
  if(key.includes('musica.com')||key==='musica')return'Musica';
- if(key.includes('darklyrics'))return'DarkLyrics';
  if(key.includes('letras.com')||key==='letras')return'Letras';
  return String(provider||'Lyrics');
 }
@@ -2294,112 +2292,6 @@ function renderAdditionalLyrics(results,checks=[],heading='Additional lyric sour
  return box;
 }
 
-function darkLyricsTrackTitleScore(candidate,track){
- const title=norm(String(candidate||'').replace(/^\s*\d+\s*[.)-]\s*/,''));
- const wanted=norm(track);
- if(!title||!wanted)return 0;
- if(title===wanted)return 100;
- const a=title.split(' ').filter(Boolean),b=wanted.split(' ').filter(Boolean);
- const common=b.filter(token=>a.includes(token)).length;
- if(b.length>=2&&common===b.length)return 88;
- return 0;
-}
-function extractDarkLyricsTrack(html,track){
- if(!html||typeof DOMParser==='undefined')return null;
- try{
-  const doc=new DOMParser().parseFromString(String(html),'text/html');
-  const root=doc.querySelector('div.lyrics');
-  if(!root)return null;
-  let best=null;
-  for(const heading of root.querySelectorAll('h3')){
-   const headingText=providerTextClean(heading.textContent||'');
-   const title=headingText.replace(/^\s*\d+\s*[.)-]\s*/,'').trim();
-   const score=darkLyricsTrackTitleScore(title,track);
-   if(!score)continue;
-   const section=doc.createElement('div');
-   let node=heading.nextSibling;
-   while(node){
-    if(node.nodeType===1&&String(node.tagName).toUpperCase()==='H3')break;
-    if(node.nodeType===1&&node.matches?.('.thanks,.note,script,style,iframe,form,nav,footer,header'))break;
-    section.appendChild(node.cloneNode(true));
-    node=node.nextSibling;
-   }
-   section.querySelectorAll('script,style,noscript,iframe,object,embed,form,nav,footer,header,.thanks,.note,.facebook,.addthis_toolbox').forEach(item=>item.remove());
-   section.querySelectorAll('br').forEach(item=>item.replaceWith(doc.createTextNode('\n')));
-   section.querySelectorAll('div,p,li,section').forEach(item=>item.appendChild(doc.createTextNode('\n')));
-   const text=providerTextClean(section.textContent||'');
-   if(text.length<60||text.split('\n').filter(Boolean).length<4)continue;
-   if(!best||score>best.score)best={title,lyrics:text,score};
-  }
-  if(!best)return null;
-  const artistHeading=providerTextClean(doc.querySelector('h1')?.textContent||'').replace(/\s+LYRICS\s*$/i,'').trim();
-  const albumHeading=providerTextClean(doc.querySelector('.albumlyrics h2')?.textContent||'')
-   .replace(/^(?:ALBUM|EP|SINGLE)\s*:\s*/i,'')
-   .replace(/\s*\(\d{4}\)\s*$/,'')
-   .replace(/^["']|["']$/g,'').trim();
-  return{...best,artist:artistHeading,album:albumHeading};
- }catch(_){return null}
-}
-async function fetchDarkLyricsPage(url){
- const attempts=[
-  {url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:7000},
-  {url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'15'}},timeout:18000},
-  {url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Timeout':'15'}},timeout:18000},
-  {url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:14000}
- ];
- let lastError=null;
- for(const attempt of attempts){
-  try{
-   const body=await fetchText(attempt.url,attempt.opts,attempt.timeout);
-   if(body&&body.trim().length>200)return body;
-   lastError=new Error('DarkLyrics returned an empty page.');
-  }catch(error){lastError=error}
- }
- throw lastError||new Error('DarkLyrics page was not readable.');
-}
-async function darkLyricsLyricsSearch(track,artist){
- const queries=[];
- const add=query=>{if(query&&!queries.includes(query))queries.push(query)};
- add('site:darklyrics.com/lyrics/ "'+track+'" "'+artist+'"');
- const artistSlug=norm(artist).replace(/[^a-z0-9]+/g,'');
- if(artistSlug)add('site:darklyrics.com/lyrics/'+artistSlug+'/ "'+track+'"');
- let lastError=null;
- const found=new Map();
- for(const query of queries){
-  let urls=[];
-  try{
-   urls=await indexedLyricPageUrls(
-    query,'darklyrics.com',
-    url=>/^\/lyrics\/[^/]+\/[^/]+\.html?$/i.test(url.pathname),
-    6,
-    async target=>{
-     try{return await fetchText('https://r.jina.ai/'+target,{headers:{Accept:'text/plain','X-Timeout':'15'}},18000)}
-     catch(_){return await fetchText('https://proxy.cors.dev/'+target,{headers:{Accept:'text/html,application/xhtml+xml'}},14000)}
-    },
-    {engines:['https://www.google.com/search?q=','https://www.bing.com/search?q=']}
-   );
-  }catch(error){lastError=error}
-  urls.forEach(url=>found.set(url.href,url));
-  if(found.size>=6)break;
- }
- for(const url of [...found.values()].slice(0,6)){
-  try{
-   const page=await fetchDarkLyricsPage(url.href);
-   const extracted=extractDarkLyricsTrack(page,track);
-   if(!extracted)continue;
-   const titleScore=darkLyricsTrackTitleScore(extracted.title,track);
-   if(titleScore<88)continue;
-   return{
-    provider:'DarkLyrics',title:extracted.title,artist:extracted.artist||artist,
-    album:extracted.album||'',url:url.href,lyrics:extracted.lyrics,
-    synced:false,language:'en'
-   };
-  }catch(error){lastError=error}
- }
- if(lastError)lyricDiag('DarkLyrics','Indexed page could not be read or parsed',lastError);
- else lyricDiag('DarkLyrics','No indexed album page contained this track','No matching track heading was found.');
- return null;
-}
 async function searchAdditionalLyrics(track,artist,language='en'){
  Object.keys(lyricDiagnostics).forEach(key=>delete lyricDiagnostics[key]);
  // Baseline lyric sources intentionally run for every language.
@@ -2408,7 +2300,6 @@ async function searchAdditionalLyrics(track,artist,language='en'){
   ['Letras.com',()=>letrasComSearch(track,artist)],
   ['Musica.com',()=>musicaComSearch(track,artist)]
  ];
- if(language==='en')providers.push(['DarkLyrics',()=>darkLyricsLyricsSearch(track,artist)]);
  if(language==='pt')providers.push(['Letras.mus.br',()=>letrasMusSearch(track,artist)]);
  const tasks=await Promise.allSettled(providers.map(([,search])=>Promise.resolve().then(()=>search())));
  const value=i=>tasks[i].status==='fulfilled'?tasks[i].value:null;
