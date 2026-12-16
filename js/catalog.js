@@ -409,13 +409,15 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
   const groupTitle=group.title||'';
   if(isBravoHitsAlbum(groupTitle)||isBravoHitsAlbum(r?.title))return;
   if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r);
-  if(group.id)addGroup({gid:group.id,album:group.title||r.title,primaryType:group['primary-type']||'Album',year:String(r.date||'').slice(0,4)});
+  if(group.id){const firstReleaseDate=String(group['first-release-date']||'');addGroup({gid:group.id,album:group.title||r.title,primaryType:group['primary-type']||'Album',year:(firstReleaseDate||String(r.date||'')).slice(0,4),firstReleaseDate});}
  };
  const addGroup=(g,direct=false)=>{
   const gid=g?.gid||g?.id,title=String(g?.album||g?.title||'').trim(),primaryType=String(g?.primaryType||g?.['primary-type']||'Album');
   if(!gid||isBravoHitsAlbum(title)||!isUsableAlbumTitle(title,'',true)||!/^(album|ep|single)$/i.test(primaryType))return;
-  const item={...g,gid,album:title,primaryType};
-  if(!groupMap.has(gid))groupMap.set(gid,item);
+  const previous=groupMap.get(gid)||{};
+  const firstReleaseDate=String(g.firstReleaseDate||g['first-release-date']||previous.firstReleaseDate||'');
+  const item={...previous,...g,gid,album:title,primaryType,firstReleaseDate,year:(firstReleaseDate||String(g.year||previous.year||'')).slice(0,4)};
+  groupMap.set(gid,item);
   if(direct&&!directSeen.has(gid)){directSeen.add(gid);directAlbumGroups.push({...item,directReleaseMatch:true})}
  };
  const targetTitle=isUsableAlbumTitle(albumTitle,'',false)?cleanAlbumTitle(albumTitle):cleanAlbumTitle(track);
@@ -429,16 +431,16 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
   const ids=credits.map(x=>x?.artist?.id).filter(Boolean);
   const names=credits.map(x=>x?.artist?.name||x?.name).filter(Boolean);
   if(artistId&&ids.length)return ids.includes(artistId);
-  if(names.length)return names.some(name=>artistNameMatchScore(name,artist)>=82);
+  if(names.length)return names.some(name=>artistNameMatchScore(name,artist)>=88);
   const phrase=String(entity?.['artist-credit-phrase']||'');
-  return !!phrase&&artistNameMatchScore(phrase,artist)>=82;
+  return !!phrase&&artistNameMatchScore(phrase,artist)>=88;
  };
  const collectRecordingCollaborators=credits=>{
   if(!Array.isArray(credits))return;
   const names=credits.map(part=>String(part?.artist?.name||part?.name||'').trim()).filter(Boolean);
-  if(!names.some(name=>artistNameMatchScore(name,artist)>=82))return;
+  if(!names.some(name=>artistNameMatchScore(name,artist)>=88))return;
   names.forEach(name=>{
-   if(artistNameMatchScore(name,artist)>=82)return;
+   if(artistNameMatchScore(name,artist)>=88)return;
    const key=norm(name);if(key&&!recordingCollaborators.has(key))recordingCollaborators.set(key,name);
   });
  };
@@ -449,7 +451,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
     const data=await mb('artist/?query='+encodeURIComponent(query)+'&limit=20');
     const rows=data?.artists||[];
     artistMatch=rows.map(a=>({artist:a,similarity:Math.max(artistNameSimilarity(a.name,artist),artistNameSimilarity(a.sortname,artist),artistNameSimilarity(a.disambiguation,artist))}))
-     .filter(x=>x.artist?.id&&x.similarity>=70)
+     .filter(x=>x.artist?.id&&x.similarity>=88)
      .sort((a,b)=>b.similarity-a.similarity)[0]?.artist||null;
     if(artistMatch?.id){artistId=artistMatch.id;break}
    }catch(error){errors.push(error)}
@@ -629,7 +631,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
   const recordingArtistScore=recording=>{
    const credits=Array.isArray(recording?.['artist-credit'])?recording['artist-credit']:[];
    const ids=credits.map(part=>part?.artist?.id).filter(Boolean);
-   if(artistId&&ids.includes(artistId))return 100;
+   if(artistId&&ids.length)return ids.includes(artistId)?100:0;
    const names=credits.map(part=>String(part?.artist?.name||part?.name||'').trim()).filter(Boolean);
    const phrase=String(recording?.['artist-credit-phrase']||'').trim();
    return Math.max(0,...names.map(name=>artistNameMatchScore(name,artist)),phrase?artistNameMatchScore(phrase,artist):0);
@@ -649,7 +651,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
      const rows=data?.recordings||[];
      addRecordingRows(rows);
      strongTargetedMatch=[...recordingMap.values()].some(recording=>
-      recordingTitleScore(recording.title)>=82&&recordingArtistScore(recording)>=72
+      recordingTitleScore(recording.title)>=82&&recordingArtistScore(recording)>=88
      );
      offset+=rows.length;
      if(rows.length<limit)break;
@@ -674,14 +676,14 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
    titleScore:recordingTitleScore(recording.title),
    artistScore:recordingArtistScore(recording)
   })).filter(item=>
-   item.titleScore>=78&&(item.artistScore>=68||item.titleScore>=94)
+   item.titleScore>=82&&item.artistScore>=88
   ).sort((a,b)=>
    (b.titleScore*1.2+b.artistScore)-(a.titleScore*1.2+a.artistScore)
   );
   let recordings=(allMatches?rankedRecordings:rankedRecordings.slice(0,8)).map(item=>item.recording);
   if(!recordings.length){
    recordings=[...recordingMap.values()]
-    .filter(recording=>recordingTitleScore(recording.title)>=92)
+    .filter(recording=>recordingTitleScore(recording.title)>=92&&recordingArtistScore(recording)>=88)
     .slice(0,allMatches?undefined:3);
   }
   recordingCount=recordingMap.size;
@@ -799,7 +801,7 @@ function isCompilationArtworkTarget(item={}){
   titleValues.some(isBravoHitsAlbum)||
   /\b(?:greatest hits|best of|the hits|hits? collection|anthology|compilation|complete collection|essential(?:s)?|definitive collection)\b/i.test(title);
 }
-async function caaScan(rels,groups=[],maxGroupRequests=6){
+async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
  const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map();
  const groupLimit=Number.isFinite(Number(maxGroupRequests))?Math.max(0,Math.floor(Number(maxGroupRequests))):6;
  (rels||[]).filter(r=>!isBravoHitsAlbum(r.album||r.title||r['release-group']?.title||r.releaseGroup?.title)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
@@ -813,6 +815,7 @@ async function caaScan(rels,groups=[],maxGroupRequests=6){
  function addImages(data,item,kind){
   let added=0;
   (data?.images||[]).forEach(im=>{
+   if(maxItems>0&&items.length>=maxItems)return;
    const types=Array.isArray(im.types)?im.types.map(value=>String(value).trim()):[];
    if(!types.some(type=>norm(type)==='booklet'))return;
    const image=String(im.image||'').replace(/^http:/i,'https:');
@@ -860,13 +863,14 @@ async function caaScan(rels,groups=[],maxGroupRequests=6){
  let nextTask=0,nextStartAt=0;
  secondaryProgress('Checking booklet scans only… 0/'+total+' checked ('+Math.min(MAX_CONCURRENT,total)+' parallel)');
  async function worker(){
-  while(true){
+  while(maxItems<=0||items.length<maxItems){
    const index=nextTask++;
    if(index>=total)return;
    const startAt=Math.max(Date.now(),nextStartAt);
    nextStartAt=startAt+START_GAP_MS;
    const wait=startAt-Date.now();
    if(wait>0)await sleep(wait);
+   if(maxItems>0&&items.length>=maxItems)return;
    const task=tasks[index];
    await request(task.url,task.item,task.kind);
   }

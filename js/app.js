@@ -108,6 +108,10 @@ async function run(){
    const score=x=>(x.primaryType==='Album'?12:x.primaryType==='EP'?9:x.primaryType==='Single'?-5:0)+(x.comp?-10:0)+(/soundtrack|spoken/i.test((x.secondaryTypes||[]).join(' '))?-4:0)+Math.min(x.editions,4);
    return score(b)-score(a);
   });
+  const matchedTrackAlbumGroupIds=new Set([
+   ...(mbData.all||[]).filter(release=>/^(album|ep)$/i.test(release.primaryType||'')&&!release.comp).map(release=>release.gid),
+   ...(mbData.unboxingAlbums||[]).filter(group=>/^(album|ep)$/i.test(group.primaryType||'')).map(group=>group.gid||group.id)
+  ].filter(Boolean));
   const candidates=[],seenAlbums=new Set();
   const addAlbum=(entry,source='',allowTitleTrack=false)=>{
    const item=typeof entry==='string'?{album:entry}:(entry||{});
@@ -137,7 +141,7 @@ async function run(){
    return /\b(?:collections?|anniversary|live)\b/.test(title);
   };
   const bookletYear=g=>{
-   const fields=[g?.year,g?.firstReleaseDate,g?.['first-release-date'],g?.date].filter(Boolean).map(String);
+   const fields=[g?.firstReleaseDate,g?.['first-release-date'],g?.year,g?.date].filter(Boolean).map(String);
    for(const value of fields){
     const match=value.match(/\b(\d{4})\b/);
     const year=match?Number(match[1]):0;
@@ -146,55 +150,73 @@ async function run(){
    return 0;
   };
   const getBookletCandidates=()=>{
-   const preferredAlbumNames=activeSearch.albums.map(x=>norm(x.album)).filter(Boolean);
-   const preferredGroupIds=new Set(activeSearch.albums.map(x=>x.gid||x.id).filter(Boolean));
-   const albumMatchRank=item=>{
-    const values=[norm(item.album||''),norm(item.title||'')].filter(Boolean);
-    return preferredAlbumNames.findIndex(name=>values.includes(name));
-   };
-   const groupPriority=g=>{
-    const rank=albumMatchRank(g);
-    return (rank>=0?1200-rank*100:0)+(preferredGroupIds.has(g.gid||g.id)?500:0)+(g.directReleaseMatch?80:0)+(/^(album)$/i.test(g.primaryType||'')?30:20);
-   };
-   const sortGroups=(left,right)=>{
-    const leftYear=bookletYear(left),rightYear=bookletYear(right);
-    if(leftYear&&rightYear&&leftYear!==rightYear)return leftYear-rightYear;
-    if(leftYear&&!rightYear)return -1;
-    if(rightYear&&!leftYear)return 1;
-    return groupPriority(right)-groupPriority(left);
-   };
    const available=[...(mbData.coverArtGroups||[])]
     .filter(g=>{
      const deferred=isDeferredBookletCandidate(g);
      const title=g?.album||g?.title||'';
      return !isBravoHitsAlbum(title)&&(deferred||!isCompilationArtworkTarget(g))&&/^(album|ep)$/i.test(g.primaryType||'')&&!scannedGroupIds.has(g.gid||g.id);
     });
+   const yearSort=(left,right)=>{
+    const a=bookletYear(left),b=bookletYear(right);
+    if(a&&b&&a!==b)return a-b;
+    if(a&&!b)return -1;
+    if(b&&!a)return 1;
+    return String(left.album||'').localeCompare(String(right.album||''));
+   };
    return{
-    priority:available.filter(g=>!isDeferredBookletCandidate(g)).sort(sortGroups),
-    deferred:available.filter(isDeferredBookletCandidate).sort(sortGroups)
+    preferred:available.filter(g=>matchedTrackAlbumGroupIds.has(g.gid||g.id)&&!isDeferredBookletCandidate(g)).sort(yearSort),
+    priority:available.filter(g=>!isDeferredBookletCandidate(g)).sort(yearSort),
+    deferred:available.filter(isDeferredBookletCandidate).sort(yearSort)
    };
   };
-  const scanNextBookletBatch=async()=>{
-   let pending=getBookletCandidates();
-   for(let fill=0;pending.priority.length<40&&mbData.hasMore&&typeof mbData.loadMore==='function'&&fill<4;fill++){
-    const before=mbData.coverArtGroups?.length||0;
-    const next=await mbData.loadMore();
-    if(next)mbData=next;
-    pending=getBookletCandidates();
-    if(!next||((mbData.coverArtGroups?.length||0)===before&&!mbData.hasMore))break;
+  const getEarliestReleaseRows=groupIds=>{
+   const groups=new Map((mbData.coverArtGroups||[]).map(group=>[group.gid||group.id,group]));
+   const rows=[...(mbData.coverArtReleases||[]),...(mbData.all||[])];
+   const byId=new Map();
+   rows.forEach(release=>{if(release?.id&&groupIds.has(release.gid)&&!byId.has(release.id))byId.set(release.id,release)});
+   const selected=[];
+   for(const groupId of groupIds){
+    const group=groups.get(groupId)||{};
+    const releases=[...byId.values()].filter(release=>release.gid===groupId)
+     .sort((a,b)=>String(a.date||'9999').localeCompare(String(b.date||'9999')));
+    if(!releases.length)continue;
+    const firstDate=String(group.firstReleaseDate||group['first-release-date']||'');
+    let matching=releases;
+    if(firstDate){
+     matching=releases.filter(release=>String(release.date||'').startsWith(firstDate));
+     if(!matching.length)matching=releases.filter(release=>String(release.date||'').startsWith(firstDate.slice(0,4)));
+    }
+    if(matching.length)selected.push(matching[0]);
    }
-   // Collection, Anniversary and Live groups remain queued until normal candidates are exhausted.
-   const source=pending.priority.length?pending.priority:(!mbData.hasMore?pending.deferred:[]);
+   return selected;
+  };
+  const scanNextBookletBatch=async({initial=false}={})=>{
+   let pending=getBookletCandidates();
+   if(!initial){
+    for(let fill=0;pending.priority.length<40&&mbData.hasMore&&typeof mbData.loadMore==='function'&&fill<4;fill++){
+     const before=mbData.coverArtGroups?.length||0;
+     const next=await mbData.loadMore();
+     if(next)mbData=next;
+     pending=getBookletCandidates();
+     if(!next||((mbData.coverArtGroups?.length||0)===before&&!mbData.hasMore))break;
+    }
+   }
+   // First automatic pass: matched track album(s), earliest matching edition, max 10 images.
+   const source=initial?pending.preferred:(pending.priority.length?pending.priority:(!mbData.hasMore?pending.deferred:[]));
    const batch=source.slice(0,40);
    if(!batch.length)return false;
    const groupIds=new Set(batch.map(g=>g.gid||g.id).filter(Boolean));
-   batch.forEach(g=>scannedGroupIds.add(g.gid||g.id));
-   const releaseRows=[...(mbData.coverArtReleases||[]),...(mbData.all||[])];
+   if(!initial)batch.forEach(g=>scannedGroupIds.add(g.gid||g.id));
+   const releaseRows=initial
+    ?getEarliestReleaseRows(groupIds)
+    :[...(mbData.coverArtReleases||[]),...(mbData.all||[])].filter(release=>groupIds.has(release.gid));
    const releaseMap=new Map();
-   releaseRows.forEach(r=>{if(r?.id&&groupIds.has(r.gid)&&!releaseMap.has(r.id))releaseMap.set(r.id,r)});
-   secondaryProgress('Checking MusicBrainz booklet batch '+Math.ceil(scannedGroupIds.size/40)+' · '+batch.length+' album groups…');
+   releaseRows.forEach(release=>{if(release?.id&&!releaseMap.has(release.id))releaseMap.set(release.id,release)});
+   secondaryProgress(initial
+    ?'Checking booklets for the matched album(s)…'
+    :'Checking MusicBrainz booklet batch '+Math.ceil(scannedGroupIds.size/40)+' · '+batch.length+' album groups…');
    let result={items:[],failed:0,checked:0};
-   try{result=await caaScan([...releaseMap.values()],batch,0)}
+   try{result=await caaScan([...releaseMap.values()],initial?[]:batch,0,initial?10:0)}
    catch(error){if(bookletSession.stopped)throw error;secondaryProgress('Booklet batch could not be completed: '+error.message)}
    assertSearchActive(bookletSession);
    if(result.items?.length){
@@ -217,10 +239,8 @@ async function run(){
    }
    return true;
   };
-  for(let batch=0;batch<3;batch++){
-   const found=await scanNextBookletBatch();
-   if(!found)break;
-  }
+  await scanNextBookletBatch({initial:true});
+  
   const hasMoreBookletCandidates=()=>{const candidates=getBookletCandidates();return candidates.priority.length>0||candidates.deferred.length>0||!!mbData.hasMore};
   let loadMoreButton=null;
   const refreshLoadMoreButton=()=>{
