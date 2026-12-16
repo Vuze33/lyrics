@@ -709,13 +709,21 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
  });
  const coverArtReleases=new Map();
  all.forEach(r=>{if(r.id&&!coverArtReleases.has(r.id))coverArtReleases.set(r.id,r)});
- const hasData=coverArtGroups.size||coverArtReleases.size;
+ const hasReleaseData=all.length>0;
+ const diagnostic={
+  artistId,artistLookupGroupCount,artistBrowsePages,browseResultCount,
+  groupSearchResults,releaseSearchResults,recordings:recordingCount,
+  releaseGroups:coverArtGroups.size,releases:all.length,
+  errors:errors.map(error=>String(error?.message||error)).slice(0,12)
+ };
  return{
   recordings:recordingCount,total:all.length,all,vinyl:all.filter(x=>x.vinyl),
   unboxingAlbums:[...unboxingMap.values()],coverArtGroups:[...coverArtGroups.values()],
   coverArtReleases:[...coverArtReleases.values()],collaborators:[...recordingCollaborators.values()],
-
-  error:!hasData&&errors.length?new Error('MusicBrainz did not return usable album or release data: '+errors.slice(0,2).map(e=>e.message||String(e)).join('; ')):null
+  diagnostic,
+  error:!hasReleaseData&&errors.length
+   ?new Error('MusicBrainz matched '+coverArtGroups.size+' album group(s), but returned no release editions. '+errors.slice(0,3).map(e=>e.message||String(e)).join('; '))
+   :null
  };
 }
 function isCompilationArtworkTarget(item={}){

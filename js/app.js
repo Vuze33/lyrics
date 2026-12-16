@@ -102,6 +102,13 @@ async function run(){
   const mbResult=await mbPromise;
   assertSearchActive(session);
   const mbData=mbResult?.error?{...mbResult,all:[],vinyl:[]}:mbResult;
+  if(mbData?.error){
+   const note=E('div','note');
+   const diagnostic=mbData.diagnostic||{};
+   note.textContent='MusicBrainz album groups were matched, but release editions could not be retrieved. '+(mbData.error.message||'Request failed')+
+    (diagnostic.releaseGroups!==undefined?' · Groups: '+diagnostic.releaseGroups+' · Release editions: '+(diagnostic.releases||0)+' · Recordings checked: '+(diagnostic.recordings||0):'');
+   appendExtra(note);
+  }
   secondaryProgress('Searching SecondHandSongs for the original recording and songwriting credits…');
   const shsResult=await secondHandSearch(queryTrack,queryArtist).catch(error=>{
    if(session.stopped)throw error;
@@ -157,6 +164,36 @@ async function run(){
   const groups=new Map();
   editions.forEach(r=>{const k=r.gid||norm(r.album);const g=groups.get(k)||{album:r.album,gid:r.gid,years:new Set(),countries:new Set(),labels:new Set(),formats:new Set(),n:0,source:'MusicBrainz release edition'};if(r.year)g.years.add(r.year);if(r.country)g.countries.add(r.country);if(r.label)g.labels.add(r.label);(r.fmts||[]).forEach(format=>g.formats.add(format));g.n++;groups.set(k,g)});
   const albumRows=[...groups.values()].map(g=>({...g,years:[...g.years].sort(),year:[...g.years].sort().join('–'),country:[...g.countries].join(', '),label:[...g.labels].join(', '),formats:[...g.formats].sort()})).sort((a,b)=>(a.years[0]||'9999').localeCompare(b.years[0]||'9999'));
+  if(albumRows.length){
+   const editionSection=E('section');
+   editionSection.appendChild(H2('MusicBrainz release editions ('+editions.length+')'));
+   const grid=E('div','grid');
+   albumRows.slice(0,18).forEach(group=>{
+    const row=E('div','note');
+    const heading=E('div');
+    if(group.gid)heading.appendChild(A('https://musicbrainz.org/release-group/'+group.gid,group.album));
+    else heading.textContent=group.album;
+    row.appendChild(heading);
+    const details=[
+     group.n+' release edition(s)',
+     group.year,
+     group.country,
+     group.label,
+     group.formats.join(' / ')
+    ].filter(Boolean);
+    row.appendChild(E('div','muted',details.join(' · ')));
+    grid.appendChild(row);
+   });
+   editionSection.appendChild(grid);
+   if(albumRows.length>18)editionSection.appendChild(E('div','muted','Showing 18 of '+albumRows.length+' album groups.'));
+   appendExtra(editionSection);
+  }else if(!mbData?.error){
+   const note=E('div','note');
+   note.textContent=mbData?.coverArtGroups?.length
+    ?'MusicBrainz matched '+mbData.coverArtGroups.length+' album group(s), but returned no release editions.'
+    :'MusicBrainz did not return any release editions for this track.';
+   appendExtra(note);
+  }
   const albumNames=[],albumKeys=new Set();
   const addMatchAlbum=name=>{const value=String(name||'').trim(),key=norm(value);if(isUsableAlbumTitle(value,'',true)&&key&&!albumKeys.has(key)){albumKeys.add(key);albumNames.push(value)}};
 
