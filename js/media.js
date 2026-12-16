@@ -165,8 +165,22 @@ function descriptionToText(...values){
  let source=String(value).replace(/\\r\\n/g,'\n').replace(/\\n/g,'\n').replace(/\\r/g,'\n');
  const parsed=new DOMParser().parseFromString(source,'text/html');
  parsed.querySelectorAll('script,style,noscript,iframe,object,embed').forEach(node=>node.remove());
+ // Preserve the line structure used by descriptions that contain lyrics.
+ parsed.querySelectorAll('br').forEach(node=>node.replaceWith(parsed.createTextNode('\n')));
+ const blocks=parsed.querySelectorAll('p,div,li,section,article,header,h1,h2,h3,h4,h5,h6,blockquote,tr');
+ blocks.forEach(node=>{
+  const parent=node.parentNode;
+  if(!parent)return;
+  parent.insertBefore(parsed.createTextNode('\n'),node);
+  parent.insertBefore(parsed.createTextNode('\n'),node.nextSibling);
+ });
  const text=parsed.body?.textContent||parsed.documentElement?.textContent||'';
- return text.replace(/\r\n?/g,'\n').replace(/[\u200e\u200f\u200b\ufeff]/g,'').trim();
+ return text
+  .replace(/\r\n?/g,'\n')
+  .replace(/[\u200e\u200f\u200b\ufeff]/g,'')
+  .replace(/[ \t]+\n/g,'\n')
+  .replace(/\n{3,}/g,'\n\n')
+  .trim();
 }
 function youtubeDescriptionOnly(raw){
  const source=descriptionToText(raw);if(!source)return'';
@@ -390,36 +404,56 @@ function lyricTextFromLooseText(raw,track=''){
  const t=youtubeDescriptionOnly(source);if(!t)return'';
  const lines=t.replace(/https?:\/\/\S+/g,' ').split(/\r?\n/).map(s=>s.replace(/\u00a0/g,' ').trim());
  const title=norm(track);
- const cleanTitleLine=s=>norm(String(s||'').replace(/^[\s"'“”‘’「」『』《》【】\[\](){}]+|[\s"'“”‘’「」『』《》【】\[\](){}]+$/g,''));
- const isTitleLine=s=>{const n=cleanTitleLine(s);return !!title&&(n===title||n.startsWith(title+' lyric video')||n.startsWith(title+' official video')||n.startsWith(title+' official lyrics'))};
+ const cleanHeadingLine=s=>String(s||'').trim()
+  .replace(/^\s*(?:[-*•·]\s+)?/,'')
+  .replace(/^\s*#{1,6}\s*/,'')
+  .replace(/^\*\*(.*?)\*\*\s*[:：-]?$/,'$1')
+  .replace(/^__(.*?)__\s*[:：-]?$/,'$1')
+  .replace(/^\*(.*?)\*\s*[:：-]?$/,'$1')
+  .replace(/^_(.*?)_\s*[:：-]?$/,'$1')
+  .replace(/^\x60(.*?)\x60\s*[:：-]?$/,'$1')
+  .trim();
+ const cleanTitleLine=s=>norm(cleanHeadingLine(s).replace(/^[\s"'“”‘’「」『』《》\[\](){}]+|[\s"'“”‘’「」『』《》\[\](){}]+$/g,''));
+ const isTitleLine=s=>{
+  const n=cleanTitleLine(s);
+  return !!title&&(n===title||n.startsWith(title+' lyric video')||n.startsWith(title+' official video')||n.startsWith(title+' official lyrics'));
+ };
  const isTrackLyricsHeading=s=>{
   if(!title)return false;
-  const value=norm(s),at=value.indexOf(title);
+  const value=norm(cleanHeadingLine(s)),at=value.indexOf(title);
   if(at<0)return false;
-  const suffix=value.slice(at+title.length).trim();
-  return /^(?:(?:official|music)\s+)?(?:lyrics?|lyric video|lyrics video)(?:\s+(?:video|visualizer))?$/i.test(suffix);
+  const before=value.slice(0,at).trim(),suffix=value.slice(at+title.length).trim();
+  const suffixMatches=/^(?:(?:official|music|video)\s+)?(?:lyrics?|lyric video|lyrics video)(?:\s+(?:video|visualizer))?(?:\s+(?:by|from)\s+.+)?$/i.test(suffix);
+  const prefixMatches=/(?:^|\s)(?:official\s+)?lyrics?(?:\s+(?:for|of))?\s*[-–—:]*$/i.test(before);
+  return suffixMatches||prefixMatches;
  };
- const header=/^(?:lyrics?|song lyrics|paroles?|letras?|letra|lirik(?:\s+lagu)?|şarkı sözleri|가사|歌詞|歌词|गीत)(?:\s*[:：-].*)?$/i;
+ const header=/^(?:official\s+)?(?:lyrics?|song lyrics|paroles?|letras?|letra|lirik(?:\s+lagu)?|şarkı sözleri|가사|歌詞|歌词|गीत)(?:\s*[:：-].*)?$/i;
+ const isLyricsHeader=s=>header.test(cleanHeadingLine(s));
  const credits=/^(?:söz(?:ler)?(?:\s*(?:&|and)\s*müzik)?|müzik|music|song|track|singer|vocals?|vokal(?:ler)?|geri vokal|backing vocals?|composer|besteci|lyricist|written by|songwriter|album|movie|label|producer|produced by|gitar|bas gitar|guitar|bass(?: guitar)?|davul|drums?|percussion|keyboard|piano|mix(?:ing)?|mastering|arrang(?:ed|ement)?|kapak|cover(?: art)?|artwork|camera|kamera|director|recorded by|publisher|management|booking|contact|klip|yönetmen|fotoğraf|ışık|kurgu|edit|cast|oyuncu|starring)\s*(?:&\s*[^:：]+)?\s*[:：]/i;
  const footer=/^(?:#|[©℗]|copyright|all rights reserved|provided to youtube|subscribe|follow|stream|listen|buy|download|available on|connect with|abone|takip|booking|contact|instagram|facebook|twitter|tiktok|spotify|youtube channel|join our|join the|discord|want to get featured|share and tag|hit subscribe|find us on|link in bio|get tickets|whatsapp|mailing list|newsletter|cell\s*:|email\s*:|store\s*:|lyric video for\b|music video by\b|official (?:music )?video by\b)/i;
  const promo=/\b(?:join (?:our|the)|discord|community|request your|favourite songs|favorite songs|meet other singers|brand new game|bigger, bolder|hit the beta|sign up|drop the tracks|drop the vocals|duet with us|tiktok|want to get featured|share and tag us|curated playlists|hit subscribe|subscribe|follow us|find us on|get tickets|buy tickets|shop exclusive|exclusive vinyl|whatsapp|mailing list|newsletter|link in bio)\b/i;
  const nonEmpty=arr=>arr.filter(x=>x&&x.trim()).length;
- let titleAt=lines.findIndex((line,index)=>index<6&&isTitleLine(line));
- let headerAt=lines.findIndex(line=>line&&(header.test(line)||isTrackLyricsHeading(line)));
+ const titleAt=lines.findIndex((line,index)=>index<6&&isTitleLine(line));
+ const headerAt=lines.findIndex(line=>line&&(isLyricsHeader(line)||isTrackLyricsHeading(line)));
  let start=headerAt>=0?headerAt+1:titleAt>=0?titleAt+1:-1;
- if(start<0){let lastCredit=-1;lines.forEach((line,i)=>{if(line&&credits.test(line))lastCredit=i});if(lastCredit>=0)start=lastCredit+1}
+ if(start<0){
+  let lastCredit=-1;
+  lines.forEach((line,index)=>{if(line&&credits.test(cleanHeadingLine(line)))lastCredit=index});
+  if(lastCredit>=0)start=lastCredit+1;
+ }
  if(start<0)return'';
- let out=[];
+ const out=[];
  for(let i=start;i<lines.length;i++){
   const line=lines[i];
   if(!line)continue;
-  if(footer.test(line)||promo.test(line))break;
-  if(header.test(line)||credits.test(line))continue;
+  if(footer.test(cleanHeadingLine(line))||promo.test(line))break;
+  if(isLyricsHeader(line)||credits.test(cleanHeadingLine(line)))continue;
   if(/^https?:\/\//i.test(line)||/www\./i.test(line))continue;
   if(isTitleLine(line)&&nonEmpty(out)===0)continue;
   out.push(line);
  }
- while(out.length&&!out[0])out.shift();while(out.length&&!out[out.length-1])out.pop();
+ while(out.length&&!out[0])out.shift();
+ while(out.length&&!out[out.length-1])out.pop();
  const compact=out.filter(Boolean).join('\n').trim();
  return nonEmpty(out)>=4&&compact.length>=60?compact:'';
 }
