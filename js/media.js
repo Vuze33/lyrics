@@ -1498,12 +1498,12 @@ async function findUnboxings(albumRows,artist,track='',language='en'){
  const albums=[...new Set(metadataAlbums.flatMap(unboxingAlbumSearchNames).map(normalizeSearchAlbum)
   .filter(name=>isUsableAlbumTitle(name,track,false)&&!isTrackTitle(name)))].slice(0,4);
  if(!albums.length)return null;
+ const primaryAlbum=albums[0]||'';
  const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));
- const koreanAlbumSearch=language==='ko'||/[\\u1100-\\u11FF\\u3130-\\u318F\\uAC00-\\uD7AF]/u.test(primaryAlbum+' '+artist);
+ const koreanAlbumSearch=language==='ko'||/[ㄱ-ㅎㅏ-ㅣ가-힣]/u.test(primaryAlbum+' '+artist);
  const searchTerms=koreanAlbumSearch
   ?[{term:'unboxing',language:'en'},{term:'앨범깡',language:'ko'},{term:'앨범 언박싱',language:'ko'}]
   :[{term:'unboxing',language:'en'},{term:'album unboxing',language:'en'}];
- const primaryAlbum=albums[0]||'';
  const plans=[];
  const addPlan=(album,artistName,search)=>{
   const query=[album,artistName,search.term].filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
