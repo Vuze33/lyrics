@@ -1800,8 +1800,16 @@ function extractCifraClubReaderLyrics(raw,track,artist){
 }
 
 function cifraClubDecodePayloadString(value){
- try{return JSON.parse('"'+String(value||'')+'"')}
- catch(_){return String(value||'').replace(/\\n/g,'\n').replace(/\\"/g,'"')}
+ let decoded=String(value||'');
+ for(let pass=0;pass<2;pass++){
+  if(!/\\\\(?:["\\\\/bfnrt]|u[0-9a-fA-F]{4})/.test(decoded))break;
+  try{decoded=JSON.parse('"'+decoded+'"')}
+  catch(_){
+   decoded=decoded.replace(/\\\\n/g,'\n').replace(/\\\\"/g,'"').replace(/\\\\\\\\/g,'\\\\');
+   break;
+  }
+ }
+ return decoded;
 }
 function cifraClubArtistIdFromSource(raw,artist){
  const source=String(raw||'');
