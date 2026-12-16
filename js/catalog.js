@@ -1317,12 +1317,12 @@ async function discogsWaitForRequest(){
 }
 function discogsStripExternalResources(raw){
  return String(raw||'')
-  .replace(/<link\\b[^>]*>/gi,'')
-  .replace(/<script\\b(?=[^>]*\\bsrc\\s*=)[^>]*>[\\s\\S]*?<\\/script\\s*>/gi,'')
-  .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style\\s*>/gi,'')
-  .replace(/<iframe\\b[\\s\\S]*?<\\/iframe\\s*>/gi,'')
-  .replace(/<base\\b[^>]*>/gi,'')
-  .replace(/<meta\\b(?=[^>]*http-equiv\\s*=\\s*["']?refresh\\b)[^>]*>/gi,'');
+  .replace(/<link\b[^>]*>/gi,'')
+  .replace(/<script\b(?=[^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script\s*>/gi,'')
+  .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,'')
+  .replace(/<iframe\b[\s\S]*?<\/iframe\s*>/gi,'')
+  .replace(/<base\b[^>]*>/gi,'')
+  .replace(/<meta\b(?=[^>]*http-equiv\s*=\s*["']?refresh\b)[^>]*>/gi,'');
 }
 async function discogsFetchHtml(url){
  const cached=discogsPageCache.get(url);
@@ -1340,7 +1340,7 @@ async function discogsFetchHtml(url){
    try{
     const response=await fetchText(attempt.url,attempt.opts,attempt.timeout);
     if(!response||response.length<100)throw new Error('The page returned incomplete HTML/text.');
-    if(/<title>\\s*just a moment(?:\\.\\.\\.)?\\s*<\\/title>|cf-browser-verification/i.test(response))throw new Error('Discogs returned an anti-bot challenge.');
+    if(/<title>\s*just a moment(?:\.\.\.)?\s*<\/title>|cf-browser-verification/i.test(response))throw new Error('Discogs returned an anti-bot challenge.');
     const html=discogsStripExternalResources(response);
     discogsPageCache.set(url,{html,expires:Date.now()+6*60*60*1000});
     return html;
