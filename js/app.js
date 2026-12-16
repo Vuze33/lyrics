@@ -169,11 +169,25 @@ async function run(){
     deferred:available.filter(isDeferredBookletCandidate).sort(yearSort)
    };
   };
-  const getEarliestReleaseRows=groupIds=>{
+  const getEarliestReleaseRows=(groupIds,additionalRows=[])=>{
    const groups=new Map((mbData.coverArtGroups||[]).map(group=>[group.gid||group.id,group]));
-   const rows=[...(mbData.coverArtReleases||[]),...(mbData.all||[])];
+   const rows=[...(mbData.coverArtReleases||[]),...(mbData.all||[]),...(additionalRows||[])];
    const byId=new Map();
-   rows.forEach(release=>{if(release?.id&&groupIds.has(release.gid)&&!byId.has(release.id))byId.set(release.id,release)});
+   rows.forEach(release=>{
+    const nested=release?.['release-group']||release?.releaseGroup||{};
+    const groupId=release?.gid||nested.id;
+    if(!release?.id||!groupIds.has(groupId))return;
+    if(!byId.has(release.id)){
+     byId.set(release.id,{
+      ...release,gid:groupId,
+      album:release.album||nested.title||release.title||'',
+      primaryType:release.primaryType||nested['primary-type']||'',
+      firstReleaseDate:release.firstReleaseDate||nested['first-release-date']||'',
+      date:String(release.date||''),
+      year:release.year||String(release.date||'').slice(0,4)
+     });
+    }
+   });
    const selected=[];
    for(const groupId of groupIds){
     const group=groups.get(groupId)||{};
@@ -181,12 +195,11 @@ async function run(){
      .sort((a,b)=>String(a.date||'9999').localeCompare(String(b.date||'9999')));
     if(!releases.length)continue;
     const firstDate=String(group.firstReleaseDate||group['first-release-date']||'');
-    let matching=releases;
-    if(firstDate){
-     matching=releases.filter(release=>String(release.date||'').startsWith(firstDate));
-     if(!matching.length)matching=releases.filter(release=>String(release.date||'').startsWith(firstDate.slice(0,4)));
-    }
-    if(matching.length)selected.push(matching[0]);
+    const exact=firstDate?releases.filter(release=>String(release.date||'').startsWith(firstDate)):[];
+    const sameYear=firstDate?releases.filter(release=>String(release.date||'').startsWith(firstDate.slice(0,4))):[];
+    const matching=exact.length?exact:(sameYear.length?sameYear:releases);
+    const dated=matching.filter(release=>release.date);
+    selected.push(dated[0]||matching[0]);
    }
    return selected;
   };
@@ -207,9 +220,19 @@ async function run(){
    if(!batch.length)return false;
    const groupIds=new Set(batch.map(g=>g.gid||g.id).filter(Boolean));
    if(!initial)batch.forEach(g=>scannedGroupIds.add(g.gid||g.id));
-   const releaseRows=initial
-    ?getEarliestReleaseRows(groupIds)
-    :[...(mbData.coverArtReleases||[]),...(mbData.all||[])].filter(release=>groupIds.has(release.gid));
+   let releaseRows;
+   if(initial){
+    secondaryProgress('Looking up the earliest edition of the matched album(s)…');
+    const expandedRows=await Promise.all([...groupIds].map(async groupId=>{
+     try{
+      const detail=await getReleaseGroupReleases(groupId,1);
+      return detail?.releases||[];
+     }catch(_){return[]}
+    }));
+    releaseRows=getEarliestReleaseRows(groupIds,expandedRows.flat());
+   }else{
+    releaseRows=[...(mbData.coverArtReleases||[]),...(mbData.all||[])].filter(release=>groupIds.has(release.gid));
+   }
    const releaseMap=new Map();
    releaseRows.forEach(release=>{if(release?.id&&!releaseMap.has(release.id))releaseMap.set(release.id,release)});
    secondaryProgress(initial
