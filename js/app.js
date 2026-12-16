@@ -40,22 +40,9 @@ async function run(){
   const shsSlot=E('section');shsSlot.id='secondHandSongsSlot';out.appendChild(shsSlot);
   const bookletSlot=E('section');bookletSlot.id='bookletResultsSlot';out.appendChild(bookletSlot);
 
-  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
-   if(session.stopped)throw error;
-   return{error};
-  });
 
-  const youtubePromise=renderYoutubeLyrics(queryTrack,queryArtist,language).catch(error=>{
-   if(session.stopped)throw error;
-   const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+(error.message||'request failed')));
-   return{error,box:b,found:false,lyricsTexts:[],videoTitles:[]};
-  });
-  const secondHandPromise=secondHandSearch(queryTrack,queryArtist).catch(error=>{
-   if(session.stopped)throw error;
-   return null;
-  });
 
-  status('Searching primary lyric and media sources…');
+  status('Searching Genius, Letras and primary lyric sources…');
   const additionalLyrics=await additionalLyricsPromise;
   assertSearchActive(session);
   let regionalLyricsPromise=null;
@@ -75,6 +62,13 @@ async function run(){
      return[];
     });
   }
+  if(regionalLyricsPromise)await regionalLyricsPromise;
+  status('Searching YouTube…');
+  const youtubePromise=renderYoutubeLyrics(queryTrack,queryArtist,language).catch(error=>{
+   if(session.stopped)throw error;
+   const b=E('div');b.appendChild(H2('YouTube'));b.appendChild(E('div','note','YouTube search could not be completed: '+(error.message||'request failed')));
+   return{error,box:b,found:false,lyricsTexts:[],videoTitles:[]};
+  });
   const ytResult=await youtubePromise;
   assertSearchActive(session);
   youtubeSlot.appendChild(ytResult.box);
@@ -95,14 +89,70 @@ async function run(){
    if(regionalBox)additionalLyricsSlot.appendChild(regionalBox);
   }
 
+  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
+   if(session.stopped)throw error;
+   return{error};
+  });
+
   const extra=E('section');extra.id='additionalSearch';extra.appendChild(H2('Additional sources · Albums, credits and editions'));
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing booklet scan lookup…';
   const extraResults=E('div');extraResults.id='secondaryResults';extra.append(progress,extraResults);out.appendChild(extra);
   const appendExtra=node=>{if(node)extraResults.appendChild(node)};
-  secondaryProgress('Preparing booklet scan matches in MusicBrainz…');
+  secondaryProgress('Searching MusicBrainz releases…');
   const mbResult=await mbPromise;
   assertSearchActive(session);
   const mbData=mbResult?.error?{...mbResult,all:[],vinyl:[]}:mbResult;
+  secondaryProgress('Searching SecondHandSongs for the original recording and songwriting credits…');
+  const shsResult=await secondHandSearch(queryTrack,queryArtist).catch(error=>{
+   if(session.stopped)throw error;
+   return null;
+  });
+  assertSearchActive(session);
+  if(shsResult?.box)shsSlot.appendChild(shsResult.box);else shsSlot.remove();
+  let musicBrainzBookletsFound=false;
+
+  for(const originalArtist of (shsResult?.originalArtists||[])){
+   const coverHeading='Cover track detected — searching with original recording: '+originalArtist;
+   secondaryProgress('Cover track detected — searching YouTube with '+originalArtist+'…');
+   const originalYoutube=await renderYoutubeLyrics(queryTrack,originalArtist,language,coverHeading+' · YouTube lyrics',{excludeArtists:[queryArtist],prioritizeArtist:true}).catch(error=>{
+    if(session.stopped)throw error;
+    const box=E('div');box.appendChild(H2(coverHeading+' · YouTube lyrics'));
+    box.appendChild(E('div','note','Original-recording YouTube search failed: '+(error.message||'request failed')));
+    return{box,found:false,videoTitles:[]};
+   });
+   assertSearchActive(session);
+   secondaryProgress('Searching MusicBrainz for the original recording by '+originalArtist+'…');
+   const originalMbResult=await findReleases(queryTrack,originalArtist,'',null).catch(error=>{
+    if(session.stopped)throw error;
+    return{error};
+   });
+   assertSearchActive(session);
+   if((originalYoutube.videoTitles||[]).length)youtubeSlot.appendChild(originalYoutube.box);
+
+   const originalMb=originalMbResult?.error?{...originalMbResult,all:[],coverArtReleases:[],coverArtGroups:[]}:originalMbResult;
+   const originalReleaseMap=new Map();
+   [...(originalMb?.coverArtReleases||[]),...(originalMb?.all||[])].forEach(release=>{
+    if(release?.id&&!originalReleaseMap.has(release.id))originalReleaseMap.set(release.id,release);
+   });
+   const originalReleases=[...originalReleaseMap.values()].filter(release=>!isCompilationArtworkTarget(release)&&(!release.primaryType||/^(album|ep)$/i.test(release.primaryType)));
+   const originalGroups=[...(originalMb?.coverArtGroups||[])].filter(group=>!isCompilationArtworkTarget(group)&&/^(album|ep)$/i.test(group.primaryType||'Album')).slice(0,6);
+   let originalCaa={items:[],failed:0,checked:0};
+   try{originalCaa=await caaScan(originalReleases,originalGroups)}
+   catch(error){if(session.stopped)throw error}
+   assertSearchActive(session);
+   const originalItems=originalCaa.items||[];
+   if(originalItems.length)musicBrainzBookletsFound=true;
+   if(originalItems.length){
+    const originalSection=E('section');
+    originalSection.appendChild(H2(coverHeading+' · MusicBrainz booklet scans'));
+    const grid=E('div','grid');originalItems.forEach(item=>grid.appendChild(bookletCard(item)));
+    originalSection.appendChild(grid);
+    bookletSlot.appendChild(originalSection);
+   }
+  }
+
+
+
   const editions=mbData.all||[];
   const groups=new Map();
   editions.forEach(r=>{const k=r.gid||norm(r.album);const g=groups.get(k)||{album:r.album,gid:r.gid,years:new Set(),countries:new Set(),labels:new Set(),formats:new Set(),n:0,source:'MusicBrainz release edition'};if(r.year)g.years.add(r.year);if(r.country)g.countries.add(r.country);if(r.label)g.labels.add(r.label);(r.fmts||[]).forEach(format=>g.formats.add(format));g.n++;groups.set(k,g)});
@@ -185,37 +235,9 @@ async function run(){
    String(a.title||'').localeCompare(String(b.title||''))
   );
   if(sorted.length){
+   musicBrainzBookletsFound=true;
    const art=E('div');art.appendChild(H2(`Booklet scans · Cover Art Archive (${sorted.length})`));
    const grid=E('div','grid');sorted.forEach(i=>grid.appendChild(bookletCard(i)));art.appendChild(grid);bookletSlot.appendChild(art);
-  }
-
-  const shouldSearchDiscogs=!sorted.length;
-  if(shouldSearchDiscogs&&(activeSearch.albums.length||queryTrack)){
-   secondaryProgress('Searching artwork for the matched album titles…');
-   let discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error:null};
-   try{
-    discogsResult=await findDiscogsAlbumArtwork(queryArtist,activeSearch.albums,queryTrack);
-    assertSearchActive(session);
-   }catch(error){
-    if(session.stopped)throw error;
-    discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error};
-   }
-   const section=E('section');
-   if(discogsResult.items.length){
-    section.appendChild(H2('Discogs album artwork ('+discogsResult.items.length+')'));
-    const grid=E('div','grid');
-    discogsResult.items.forEach(item=>grid.appendChild(bookletCard(item)));
-    section.appendChild(grid);
-   }else{
-    const note=E('div','note');
-    note.textContent=discogsResult.error
-     ?'Discogs artwork search could not be completed: '+(discogsResult.error.message||'request failed')
-     :discogsResult.checked
-      ?'Discogs checked '+discogsResult.checked+' release page(s) from '+discogsResult.candidates+' result links across '+discogsResult.queryCount+' title searches. Artist matches: '+discogsResult.artistMatches+'; pages with tracklists: '+discogsResult.tracklists+'; tracklist matches: '+discogsResult.tracklistMatches+'; pages with images: '+discogsResult.imagePages+'.'
-      :'Discogs ran '+discogsResult.queryCount+' title searches but found no release-page links.';
-    section.appendChild(note);
-   }
-   bookletSlot.appendChild(section);
   }
 
   if(language==='pt'){
@@ -291,51 +313,35 @@ async function run(){
    secondaryProgress('No regional collector archive list is configured for '+languageLabel+'.');
   }
 
-  secondaryProgress('Finishing SecondHandSongs original-version and songwriting lookup…');
-  const shsResult=await secondHandPromise;
-  assertSearchActive(session);
-  if(shsResult?.box)shsSlot.appendChild(shsResult.box);else shsSlot.remove();
-
-  for(const originalArtist of (shsResult?.originalArtists||[])){
-   const coverHeading='Cover track detected — searching with original recording: '+originalArtist;
-   secondaryProgress('Cover track detected — searching YouTube and MusicBrainz with '+originalArtist+'…');
-   const [originalYoutube,originalMbResult]=await Promise.all([
-    renderYoutubeLyrics(queryTrack,originalArtist,language,coverHeading+' · YouTube lyrics',{excludeArtists:[queryArtist],prioritizeArtist:true}).catch(error=>{
-     if(session.stopped)throw error;
-     const box=E('div');box.appendChild(H2(coverHeading+' · YouTube lyrics'));
-     box.appendChild(E('div','note','Original-recording YouTube search failed: '+(error.message||'request failed')));
-     return{box,found:false,videoTitles:[]};
-    }),
-    findReleases(queryTrack,originalArtist,'',null).catch(error=>{
-     if(session.stopped)throw error;
-     return{error};
-    })
-   ]);
-   assertSearchActive(session);
-   if((originalYoutube.videoTitles||[]).length)youtubeSlot.appendChild(originalYoutube.box);
-
-   const originalMb=originalMbResult?.error?{...originalMbResult,all:[],coverArtReleases:[],coverArtGroups:[]}:originalMbResult;
-   const originalReleaseMap=new Map();
-   [...(originalMb?.coverArtReleases||[]),...(originalMb?.all||[])].forEach(release=>{
-    if(release?.id&&!originalReleaseMap.has(release.id))originalReleaseMap.set(release.id,release);
-   });
-   const originalReleases=[...originalReleaseMap.values()].filter(release=>!isCompilationArtworkTarget(release)&&(!release.primaryType||/^(album|ep)$/i.test(release.primaryType)));
-   const originalGroups=[...(originalMb?.coverArtGroups||[])].filter(group=>!isCompilationArtworkTarget(group)&&/^(album|ep)$/i.test(group.primaryType||'Album')).slice(0,6);
-   let originalCaa={items:[],failed:0,checked:0};
-   try{originalCaa=await caaScan(originalReleases,originalGroups)}
-   catch(error){if(session.stopped)throw error}
-   assertSearchActive(session);
-   const originalItems=originalCaa.items||[];
-   if(originalItems.length){
-    const originalSection=E('section');
-    originalSection.appendChild(H2(coverHeading+' · MusicBrainz booklet scans'));
-    const grid=E('div','grid');originalItems.forEach(item=>grid.appendChild(bookletCard(item)));
-    originalSection.appendChild(grid);
-    bookletSlot.appendChild(originalSection);
+  if(!musicBrainzBookletsFound&&(activeSearch.albums.length||queryTrack)){
+   secondaryProgress('Searching artwork for the matched album titles…');
+   let discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error:null};
+   try{
+    discogsResult=await findDiscogsAlbumArtwork(queryArtist,activeSearch.albums,queryTrack);
+    assertSearchActive(session);
+   }catch(error){
+    if(session.stopped)throw error;
+    discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error};
    }
+   const section=E('section');
+   if(discogsResult.items.length){
+    section.appendChild(H2('Discogs album artwork ('+discogsResult.items.length+')'));
+    const grid=E('div','grid');
+    discogsResult.items.forEach(item=>grid.appendChild(bookletCard(item)));
+    section.appendChild(grid);
+   }else{
+    const note=E('div','note');
+    note.textContent=discogsResult.error
+     ?'Discogs artwork search could not be completed: '+(discogsResult.error.message||'request failed')
+     :discogsResult.checked
+      ?'Discogs checked '+discogsResult.checked+' release page(s) from '+discogsResult.candidates+' result links across '+discogsResult.queryCount+' title searches. Artist matches: '+discogsResult.artistMatches+'; pages with tracklists: '+discogsResult.tracklists+'; tracklist matches: '+discogsResult.tracklistMatches+'; pages with images: '+discogsResult.imagePages+'.'
+      :'Discogs ran '+discogsResult.queryCount+' title searches but found no release-page links.';
+    section.appendChild(note);
+   }
+   bookletSlot.appendChild(section);
   }
 
-  if(regionalLyricsPromise)await regionalLyricsPromise;
+
   if(!extraResults.childElementCount)extra.remove();
   progress.textContent='';
   status('');
