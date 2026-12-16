@@ -430,10 +430,13 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
   const credits=Array.isArray(entity?.['artist-credit'])?entity['artist-credit']:[];
   const ids=credits.map(x=>x?.artist?.id).filter(Boolean);
   const names=credits.map(x=>x?.artist?.name||x?.name).filter(Boolean);
-  if(artistId&&ids.length)return ids.includes(artistId);
+  if(artistId&&ids.includes(artistId))return true;
+  // A resolved MBID can occasionally disagree with a credit MBID; allow only a near-exact
+  // credited artist-name fallback instead of discarding an otherwise exact artist match.
+  if(artistId&&ids.length)return names.some(name=>artistSameNameScore(name,artist)>=99);
   if(names.length)return names.some(name=>artistNameMatchScore(name,artist)>=88);
   const phrase=String(entity?.['artist-credit-phrase']||'');
-  return !!phrase&&artistNameMatchScore(phrase,artist)>=88;
+  return !!phrase&&(artistId?artistSameNameScore(phrase,artist)>=99:artistNameMatchScore(phrase,artist)>=88);
  };
  const collectRecordingCollaborators=credits=>{
   if(!Array.isArray(credits))return;
@@ -631,9 +634,13 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
   const recordingArtistScore=recording=>{
    const credits=Array.isArray(recording?.['artist-credit'])?recording['artist-credit']:[];
    const ids=credits.map(part=>part?.artist?.id).filter(Boolean);
-   if(artistId&&ids.length)return ids.includes(artistId)?100:0;
    const names=credits.map(part=>String(part?.artist?.name||part?.name||'').trim()).filter(Boolean);
    const phrase=String(recording?.['artist-credit-phrase']||'').trim();
+   if(artistId&&ids.includes(artistId))return 100;
+   if(artistId&&ids.length){
+    const exactName=Math.max(0,...names.map(name=>artistSameNameScore(name,artist)),phrase?artistSameNameScore(phrase,artist):0);
+    return exactName>=99?100:0;
+   }
    return Math.max(0,...names.map(name=>artistNameMatchScore(name,artist)),phrase?artistNameMatchScore(phrase,artist):0);
   };
   const addRecordingRows=rows=>{
