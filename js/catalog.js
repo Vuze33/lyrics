@@ -687,7 +687,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
   recordingCount=recordingMap.size;
   const exactRecordings=recordings.filter(recording=>norm(recording.title||'')===norm(track));
   (exactRecordings.length?exactRecordings:recordings).forEach(recording=>collectRecordingCollaborators(recording['artist-credit']));
-  recordingWorkQueue=recordings.map(recording=>({recording,offset:0}));
+  recordingWorkQueue=recordings.map(recording=>({recording,offset:0,page:0}));
   processRecordingBatch=async function(batchSize=8){
    let processed=0;
    while(recordingWorkQueue.length&&(processed<batchSize||!Number.isFinite(batchSize))){
@@ -698,7 +698,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null,optio
      const data=await mb('release?recording='+encodeURIComponent(task.recording.id)+'&limit=100&offset='+task.offset+'&inc=artist-credits+labels+media+release-groups');
      const rows=data?.releases||[];
      rows.forEach(addRelease);
-     if(rows.length===100)recordingWorkQueue.push({recording:task.recording,offset:task.offset+rows.length});
+     if(rows.length===100&&(allMatches||task.page<9))recordingWorkQueue.push({recording:task.recording,offset:task.offset+rows.length,page:task.page+1});
     }catch(error){errors.push(error)}
     processed++;
    }
