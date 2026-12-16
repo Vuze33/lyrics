@@ -131,7 +131,7 @@ async function run(){
    .forEach(item=>addAlbum(item.album,(item.provider||'Lyrics')+' album metadata'));
   activeSearch.albums=candidates.slice(0,5);
   appendExtra(renderAlbums(activeSearch.albums,[]));
-  secondaryProgress('Preparing the first 40 MusicBrainz booklet candidates…');
+  secondaryProgress('Preparing matched album edition scans…');
   let bookletSession=session;
   let bookletHeading=null,bookletGrid=null,bookletTotal=0;
   const displayedBookletKeys=new Set();
@@ -140,12 +140,12 @@ async function run(){
   let loadMoreButton=null;
   const isDeferredBookletCandidate=g=>{
    const title=norm([g?.album,g?.title].filter(Boolean).join(' '));
-   return /\\b(?:collections?|anniversary|live)\\b/.test(title);
+   return /\b(?:collections?|anniversary|live)\b/.test(title);
   };
   const bookletYear=g=>{
    const fields=[g?.firstReleaseDate,g?.['first-release-date'],g?.year,g?.date].filter(Boolean).map(String);
    for(const value of fields){
-    const match=value.match(/\\b(\\d{4})\\b/);
+    const match=value.match(/\b(\d{4})\b/);
     const year=match?Number(match[1]):0;
     if(year>=1800&&year<=2099)return year;
    }
@@ -276,18 +276,25 @@ async function run(){
       bookletSession=continuationSession;
       runningSearch=continuationSession;
       button.disabled=false;button.textContent='Stop search';button.classList.add('stop');
+      let continuationFailed=false;
       try{
        if(pendingBookletImages.length)appendBookletItems(pendingBookletImages.splice(0,20));
        else if(pendingBookletReleases.length)await scanBookletReleaseRows(pendingBookletReleases,false);
        refreshLoadMoreButton();
       }catch(error){
-       if(!bookletSession.stopped)secondaryProgress('Could not load more booklet scans: '+(error.message||'request failed'));
+       continuationFailed=true;
+       if(!bookletSession.stopped){
+        status('Booklet scan failed.');
+        secondaryProgress('Could not load more booklet scans: '+(error.message||'request failed'));
+       }
       }finally{
        if(runningSearch===continuationSession){
         runningSearch=null;button.disabled=false;button.textContent='Search';button.classList.remove('stop');
        }
-       status('');
-       secondaryProgress('');
+       if(!continuationFailed&&!continuationSession.stopped){
+        status('Search completed.');
+        secondaryProgress('');
+       }
        if(loadMoreButton){loadMoreButton.disabled=false;loadMoreButton.textContent='Load more booklets'}
       }
      };
@@ -468,7 +475,7 @@ async function run(){
 
   if(!extraResults.childElementCount)extra.remove();
   progress.textContent='';
-  status('');
+  status('Search completed.');
  }catch(e){if(!session.stopped){const message=String(e?.message||e||'Unknown error').slice(0,240);status('Search failed: '+message);out.appendChild(E('div','note error',message))}}
  finally{
   if(runningSearch===session){
