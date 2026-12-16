@@ -74,7 +74,7 @@ async function run(){
   const progress=E('div','muted');progress.id='secondaryStatus';progress.textContent='Preparing booklet scan lookup…';
   const extraResults=E('div');extraResults.id='secondaryResults';extra.append(progress,extraResults);out.appendChild(extra);
   const appendExtra=node=>{if(node)extraResults.appendChild(node)};
-  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity).catch(error=>{
+  const mbPromise=findReleases(queryTrack,queryArtist,selectedLyric?.albumName||'',activeSearch.artistIdentity,{allMatches:true}).catch(error=>{
    if(session.stopped)throw error;
    return{error};
   });
@@ -147,9 +147,9 @@ async function run(){
    const rank=albumMatchRank(g);
    return (rank>=0?1200-rank*100:0)+(preferredGroupIds.has(g.gid||g.id)?500:0)+(g.directReleaseMatch?80:0)+(/^(album)$/i.test(g.primaryType||'')?30:20);
   };
-  const artGroups=[...(mbData.coverArtGroups||[])].filter(g=>!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g.primaryType||'')).sort((a,b)=>groupPriority(b)-groupPriority(a)).slice(0,6);
+  const artGroups=[...(mbData.coverArtGroups||[])].filter(g=>!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g.primaryType||'')).sort((a,b)=>groupPriority(b)-groupPriority(a));
   let caaResult={items:[],failed:0,checked:0};
-  try{caaResult=await caaScan(rels,artGroups)}catch(error){if(session.stopped)throw error;secondaryProgress('Booklet scan lookup could not be completed: '+error.message)}
+  try{caaResult=await caaScan(rels,artGroups,0)}catch(error){if(session.stopped)throw error;secondaryProgress('Booklet scan lookup could not be completed: '+error.message)}
   assertSearchActive(session);
   const mergedBooklets=new Map();
   (caaResult.items||[]).forEach(item=>{
