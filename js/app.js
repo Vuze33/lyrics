@@ -78,6 +78,7 @@ async function run(){
    if(session.stopped)throw error;
    return{error};
   });
+  status('Searching MusicBrainz releases…');
   secondaryProgress('Searching MusicBrainz releases…');
   const mbResult=await mbPromise;
   assertSearchActive(session);

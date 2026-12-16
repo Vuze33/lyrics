@@ -646,6 +646,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
   const exactRecordings=recordings.filter(recording=>norm(recording.title||'')===norm(track));
   (exactRecordings.length?exactRecordings:recordings).forEach(recording=>collectRecordingCollaborators(recording['artist-credit']));
   for(const recording of recordings){
+   status('Searching releases attached to matching recordings in MusicBrainz…');
    secondaryProgress('Searching releases attached to matching recordings in MusicBrainz…');
    let offset=0;
    for(let page=0;page<10;page++){
