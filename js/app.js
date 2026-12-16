@@ -123,8 +123,11 @@ async function run(){
    const item=typeof entry==='string'?{album:entry}:(entry||{});
    const name=item.album||item.title||'';
    const value=cleanAlbumTitle(name).replace(/\s+/g,' ').trim(),key=norm(value);
+   const albumSource=source||item.source||'';
+   const metadataOnly=/album metadata|lrclib album fallback/i.test(String(albumSource));
+   if(metadataOnly&&artistNameMatchScore(value,queryArtist)>=95)return;
    if(!isUsableAlbumTitle(value,track,allowTitleTrack)||!key||seenAlbums.has(key))return;
-   seenAlbums.add(key);candidates.push({...item,album:value,source:source||item.source||''});
+   seenAlbums.add(key);candidates.push({...item,album:value,source:albumSource});
   };
   (mbData.unboxingAlbums||[]).forEach(x=>addAlbum(x,x.directReleaseMatch?'MusicBrainz release match':'MusicBrainz parent album',!!x.directReleaseMatch||!!x.relatedFromSingle));
   musicBrainzAlbums.filter(x=>/^(album|ep)$/i.test(x.primaryType||'')&&!x.comp&&!/soundtrack|spoken/i.test((x.secondaryTypes||[]).join(' '))).forEach(x=>addAlbum(x,'MusicBrainz album'));
@@ -180,24 +183,32 @@ async function run(){
   }
 
   const shouldSearchDiscogs=language!=='en'||!sorted.length;
-  if(shouldSearchDiscogs&&activeSearch.albums.length){
+  if(shouldSearchDiscogs&&(activeSearch.albums.length||queryTrack)){
    secondaryProgress('Searching artwork for the matched album titles…');
    let discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error:null};
    try{
-    discogsResult=await findDiscogsAlbumArtwork(queryArtist,activeSearch.albums);
+    discogsResult=await findDiscogsAlbumArtwork(queryArtist,activeSearch.albums,queryTrack);
     assertSearchActive(session);
    }catch(error){
     if(session.stopped)throw error;
     discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error};
    }
+   const section=E('section');
    if(discogsResult.items.length){
-    const section=E('section');
     section.appendChild(H2('Discogs album artwork ('+discogsResult.items.length+')'));
     const grid=E('div','grid');
     discogsResult.items.forEach(item=>grid.appendChild(bookletCard(item)));
     section.appendChild(grid);
-    bookletSlot.appendChild(section);
+   }else{
+    const note=E('div','note');
+    note.textContent=discogsResult.error
+     ?'Discogs artwork search could not be completed: '+(discogsResult.error.message||'request failed')
+     :discogsResult.checked
+      ?'Discogs checked '+discogsResult.checked+' release page(s) across '+discogsResult.queryCount+' title searches, but found no matching album artwork.'
+      :'Discogs ran '+discogsResult.queryCount+' title searches, but no matching release pages were returned.';
+    section.appendChild(note);
    }
+   bookletSlot.appendChild(section);
   }
 
   if(language==='pt'){

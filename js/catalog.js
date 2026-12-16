@@ -1377,17 +1377,21 @@ function discogsPageImages(metadata,pageUrl){
  });
  return[...found.values()].sort((a,b)=>b.priority-a.priority).slice(0,8).map(item=>item.url);
 }
-async function findDiscogsAlbumArtwork(artist,albums=[]){
+async function findDiscogsAlbumArtwork(artist,albums=[],track=''){
  const albumNames=[],seenNames=new Set();
  (albums||[]).forEach(item=>{
   const source=typeof item==='string'?{album:item}:(item||{});
   const album=cleanAlbumTitle(String(source.album||source.title||'').trim());
   const key=norm(album);
   if(!album||!key||seenNames.has(key)||!isUsableAlbumTitle(album,'',true)||isCompilationArtworkTarget(source))return;
-  if(source.primaryType&&!/^(album|ep)$/i.test(source.primaryType))return;
+  if(source.primaryType&&!/^(album|ep|single)$/i.test(source.primaryType))return;
+  const metadataOnly=/album metadata|lrclib album fallback/i.test(String(source.source||''));
+  if(metadataOnly&&artistNameMatchScore(album,artist)>=95)return;
   seenNames.add(key);albumNames.push(album);
  });
- const names=albumNames.slice(0,3);
+ const trackTitle=cleanAlbumTitle(String(track||'').trim());
+ if(isUsableAlbumTitle(trackTitle,'',true)&&!albumNames.some(name=>norm(name)===norm(trackTitle)))albumNames.push(trackTitle);
+ const names=albumNames.slice(0,6);
  if(!artist||!names.length)return{items:[],checked:0,matchedAlbums:0,queryCount:0,error:null};
  const cacheKey=norm(artist)+'::'+names.map(norm).join('|');
  const cached=discogsPageCache.get('result:'+cacheKey);
