@@ -389,7 +389,7 @@ async function indexedLyricPageUrls(query,domain,pathCheck,limit=8,fetchSearchPa
 async function letrasComIndexedSearch(track,artist){
  const query='site:letras.com "'+track+'" "'+artist+'"';
  const urls=await indexedLyricPageUrls(query,'letras.com',url=>url.pathname.split('/').filter(Boolean).length===2,8);
- let lastError=null;
+ const results=new Map();let lastError=null;
  for(const url of urls){
   try{
    const page=await fetchLetrasComPage(url.href,track);
@@ -401,12 +401,12 @@ async function letrasComIndexedSearch(track,artist){
    const titleScore=matchScore(pageTitle,'',track,artist);
    const artistScore=artistNameMatchScore(pageArtist,artist);
    if(titleScore<55||artistScore<70)continue;
-   const lyrics=extractLetrasComLyrics(page)||extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
-   if(lyrics)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url:url.href,lyrics,synced:false};
+   const text=extractLetrasComLyrics(page)||extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
+   if(text)results.set(url.href,{provider:'Letras.com',title:pageTitle,artist:pageArtist,url:url.href,lyrics:text,synced:false});
   }catch(error){lastError=error}
  }
  if(lastError)lyricDiag('Letras.com','Indexed search fallback could not read a matching page',lastError);
- return null;
+ return [...results.values()];
 }
 async function musicaComIndexedSearch(track,artist){
  const queries=[
@@ -592,7 +592,7 @@ async function letrasMusSearch(track,artist){
 function lyricsSlug(value){return norm(value).replace(/\s+/g,'-').replace(/^-+|-+$/g,'')}
 async function letrasComSearch(track,artist){
  delete lyricDiagnostics['Letras.com'];
- let directFailure='';
+ const results=new Map();let directFailure='';
  for(const searchArtist of artistSearchNames(artist).slice(0,4)){
   const url='https://www.letras.com/'+lyricsSlug(searchArtist)+'/'+lyricsSlug(track)+'/';
   lyricDiag('Letras.com','Fetching lyric page for '+searchArtist);
@@ -603,18 +603,19 @@ async function letrasComSearch(track,artist){
    const parts=heading.split(/\s+[-–—|]\s+(?:Letra|Lyrics?)\s+[-–—|]\s+/i);
    const pageTitle=parts[0]?.trim()||track;
    const pageArtist=parts.length>1?parts.slice(1).join(' - ').trim():searchArtist;
-   const lyrics=extractLetrasComLyrics(page)||extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
+   const text=extractLetrasComLyrics(page)||extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
    const titleScore=matchScore(pageTitle,'',track,artist);
    const artistScore=artistNameMatchScore(pageArtist,artist);
-   if(lyrics&&titleScore>=55&&artistScore>=70)return{provider:'Letras.com',title:pageTitle,artist:pageArtist,url,lyrics,synced:false};
-   directFailure='Direct URL was readable, but no usable lyric block matched. Page heading: '+(heading||'(empty)').slice(0,90);
+   if(text&&titleScore>=55&&artistScore>=70)results.set(url,{provider:'Letras.com',title:pageTitle,artist:pageArtist,url,lyrics:text,synced:false});
+   else directFailure='Direct URL was readable, but no usable lyric block matched. Page heading: '+(heading||'(empty)').slice(0,90);
   }catch(error){directFailure=error?.message||String(error)}
  }
  lyricDiag('Letras.com','Trying indexed song-page search',directFailure||'Direct artist/title URLs returned no usable lyrics');
- const indexed=await letrasComIndexedSearch(track,artist).catch(error=>{lyricDiag('Letras.com','Indexed search failed',error);return null});
- if(indexed)return indexed;
- lyricDiagnostics['Letras.com'] ||= {stage:'Direct and indexed search completed',error:'No matching lyric text found'};
- return null;
+ const indexed=await letrasComIndexedSearch(track,artist).catch(error=>{lyricDiag('Letras.com','Indexed search failed',error);return[]});
+ (indexed||[]).forEach(item=>{if(item?.url&&!results.has(item.url))results.set(item.url,item)});
+ if(results.size)delete lyricDiagnostics['Letras.com'];
+ else lyricDiagnostics['Letras.com'] ||= {stage:'Direct and indexed search completed',error:'No matching lyric text found'};
+ return [...results.values()];
 }
 function extractMusicaComLyrics(html){
  if(!html||typeof DOMParser==='undefined')return'';
@@ -1127,7 +1128,6 @@ async function geniusLyricsSearch(track,artist){
     lyrics,
     synced:false
    });
-   break;
   }catch(error){lastError=error}
  }
  if(results.length)delete lyricDiagnostics['Genius'];
@@ -2379,17 +2379,26 @@ async function searchAdditionalLyrics(track,artist,language='en'){
  if(language==='pt')providers.push(['Letras.mus.br',()=>letrasMusSearch(track,artist)]);
  const tasks=await Promise.allSettled(providers.map(([,search])=>Promise.resolve().then(()=>search())));
  const value=i=>tasks[i].status==='fulfilled'?tasks[i].value:null;
- const geniusResults=Array.isArray(value(0))?value(0):[];
+ const seen=new Set();
  const results=providers.flatMap(([,search],index)=>{
   const result=value(index);
-  return index===0?(Array.isArray(result)?result:result?[result]:[]):(result?[result]:[]);
+  return Array.isArray(result)?result:result?[result]:[];
  })
+  .filter(item=>item?.lyrics&&String(item.lyrics).trim())
+  .filter(item=>{
+   const provider=String(item.provider||'').trim();
+   const identity=String(item.url||[item.title,item.artist,norm(item.lyrics)].join('|'));
+   const key=provider+'|'+identity;
+   if(seen.has(key))return false;
+   seen.add(key);
+   return true;
+  })
   .map((item,index)=>({item,index}))
   .sort((a,b)=>additionalLyricProviderRank(a.item.provider)-additionalLyricProviderRank(b.item.provider)||a.index-b.index)
   .map(x=>x.item);
  const checks=providers.map(([provider],i)=>({
   provider,
-  found:Array.isArray(value(i))?value(i).length>0:!!value(i),
+  found:(Array.isArray(value(i))?value(i).length>0:!!value(i)),
   note:tasks[i].status==='rejected'
    ?`request failed · ${tasks[i].reason?.message||'unknown error'}`
    :(lyricDiagnostics[provider]?`${lyricDiagnostics[provider].stage} · ${lyricDiagnostics[provider].error}`:'No matching lyrics found')
