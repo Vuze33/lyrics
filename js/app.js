@@ -175,10 +175,9 @@ async function run(){
     const group=groupsById.get(groupId);
     if(!release?.id||!group)return;
     const albumTitle=String(group.album||group.title||'').trim();
-    const releaseTitle=String(release.title||release.album||nested.title||'').trim();
-    // Match the album title itself, not just the track title or a coincidental release.
-    if(!albumTitle||!releaseTitle||norm(releaseTitle)!==norm(albumTitle))return;
-    if(isCompilationArtworkTarget(release))return;
+    // Membership in this exact matched MusicBrainz release group identifies the album.
+    // Keep localized titles (e.g. Japanese editions) and anniversary editions too.
+    if(!albumTitle||isCompilationArtworkTarget(release))return;
     if(!byId.has(release.id)){
      byId.set(release.id,{
       ...release,gid:groupId,album:albumTitle,
