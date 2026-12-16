@@ -7,6 +7,57 @@ function lyricDiag(provider,stage,error){
   String(error||'');
  lyricDiagnostics[key]={stage:String(stage||'Search completed'),error:detail};
 }
+function matchScore(candidateTitle,candidateArtist,track,artist){
+ const t=norm(candidateTitle),qt=norm(track);
+ let score=0;
+ if(t&&qt){
+  if(t===qt)score+=100;
+  else if(t.includes(qt)||qt.includes(t))score+=55;
+  else{
+   const tokens=qt.split(' ').filter(token=>token.length>1);
+   const hits=tokens.filter(token=>t.includes(token)).length;
+   score+=tokens.length?Math.round(45*hits/tokens.length):0;
+  }
+ }
+ if(candidateArtist){
+  const aliasScore=artistNameMatchScore(candidateArtist,artist);
+  if(aliasScore>=95)score+=100;
+  else if(aliasScore>=82)score+=88;
+  else if(aliasScore>=70)score+=72;
+  else{
+   const a=norm(candidateArtist),qa=norm(artist);
+   if(a&&qa){
+    if(a===qa)score+=100;
+    else if(a.includes(qa)||qa.includes(a))score+=65;
+    else{
+     const tokens=qa.split(' ').filter(token=>token.length>1);
+     const hits=tokens.filter(token=>a.includes(token)).length;
+     score+=tokens.length?Math.round(55*hits/tokens.length):0;
+    }
+   }
+  }
+ }
+ return score;
+}
+function lyricsSlug(value){
+ return norm(value).replace(/\s+/g,'-').replace(/^-+|-+$/g,'');
+}
+function lyricsArtistSearchNameVariants(value){
+ const original=String(value||'').replace(/\s+/g,' ').trim();
+ if(!original)return[];
+ const variants=[],seen=new Set();
+ const add=name=>{
+  const clean=String(name||'').replace(/\s+/g,' ').trim();
+  const key=norm(clean);
+  if(clean&&key&&!seen.has(key)){seen.add(key);variants.push(clean)}
+ };
+ add(original);
+ if(/[&+]|\b(?:and|y)\b/i.test(original)){
+  add(original.replace(/\s*(?:&|\+)\s*|\s+\b(?:and|y)\b\s+/gi,' and '));
+  add(original.replace(/\s*(?:&|\+)\s*|\s+\b(?:and|y)\b\s+/gi,' & '));
+ }
+ return variants.slice(0,3);
+}
 function H2(t){return E('h2','',t)}
 
 function hasHangulText(value){return /[\u1100-\u11ff\u3130-\u318f\uac00-\uD7AF]/u.test(String(value||''))}
