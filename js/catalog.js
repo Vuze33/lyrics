@@ -823,17 +823,21 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0,maxConcurren
   const entries=[];
   (data?.images||[]).forEach(im=>{
    const types=Array.isArray(im.types)?im.types.map(value=>String(value).trim()):[];
-   if(!types.some(type=>norm(type)==='booklet'))return;
+   const artworkTypes=[...new Set(types
+    .filter(type=>['booklet','liner'].includes(norm(type)))
+    .map(type=>norm(type)==='liner'?'Liner':'Booklet'))];
+   if(!artworkTypes.length)return;
+   const artType=artworkTypes.join(' + ');
    const image=String(im.image||'').replace(/^http:/i,'https:');
    if(!image)return;
    const thumbs=im.thumbnails||{};
    const thumb=String(thumbs['500']||thumbs['1200']||thumbs.large||thumbs['250']||image).replace(/^http:/i,'https:');
    const page=String(data.release||'').trim()||(kind==='group'?'https://musicbrainz.org/release-group/'+item.gid:'https://musicbrainz.org/release/'+item.id);
    entries.push({
-    key:image,url:image,thumb,title:item.album||item.title||'Booklet',
+    key:image,url:image,thumb,title:item.album||item.title||artType,
     album:item.album||item.title||'',year:item.year||String(item.date||'').slice(0,4),country:item.country||'',
-    label:item.label||'',sub:['Booklet',item.year||String(item.date||'').slice(0,4),item.country,item.label,kind==='group'?'Release-group booklet':'Release booklet'].filter(Boolean).join(' · '),
-    page,booklet:true,releaseId:item.id||'',releaseGroupId:item.gid||''
+    label:item.label||'',sub:[artType,item.year||String(item.date||'').slice(0,4),item.country,item.label,kind==='group'?'Release-group scan':'Release scan'].filter(Boolean).join(' · '),
+    page,booklet:true,artType,releaseId:item.id||'',releaseGroupId:item.gid||''
    });
   });
   return entries;
@@ -855,7 +859,7 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0,maxConcurren
   }
   done++;
   if(kind==='release'&&item?.id&&(data||String(lastError?.message||lastError).includes('HTTP 404')))checkedReleaseIds.add(item.id);
-  secondaryProgress('Checking booklet scans only… '+done+'/'+(uniqueGroups.size+uniqueReleases.size)+' checked');
+  secondaryProgress('Checking booklet and liner scans… '+done+'/'+(uniqueGroups.size+uniqueReleases.size)+' checked');
   if(data)return collectImages(data,item,kind);
   if(lastError&&!String(lastError?.message||lastError).includes('HTTP 404'))failed++;
   return [];
@@ -880,7 +884,7 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0,maxConcurren
  const total=tasks.length,MAX_CONCURRENT=Math.max(1,Math.min(8,Math.floor(Number(maxConcurrent)||3))),START_GAP_MS=250;
  let nextTask=0,nextStartAt=0;
  const orderedResults=new Array(total);
- secondaryProgress('Checking booklet scans only… 0/'+total+' checked ('+Math.min(MAX_CONCURRENT,total)+' parallel)');
+ secondaryProgress('Checking booklet and liner scans… 0/'+total+' checked ('+Math.min(MAX_CONCURRENT,total)+' parallel)');
  async function worker(){
   while(true){
    const index=nextTask++;

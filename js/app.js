@@ -83,7 +83,7 @@ async function run(){
   const mbResult=await mbPromise;
   assertSearchActive(session);
   let mbData=mbResult?.error?{...mbResult,all:[],vinyl:[]}:mbResult;
-  let musicBrainzBookletsFound=false;
+  let musicBrainzBookletArtworkFound=false;
   if(mbData?.error){
    const note=E('div','note');
    const diagnostic=mbData.diagnostic||{};
@@ -205,7 +205,7 @@ async function run(){
     if(key&&(displayedBookletKeys.has(key)||pendingBookletImageKeys.has(key)))return;
     if(key)displayedBookletKeys.add(key);
     if(!bookletHeading){
-     bookletHeading=E('div');bookletHeading.appendChild(H2('Booklet scans · Cover Art Archive'));
+     bookletHeading=E('div');bookletHeading.appendChild(H2('Booklet & Liner scans · Cover Art Archive'));
      bookletSlot.appendChild(bookletHeading);
      bookletGrid=E('div','grid');bookletSlot.appendChild(bookletGrid);
     }
@@ -213,8 +213,8 @@ async function run(){
    });
    if(added){
     bookletTotal+=added;
-    bookletHeading.querySelector('h2').textContent='Booklet scans · Cover Art Archive ('+bookletTotal+')';
-    musicBrainzBookletsFound=true;
+    bookletHeading.querySelector('h2').textContent='Booklet & Liner scans · Cover Art Archive ('+bookletTotal+')';
+    musicBrainzBookletArtworkFound=true;
    }
    return added;
   };
@@ -247,8 +247,8 @@ async function run(){
    if(!releaseRows.length)return true;
    releaseRows.forEach(release=>processedBookletReleaseIds.add(release.id));
    secondaryProgress(initial
-    ?'Checking matched album editions for booklet scans…'
-    :'Checking more matched album editions for booklet scans…');
+    ?'Checking matched album editions for booklet and liner scans…'
+    :'Checking more matched album editions for booklet and liner scans…');
    const result=await caaScan(releaseRows,[],0,Math.max(1,maxNewImages),initial?5:3);
    assertSearchActive(bookletSession||session);
    appendBookletItems(result.items||[]);
@@ -292,12 +292,12 @@ async function run(){
   const refreshLoadMoreButton=()=>{
    if(hasMoreBookletWork()){
     if(!loadMoreButton){
-     loadMoreButton=E('button','go booklet-load-more','Load more booklets');
+     loadMoreButton=E('button','go booklet-load-more','Load more scans');
      loadMoreButton.type='button';
      loadMoreButton.onclick=async()=>{
       if(loadMoreButton.disabled||session.stopped||runningSearch)return;
       loadMoreButton.disabled=true;
-      loadMoreButton.textContent='Loading more booklets…';
+      loadMoreButton.textContent='Loading more scans…';
       const continuationSession={controller:new AbortController(),stopped:false};
       bookletSession=continuationSession;
       runningSearch=continuationSession;
@@ -309,8 +309,8 @@ async function run(){
       }catch(error){
        continuationFailed=true;
        if(!bookletSession.stopped){
-        status('Booklet scan failed.');
-        secondaryProgress('Could not load more booklet scans: '+(error.message||'request failed'));
+        status('Booklet/liner scan failed.');
+        secondaryProgress('Could not load more booklet/liner scans: '+(error.message||'request failed'));
        }
       }finally{
        if(runningSearch===continuationSession){
@@ -320,7 +320,7 @@ async function run(){
         status('Search completed.');
         secondaryProgress('');
        }
-       if(loadMoreButton){loadMoreButton.disabled=false;loadMoreButton.textContent='Load more booklets'}
+       if(loadMoreButton){loadMoreButton.disabled=false;loadMoreButton.textContent='Load more scans'}
       }
      };
      bookletSlot.appendChild(loadMoreButton);
@@ -331,7 +331,7 @@ async function run(){
   await continueBookletDiscovery(20,true);
   if(!bookletTotal&&!pendingBookletImages.length){
    const note=E('div','note');
-   note.textContent='No booklet scans were found in the matched non-compilation album editions.';
+   note.textContent='No booklet or liner scans were found in the matched non-compilation album editions.';
    bookletSlot.appendChild(note);
   }
   refreshLoadMoreButton();
@@ -374,10 +374,10 @@ async function run(){
    catch(error){if(session.stopped)throw error}
    assertSearchActive(session);
    const originalItems=originalCaa.items||[];
-   if(originalItems.length)musicBrainzBookletsFound=true;
+   if(originalItems.length)musicBrainzBookletArtworkFound=true;
    if(originalItems.length){
     const originalSection=E('section');
-    originalSection.appendChild(H2(coverHeading+' · MusicBrainz booklet scans'));
+    originalSection.appendChild(H2(coverHeading+' · MusicBrainz booklet & liner scans'));
     const grid=E('div','grid');originalItems.forEach(item=>grid.appendChild(bookletCard(item)));
     originalSection.appendChild(grid);
     bookletSlot.appendChild(originalSection);
@@ -476,7 +476,7 @@ async function run(){
    appendExtra(unboxings);
   }
 
-  if(!musicBrainzBookletsFound&&(activeSearch.albums.length||queryTrack)){
+  if(!musicBrainzBookletArtworkFound&&(activeSearch.albums.length||queryTrack)){
    status('Searching Discogs album artwork (final step)…');
    secondaryProgress('Searching Discogs album artwork (final step)…');
    let discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error:null};
