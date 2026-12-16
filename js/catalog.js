@@ -38,7 +38,7 @@ async function mbRequest(path){
  const url='https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json';
  let lastError=null;
  for(let attempt=0;attempt<4;attempt++){
-  const wait=Math.max(0,1500-(Date.now()-mbLast));
+  const wait=Math.max(0,1100-(Date.now()-mbLast));
   if(wait)await sleep(wait);
   mbLast=Date.now();
   let retryDelay=0;
@@ -731,16 +731,25 @@ function isCompilationArtworkTarget(item={}){
   /\b(?:greatest hits|best of|the hits|hits? collection|anthology|compilation|complete collection|essential(?:s)?|definitive collection)\b/i.test(title);
 }
 async function caaScan(rels,groups=[]){
- const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map();
- const MAX_GROUP_REQUESTS=6;
- (rels||[]).filter(r=>!isBravoHitsAlbum(r.album||r.title||r['release-group']?.title||r.releaseGroup?.title)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
-  if(r?.id&&!uniqueReleases.has(r.id))uniqueReleases.set(r.id,r);
- });
+ const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map(),groupBookletGids=new Set();
+ const MAX_GROUP_REQUESTS=6,MAX_RELEASES_PER_GROUP=3,MAX_RELEASE_REQUESTS=12;
  (groups||[]).filter(g=>!isBravoHitsAlbum(g.album||g.title)&&!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g?.primaryType||'Album')).forEach(g=>{
   const gid=g?.gid||g?.id;
   if(gid&&!uniqueGroups.has(gid)&&uniqueGroups.size<MAX_GROUP_REQUESTS)uniqueGroups.set(gid,{...g,gid,album:g.album||g.title||''});
  });
- let done=0,failed=0;
+ // Input releases are already sorted by album relevance, preferred group and physical format.
+ // Keep only a few strongest editions per group instead of querying every country/pressing.
+ const releaseCounts=new Map();
+ (rels||[]).filter(r=>!isBravoHitsAlbum(r.album||r.title||r['release-group']?.title||r.releaseGroup?.title)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
+  if(!r?.id||uniqueReleases.has(r.id))return;
+  const groupId=String(r.gid||r.releaseGroup?.id||r['release-group']?.id||'');
+  const groupKey=groupId||'release:'+r.id;
+  const count=releaseCounts.get(groupKey)||0;
+  if(count>=MAX_RELEASES_PER_GROUP||uniqueReleases.size>=MAX_RELEASE_REQUESTS)return;
+  releaseCounts.set(groupKey,count+1);
+  uniqueReleases.set(r.id,{...r,_caaGroupId:groupId});
+ });
+ let done=0,total=0,failed=0;
  function addImages(data,item,kind){
   let added=0;
   (data?.images||[]).forEach(im=>{
@@ -756,54 +765,69 @@ async function caaScan(rels,groups=[]){
     key:image,url:image,thumb,title:item.album||item.title||'Booklet',
     album:item.album||item.title||'',year:item.year||'',country:item.country||'',
     label:item.label||'',sub:['Booklet',item.year,item.country,item.label,kind==='group'?'Release-group booklet':'Release booklet'].filter(Boolean).join(' · '),
-    page,booklet:true,releaseId:item.id||'',releaseGroupId:item.gid||''
+    page,booklet:true,releaseId:item.id||'',releaseGroupId:item.gid||item._caaGroupId||''
    });
    added++;
   });
   return added;
  }
- async function request(url,item,kind){
+ async function request(task,label){
   let data=null,lastError=null;
-  const requestUrls=[url,'https://proxy.cors.dev/'+url];
-  for(let attempt=0;attempt<3;attempt++){
+  const requestUrls=[task.url,'https://proxy.cors.dev/'+task.url];
+  for(let attempt=0;attempt<2;attempt++){
    for(const requestUrl of requestUrls){
     try{
-     const result=await fetchJSON(requestUrl,{headers:{Accept:'application/json'},credentials:'omit'},18000);
+     const result=await fetchJSON(requestUrl,{headers:{Accept:'application/json'},credentials:'omit'},12000);
      if(result&&Array.isArray(result.images)){data=result;lastError=null;break}
      lastError=new Error('Cover Art Archive returned an unexpected response.');
-    }catch(error){lastError=error;if(String(error?.message||error).includes('HTTP 404'))break}
+    }catch(error){
+     lastError=error;
+     if(String(error?.message||error).includes('HTTP 404'))break;
+    }
    }
    if(data)break;
    if(String(lastError?.message||lastError).includes('HTTP 404'))break;
-   if(attempt<2)await sleep(1800*(attempt+1));
+   if(attempt===0)await sleep(1200);
   }
   done++;
-  secondaryProgress('Checking booklet scans only… '+done+'/'+(uniqueGroups.size+uniqueReleases.size)+' checked');
-  if(data)return addImages(data,item,kind);
+  secondaryProgress(label+' '+done+'/'+total+' checked');
+  if(data){
+   const added=addImages(data,task.item,task.kind);
+   if(task.kind==='group'&&added&&task.item.gid)groupBookletGids.add(task.item.gid);
+   return added;
+  }
   if(lastError&&!String(lastError?.message||lastError).includes('HTTP 404'))failed++;
   return 0;
  }
- const tasks=[
-  ...[...uniqueGroups.values()].map(item=>({url:'https://coverartarchive.org/release-group/'+item.gid,item,kind:'group'})),
-  ...[...uniqueReleases.values()].map(item=>({url:'https://coverartarchive.org/release/'+item.id,item,kind:'release'}))
- ];
- const total=tasks.length,MAX_CONCURRENT=3,START_GAP_MS=250;
- let nextTask=0,nextStartAt=0;
- secondaryProgress('Checking booklet scans only… 0/'+total+' checked ('+Math.min(MAX_CONCURRENT,total)+' parallel)');
- async function worker(){
-  while(true){
-   const index=nextTask++;
-   if(index>=total)return;
-   const startAt=Math.max(Date.now(),nextStartAt);
-   nextStartAt=startAt+START_GAP_MS;
-   const wait=startAt-Date.now();
-   if(wait>0)await sleep(wait);
-   const task=tasks[index];
-   await request(task.url,task.item,task.kind);
+ async function runBatch(tasks,label){
+  if(!tasks.length)return;
+  total=done+tasks.length;
+  secondaryProgress(label+' '+done+'/'+total+' checked ('+Math.min(3,tasks.length)+' parallel)');
+  let nextTask=0,nextStartAt=0;
+  async function worker(){
+   while(true){
+    const index=nextTask++;
+    if(index>=tasks.length)return;
+    const startAt=Math.max(Date.now(),nextStartAt);
+    nextStartAt=startAt+250;
+    const wait=startAt-Date.now();
+    if(wait>0)await sleep(wait);
+    await request(tasks[index],label);
+   }
   }
+  await Promise.all(Array.from({length:Math.min(3,tasks.length)},()=>worker()));
  }
- await Promise.all(Array.from({length:Math.min(MAX_CONCURRENT,total)},()=>worker()));
- return{items,failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size};
+ const groupTasks=[...uniqueGroups.values()].map(item=>({
+  url:'https://coverartarchive.org/release-group/'+item.gid,item,kind:'group'
+ }));
+ await runBatch(groupTasks,'Checking album-group booklets…');
+ // Group endpoints cover the whole album group. Only inspect release editions if
+ // the group-level response did not already provide booklet pages.
+ const releaseTasks=[...uniqueReleases.values()]
+  .filter(item=>!item._caaGroupId||!groupBookletGids.has(item._caaGroupId))
+  .map(item=>({url:'https://coverartarchive.org/release/'+item.id,item,kind:'release'}));
+ await runBatch(releaseTasks,'Checking selected release editions…');
+ return{items,failed,checked:done,groups:uniqueGroups.size,releases:releaseTasks.length,releaseCandidates:uniqueReleases.size};
 }
 function extractDcardImageUrls(raw,doc=null){
  const found=new Map();
