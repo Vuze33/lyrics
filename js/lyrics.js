@@ -776,8 +776,34 @@ async function musicaComSearch(track,artist){
   {q:track,label:'song title',formQuery:track}
  ];
  const songCandidates=new Map(),artistCandidates=new Map(),pagesSeen=new Set();
+ const pageVariantCache=new Map(),formVariantCache=new Map();
  let searchPageCount=0,formRequestCount=0,artistPageCount=0,lyricPageCount=0,lyricContainerCount=0;
  lyricDiag('Musica.com','Searching Musica.com native HTML');
+ const stableUrl=(value)=>{
+  try{const url=new URL(value);url.hash='';url.searchParams.sort();return url.href}
+  catch(_){return String(value||'')}
+ };
+ const cachedLoad=async(cache,key,loader)=>{
+  if(cache.has(key))return cache.get(key);
+  const pending=Promise.resolve().then(loader).catch(error=>{cache.delete(key);throw error});
+  cache.set(key,pending);
+  return pending;
+ };
+ const fetchPageVariants=(url,timeout=14000)=>
+  cachedLoad(pageVariantCache,stableUrl(url),()=>musicaComFetchVariants(url,timeout));
+ const fetchFormVariants=(request,timeout=14000)=>{
+  const method=String(request.opts?.method||'GET').toUpperCase();
+  const url=stableUrl(request.url);
+  let body=String(request.opts?.body||'');
+  if(body){
+   const params=new URLSearchParams(body);params.sort();body=params.toString();
+  }
+  const key=method+'|'+url+'|'+body;
+  return cachedLoad(formVariantCache,key,()=>{
+   formRequestCount++;
+   return musicaComFetchRequestVariants(request,timeout);
+  });
+ };
  const collect=(pages)=>{
   for(const page of pages){
    const pageKey=page.url+'|'+page.body.slice(0,500);
@@ -787,43 +813,39 @@ async function musicaComSearch(track,artist){
    musicaComArtistPageCandidates(page.body,page.url,artist).forEach(x=>artistCandidates.set(x.url,x));
   }
  };
+ const collectFormResults=async(pages,formQuery)=>{
+  for(const page of pages){
+   const requests=musicaComSearchFormRequests(page.body,page.url,formQuery);
+   for(const request of requests)collect(await fetchFormVariants(request,14000));
+  }
+ };
  const searchUrl=q=>'https://www.musica.com/letras.asp?q='+encodeURIComponent(q)+'&ref=si';
  for(const mode of searchModes){
   const url=searchUrl(mode.q);
-  const pages=await musicaComFetchVariants(url,14000);
+  const pages=await fetchPageVariants(url,14000);
   collect(pages);
-  for(const page of pages){
-   const requests=musicaComSearchFormRequests(page.body,page.url,mode.formQuery||query);
-   for(const request of requests){
-    formRequestCount++;
-    collect(await musicaComFetchRequestVariants(request,14000));
-   }
-  }
+  await collectFormResults(pages,mode.formQuery||query);
   if(songCandidates.size)break;
   if(artistCandidates.size&&mode.label==='artist')break;
  }
  const getArtistPages=async()=>{
   for(const item of [...artistCandidates.values()].sort((a,b)=>b.score-a.score).slice(0,6)){
-   const variants=await musicaComFetchVariants(item.url,14000);
+   const variants=await fetchPageVariants(item.url,14000);
    artistPageCount+=variants.length;
    for(const page of variants){
     const meta=musicaComPageTitleAndArtist(page.body,'',item.name||artist);
     const confirmedArtist=meta.artist||meta.title||item.name||artist;
     if(matchScore('',confirmedArtist,'',artist)<60&&matchScore('',item.name||artist,'',artist)<60)continue;
     musicaComArtistSongCandidates(page.body,page.url,track,confirmedArtist).forEach(x=>songCandidates.set(x.url,x));
-    const requests=musicaComSearchFormRequests(page.body,page.url,track);
-    for(const request of requests){
-     formRequestCount++;
-     collect(await musicaComFetchRequestVariants(request,14000));
-    }
    }
+   await collectFormResults(variants,track);
   }
  };
  if(artistCandidates.size)await getArtistPages();
 
  const candidates=[...songCandidates.values()].sort((a,b)=>b.score-a.score).slice(0,16);
  for(const item of candidates){
-  const variants=await musicaComFetchVariants(item.url,14000);
+  const variants=await fetchPageVariants(item.url,14000);
   for(const page of variants){
    lyricPageCount++;
    const meta=musicaComPageTitleAndArtist(page.body,item.title,item.artist||artist);

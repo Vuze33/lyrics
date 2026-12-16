@@ -146,13 +146,6 @@ async function run(){
    .forEach(item=>addAlbum(item.album,(item.provider||'Lyrics')+' album metadata'));
   activeSearch.albums=candidates.slice(0,5);
   appendExtra(renderAlbums(activeSearch.albums,[]));
-  const unboxingPromise=(language==='en'||language==='ko')
-   ?findUnboxings([...(selectedLyric?.albumName?[{album:selectedLyric.albumName}]:[]),...activeSearch.albums],queryArtist,queryTrack).catch(error=>{
-    if(session.stopped)throw error;
-    const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));box.appendChild(E('div','note','YouTube unboxing search failed: '+(error.message||'request failed')));
-    return box;
-   })
-   :Promise.resolve(null);
   secondaryProgress('Checking Cover Art Archive for booklet scans only…');
   const releaseMap=new Map();
   [...(mbData.coverArtReleases||[]),...(mbData.all||[])].forEach(r=>{if(r?.id&&!releaseMap.has(r.id))releaseMap.set(r.id,r)});
@@ -299,10 +292,6 @@ async function run(){
    bookletSlot.appendChild(section);
   }
 
-  secondaryProgress('Adding English and Korean YouTube unboxings…');
-  const unboxings=await unboxingPromise;
-  assertSearchActive(session);
-  appendExtra(unboxings);
   if(language==='id'){
    secondaryProgress('Indonesian selected — searching Irama Nusantara…');
    try{const iramaResults=await findIramaNusantara(queryTrack,queryArtist);assertSearchActive(session);appendExtra(iramaBox(iramaResults,track,artist))}
@@ -345,6 +334,24 @@ async function run(){
   }
 
 
+  if(language==='en'||language==='ko'){
+   secondaryProgress('Searching English and Korean YouTube album unboxings…');
+   let unboxings=null;
+   try{
+    unboxings=await findUnboxings(
+     [...(selectedLyric?.albumName?[{album:selectedLyric.albumName}]:[]),...activeSearch.albums],
+     queryArtist,queryTrack,language
+    );
+    assertSearchActive(session);
+   }catch(error){
+    if(session.stopped)throw error;
+    const box=E('section');
+    box.appendChild(H2('Album unboxings · YouTube'));
+    box.appendChild(E('div','note','YouTube unboxing search failed: '+(error.message||'request failed')));
+    unboxings=box;
+   }
+   appendExtra(unboxings);
+  }
   if(!extraResults.childElementCount)extra.remove();
   progress.textContent='';
   status('');

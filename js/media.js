@@ -1473,7 +1473,7 @@ function unboxingRelevance(video,album,artist,track=''){
  if(trackHits<requiredHits||trackHits/trackWords.length<0.8)return 0;
  return 5+(trackHits/trackWords.length)*3+artistRatio*2+(video.verified?1:0)+Math.min(1,Number(video.views||0)/1000000);
 }
-async function findUnboxings(albumRows,artist,track=''){
+async function findUnboxings(albumRows,artist,track='',language='en'){
  const artistNames=artistSearchNames(artist).slice(0,2);
  const normalizeSearchAlbum=value=>{
   let title=cleanAlbumTitle(value).trim();
@@ -1499,14 +1499,10 @@ async function findUnboxings(albumRows,artist,track=''){
   .filter(name=>isUsableAlbumTitle(name,track,false)&&!isTrackTitle(name)))].slice(0,4);
  if(!albums.length)return null;
  const box=E('section');box.appendChild(H2('Album unboxings · YouTube'));
- const searchTerms=[
-  {term:'unboxing',language:'en'},
-  {term:'album unboxing',language:'en'},
-  {term:'앨범깡',language:'ko'},
-  {term:'앨범 언박싱',language:'ko'},
-  {term:'앨범 개봉',language:'ko'},
-  {term:'개봉기',language:'ko'}
- ];
+ const koreanAlbumSearch=language==='ko'||/[\\u1100-\\u11FF\\u3130-\\u318F\\uAC00-\\uD7AF]/u.test(primaryAlbum+' '+artist);
+ const searchTerms=koreanAlbumSearch
+  ?[{term:'unboxing',language:'en'},{term:'앨범깡',language:'ko'},{term:'앨범 언박싱',language:'ko'}]
+  :[{term:'unboxing',language:'en'},{term:'album unboxing',language:'en'}];
  const primaryAlbum=albums[0]||'';
  const plans=[];
  const addPlan=(album,artistName,search)=>{
@@ -1514,23 +1510,20 @@ async function findUnboxings(albumRows,artist,track=''){
   if(query&&!plans.some(plan=>plan.query===query))plans.push({query,album,search});
  };
  searchTerms.forEach(search=>addPlan(primaryAlbum,artistNames[0],search));
- if(artistNames[1]){
+ if(artistNames[1]&&norm(artistNames[1])!==norm(artistNames[0])){
   addPlan(primaryAlbum,artistNames[1],searchTerms[0]);
-  addPlan(primaryAlbum,artistNames[1],searchTerms[2]);
  }
  const metadataAlbum=albums.find(album=>norm(album)!==norm(primaryAlbum));
- if(metadataAlbum){
-  addPlan(metadataAlbum,artistNames[0],searchTerms[0]);
-  addPlan(metadataAlbum,artistNames[0],searchTerms[2]);
- }
+ if(metadataAlbum)addPlan(metadataAlbum,artistNames[0],searchTerms[0]);
+ const selectedPlans=plans.slice(0,4);
  const found=new Map(),failures=[];
- secondaryProgress('Searching YouTube for album unboxings ('+plans.length+' targeted searches)…');
- const settled=await Promise.allSettled(plans.map(async plan=>{
+ secondaryProgress('Searching YouTube for album unboxings ('+selectedPlans.length+' targeted searches)…');
+ const settled=await Promise.allSettled(selectedPlans.map(async plan=>{
   const videos=await ytCandidates(plan.query,30,2);
   return{plan,videos};
  }));
  for(let index=0;index<settled.length;index++){
-  const result=settled[index],plan=plans[index];
+  const result=settled[index],plan=selectedPlans[index];
   if(result.status==='rejected'){
    failures.push(plan.query+': '+String(result.reason?.message||result.reason||'search failed'));
    continue;
