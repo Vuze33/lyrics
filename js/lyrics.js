@@ -427,7 +427,7 @@ async function letrasComSearch(track,artist){
    const heading=providerTextClean(doc.querySelector('div.cnt-head_title h1')?.textContent||doc.querySelector('h1')?.textContent||doc.querySelector('meta[property="og:title"]')?.content||doc.querySelector('title')?.textContent||track);
    const parts=heading.split(/\s+[-–—|]\s+(?:Letra|Lyrics?)\s+[-–—|]\s+/i);
    const pageTitle=parts[0]?.trim()||track;
-   const pageArtist=parts.length>1?parts.slice(1).join(' - ').trim():searchArtist;
+   const pageArtist=parts.length>1?parts.slice(1).join(' - ').trim():artist;
    const text=extractLetrasComLyrics(page)||extractLyricsFromHtml(page)||extractLyricsFromReaderText(page,pageTitle)||extractLyricsFromReaderText(page,track);
    const titleScore=matchScore(pageTitle,'',track,artist);
    const artistScore=artistNameMatchScore(pageArtist,artist);
