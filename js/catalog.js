@@ -802,7 +802,7 @@ function isCompilationArtworkTarget(item={}){
   /\b(?:greatest hits|best of|the hits|hits? collection|anthology|compilation|complete collection|essential(?:s)?|definitive collection)\b/i.test(title);
 }
 async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
- const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map();
+ const items=[],overflowItems=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map(),checkedReleaseIds=new Set();
  const groupLimit=Number.isFinite(Number(maxGroupRequests))?Math.max(0,Math.floor(Number(maxGroupRequests))):6;
  (rels||[]).filter(r=>!isBravoHitsAlbum(r.album||r.title||r['release-group']?.title||r.releaseGroup?.title)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
   if(r?.id&&!uniqueReleases.has(r.id))uniqueReleases.set(r.id,r);
@@ -815,7 +815,6 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
  function addImages(data,item,kind){
   let added=0;
   (data?.images||[]).forEach(im=>{
-   if(maxItems>0&&items.length>=maxItems)return;
    const types=Array.isArray(im.types)?im.types.map(value=>String(value).trim()):[];
    if(!types.some(type=>norm(type)==='booklet'))return;
    const image=String(im.image||'').replace(/^http:/i,'https:');
@@ -824,13 +823,14 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
    const thumbs=im.thumbnails||{};
    const thumb=String(thumbs['500']||thumbs['1200']||thumbs.large||thumbs['250']||image).replace(/^http:/i,'https:');
    const page=String(data.release||'').trim()||(kind==='group'?'https://musicbrainz.org/release-group/'+item.gid:'https://musicbrainz.org/release/'+item.id);
-   items.push({
+   const entry={
     key:image,url:image,thumb,title:item.album||item.title||'Booklet',
     album:item.album||item.title||'',year:item.year||'',country:item.country||'',
     label:item.label||'',sub:['Booklet',item.year,item.country,item.label,kind==='group'?'Release-group booklet':'Release booklet'].filter(Boolean).join(' · '),
     page,booklet:true,releaseId:item.id||'',releaseGroupId:item.gid||''
-   });
-   added++;
+   };
+   if(maxItems>0&&items.length>=maxItems)overflowItems.push(entry);
+   else{items.push(entry);added++}
   });
   return added;
  }
@@ -850,6 +850,7 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
    if(attempt<2)await sleep(1800*(attempt+1));
   }
   done++;
+  if(kind==='release'&&item?.id&&(data||String(lastError?.message||lastError).includes('HTTP 404')))checkedReleaseIds.add(item.id);
   secondaryProgress('Checking booklet scans only… '+done+'/'+(uniqueGroups.size+uniqueReleases.size)+' checked');
   if(data)return addImages(data,item,kind);
   if(lastError&&!String(lastError?.message||lastError).includes('HTTP 404'))failed++;
@@ -863,20 +864,19 @@ async function caaScan(rels,groups=[],maxGroupRequests=6,maxItems=0){
  let nextTask=0,nextStartAt=0;
  secondaryProgress('Checking booklet scans only… 0/'+total+' checked ('+Math.min(MAX_CONCURRENT,total)+' parallel)');
  async function worker(){
-  while(maxItems<=0||items.length<maxItems){
+  while(true){
    const index=nextTask++;
    if(index>=total)return;
    const startAt=Math.max(Date.now(),nextStartAt);
    nextStartAt=startAt+START_GAP_MS;
    const wait=startAt-Date.now();
    if(wait>0)await sleep(wait);
-   if(maxItems>0&&items.length>=maxItems)return;
    const task=tasks[index];
    await request(task.url,task.item,task.kind);
   }
  }
  await Promise.all(Array.from({length:Math.min(MAX_CONCURRENT,total)},()=>worker()));
- return{items,failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size};
+ return{items,overflowItems,checkedReleaseIds:[...checkedReleaseIds],failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size};
 }
 function extractDcardImageUrls(raw,doc=null){
  const found=new Map();
