@@ -1799,6 +1799,23 @@ function extractCifraClubReaderLyrics(raw,track,artist){
  return lyrics.length>=60&&usefulLines>=4?lyrics:'';
 }
 
+function cifraClubDecodePayloadString(value){
+ try{return JSON.parse('"'+String(value||'')+'"')}
+ catch(_){return String(value||'').replace(/\\n/g,'\n').replace(/\\"/g,'"')}
+}
+function cifraClubArtistIdFromSource(raw,artist){
+ const source=String(raw||'');
+ const escaped=/\\"id\\":(\d+),\\"name\\":\\"((?:\\\\.|[^"\\\\])*)/g;
+ for(const match of source.matchAll(escaped)){
+  const name=cifraClubDecodePayloadString(match[2]);
+  if(name&&artistNameMatchScore(name,artist)>=90)return String(match[1]);
+ }
+ const plain=/"id"\s*:\s*(\d+)\s*,\s*"name"\s*:\s*"([^"]+)"/g;
+ for(const match of source.matchAll(plain)){
+  if(artistNameMatchScore(match[2],artist)>=90)return String(match[1]);
+ }
+ return'';
+}
 function cifraClubSongPayload(raw){
  const source=String(raw||'');
  const escaped=source.match(/\\"songData\\":\{\\"id\\":(\d+),\\"status\\":\d+,\\"content\\":\\"((?:\\\\.|[^"\\\\])*)/);
@@ -2074,7 +2091,7 @@ async function cifraClubLyricsSearch(track,artist,language='pt'){
  delete lyricDiagnostics['CifraClub'];
  const trackNames=cifraClubTrackSearchNames(track,artist);
  const artistNames=artistSearchNames(artist).slice(0,4);
- const hostRoots=['cifraclub.com','cifraclub.com.br'];
+ const hostRoots=language==='pt'?['cifraclub.com.br','cifraclub.com']:['cifraclub.com','cifraclub.com.br'];
  const directUrls=[...new Set(hostRoots.flatMap(hostRoot=>artistNames.flatMap(name=>
   trackNames.map(title=>'https://www.'+hostRoot+'/'+lyricsSlug(name)+'/'+lyricsSlug(title)+'/letra/')
  )))];
@@ -2089,7 +2106,7 @@ async function cifraClubLyricsSearch(track,artist,language='pt'){
  try{
   listingCandidates=await cifraClubArtistListingCandidates(artist,trackNames,language);
   listingCandidates.forEach(url=>candidates.set(url.href,url));
- }catch(error){lyricDiag('CifraClub','Artist listing lookup failed',error)}
+ }catch(_){delete lyricDiagnostics['CifraClub']}
  let indexedError=null;
  const searchQueries=[];
  const addQuery=value=>{
@@ -2099,8 +2116,10 @@ async function cifraClubLyricsSearch(track,artist,language='pt'){
  const primaryTrack=trackNames[0]||String(track||'').trim();
  for(const hostRoot of hostRoots){
   if(primaryTrack&&artist){
+   const artistSlug=lyricsSlug(artist);
+   if(artistSlug)addQuery('site:'+hostRoot+'/'+artistSlug+' "'+primaryTrack+'"');
+   addQuery('site:'+hostRoot+' "'+primaryTrack+'" "'+artist+'" "letra da música"');
    addQuery('site:'+hostRoot+' "'+primaryTrack+'" "'+artist+'"');
-   addQuery('site:'+hostRoot+' "'+primaryTrack+'" "'+artist+'" lyrics');
   }
   for(const title of trackNames){
    addQuery('site:'+hostRoot+' "'+title+'"');
@@ -2117,7 +2136,7 @@ async function cifraClubLyricsSearch(track,artist,language='pt'){
     const urls=await indexedLyricPageUrls(
      query,
      domain,
-     url=>/\/letra\/?$/i.test(url.pathname),
+     url=>/\/letra\/?$/i.test(url.pathname)||/^\/[^/]+\/\d+\/?$/i.test(url.pathname),
      10,
      fetchSearchPage
     );
@@ -2140,7 +2159,7 @@ async function cifraClubLyricsSearch(track,artist,language='pt'){
     provider:'CifraClub',
     title:meta.title,
     artist:meta.artist,
-    url:candidate.href,
+    url:page.url||candidate.href,
     lyrics,
     synced:false,
     language:language==='es'?'Spanish':'Portuguese'
