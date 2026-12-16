@@ -1321,52 +1321,76 @@ async function discogsFetchHtml(url){
  if(cached)discogsPageCache.delete(url);
  const task=discogsRequestQueue.then(async()=>{
   const attempts=[
-   {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,timeout:16000},
-   {name:'Alternate proxy',url:'https://api.allorigins.win/raw?url='+encodeURIComponent(url),timeout:12000},
-   {name:'Direct',url,timeout:8000}
+   {name:'Jina Reader HTML',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/html','X-Respond-With':'html','X-Timeout':'15'}},timeout:18000},
+   {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:16000},
+   {name:'Alternate proxy',url:'https://api.allorigins.win/raw?url='+encodeURIComponent(url),opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000},
+   {name:'Jina Reader Markdown',url:'https://r.jina.ai/'+url,opts:{headers:{Accept:'text/plain','X-Respond-With':'markdown','X-Timeout':'15'}},timeout:18000},
+   {name:'Direct',url,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:8000}
   ];
   const failures=[];
-  for(let index=0;index<attempts.length;index++){
-   const attempt=attempts[index];
-   await discogsWaitForRequest();
-   try{
-    const html=await fetchText(attempt.url,{headers:{Accept:'text/html,application/xhtml+xml'}},attempt.timeout);
-    if(!html||html.length<300)throw new Error('The page returned incomplete HTML.');
-    if(/<title>\s*just a moment(?:\.\.\.)?\s*<\/title>|cf-browser-verification/i.test(html)){
-     throw new Error('Discogs returned an anti-bot challenge.');
-    }
-    discogsPageCache.set(url,{html,expires:Date.now()+6*60*60*1000});
-    return html;
-   }catch(error){
-    failures.push(attempt.name+': '+(error?.message||String(error)));
-    const status=Number(error?.status)||Number(String(error?.message||'').match(/HTTP (\d{3})/)?.[1])||0;
-    if(status===403||status===429){
-     const retryAfter=discogsRetryAfterMs(error);
-     const defaultDelay=status===429?15000*(index+1):5000*(index+1);
-     const cooldown=retryAfter||defaultDelay;
-     discogsRetryAfterAt=Math.max(discogsRetryAfterAt,Date.now()+cooldown);
-     failures.push('Rate-limit cooldown '+Math.ceil(cooldown/1000)+'s');
-    }
-   }
+  let throttleError=null;
+  const controller=new AbortController();
+  const signal=runningSearch?.controller?.signal||null;
+  const abortSearch=()=>controller.abort();
+  if(signal){
+   if(signal.aborted)controller.abort();
+   else signal.addEventListener('abort',abortSearch,{once:true});
   }
-  throw new Error('Could not load Discogs HTML. '+failures.join(' | ').slice(0,420));
+  const tasks=attempts.map(async attempt=>{
+   try{
+    const html=await fetchText(attempt.url,{...(attempt.opts||{}),signal:controller.signal},attempt.timeout);
+    if(!html||html.length<100)throw new Error('The page returned incomplete HTML/text.');
+    if(/<title>\s*just a moment(?:\.\.\.)?\s*<\/title>|cf-browser-verification/i.test(html))throw new Error('Discogs returned an anti-bot challenge.');
+    return{html,name:attempt.name};
+   }catch(error){
+    if(Number(error?.status)===429)throttleError=error;
+    if(error?.name!=='AbortError'&&error?.message!=='Search stopped')failures.push(attempt.name+': '+(error?.message||String(error)));
+    throw error;
+   }
+  });
+  try{
+   const winner=await Promise.any(tasks);
+   if(signal?.aborted){const stopped=new Error('Search stopped');stopped.name='AbortError';throw stopped}
+   controller.abort();
+   await Promise.allSettled(tasks);
+   discogsPageCache.set(url,{html:winner.html,expires:Date.now()+6*60*60*1000});
+   return winner.html;
+  }catch(error){
+   controller.abort();
+   await Promise.allSettled(tasks);
+   if(signal?.aborted){const stopped=new Error('Search stopped');stopped.name='AbortError';throw stopped}
+   if(throttleError){
+    const cooldown=discogsRetryAfterMs(throttleError)||15000;
+    discogsRetryAfterAt=Math.max(discogsRetryAfterAt,Date.now()+cooldown);
+   }
+   throw new Error('Could not load Discogs HTML/text. '+(failures.join(' | ').slice(0,520)||error?.message||'All routes failed.'));
+  }finally{
+   controller.abort();
+   if(signal)signal.removeEventListener('abort',abortSearch);
+  }
  });
  discogsRequestQueue=task.then(()=>undefined,()=>undefined);
  return task;
 }
 function discogsSearchResultUrls(raw,type){
- const doc=new DOMParser().parseFromString(String(raw||''),'text/html');
  const found=new Map();
- doc.querySelectorAll('a[href]').forEach(anchor=>{
+ const add=value=>{
   try{
-   const url=new URL(anchor.getAttribute('href')||'', 'https://www.discogs.com');
+   const url=new URL(String(value||''),'https://www.discogs.com');
    if(!/(?:^|\.)discogs\.com$/i.test(url.hostname))return;
    const match=url.pathname.match(/^\/(master|release)\/(\d+)(?:[-/]|$)/i);
    if(!match||match[1].toLowerCase()!==type)return;
    url.search='';url.hash='';
    if(!found.has(url.href))found.set(url.href,url.href);
   }catch(_){}
- });
+ };
+ const source=String(raw||'').replace(/\\u002f/gi,'/').replace(/\\\//g,'/');
+ const doc=new DOMParser().parseFromString(source,'text/html');
+ doc.querySelectorAll('a[href]').forEach(anchor=>add(anchor.getAttribute('href')));
+ const absolute=/https?:\/\/(?:www\.)?discogs\.com\/(?:master|release)\/\d+(?:-[^\s"'<>)}\]]*)?/gi;
+ for(const match of source.matchAll(absolute))add(match[0].replace(/[.,;]+$/,''));
+ const relative=/\/(?:master|release)\/\d+(?:-[^\s"'<>)}\]]*)?/gi;
+ for(const match of source.matchAll(relative))add(match[0].replace(/[.,;]+$/,''));
  return [...found.values()];
 }
 function discogsStructuredAlbum(doc){
@@ -1399,6 +1423,30 @@ function discogsPageTracklist(doc){
  });
  return titles;
 }
+
+function discogsReaderTracklist(raw){
+ const text=descriptionToText(String(raw||''));
+ if(!text)return[];
+ const lines=text.split(/\r?\n/).map(line=>line.replace(/^\s*(?:[-*]\s*)?/,'').trim());
+ const clean=line=>String(line||'').replace(/^\s*\\+/,'').replace(/^#{1,6}\s*/,'').trim();
+ const start=lines.findIndex(line=>/^tracklist\s*$/i.test(clean(line)));
+ if(start<0)return[];
+ const out=[],seen=new Set();
+ const footer=/^(?:companies|credits|notes|barcode|other versions|versions|release notes|external links|videos|have|want|marketplace|reviews|ratings|identifiers|format|released|genre|style|community|statistics)$/i;
+ for(let i=start+1;i<lines.length;i++){
+  const original=lines[i],line=clean(original);
+  if(!line)continue;
+  if(/^#{1,3}\s+/.test(original)||footer.test(line))break;
+  if(/^!\s*[\[(]/.test(line)||/^(?:https?:\/\/|www\.)/i.test(line))continue;
+  const title=line.replace(/^\[[^\]]+\]\([^)]*\)\s*/,'')
+   .replace(/^(?:[A-Z]\d{1,2}(?:[-.]\d+)?|\d{1,2}(?:[-.]\d+)?)\s*[.)-]?\s+/i,'')
+   .replace(/\s+\d{1,2}:\d{2}(?:\s+\d{1,2}:\d{2})?$/,'').trim();
+  const key=norm(title);
+  if(title&&key&&!seen.has(key)){seen.add(key);out.push(title)}
+ }
+ return out;
+}
+
 function discogsTracklistMatches(tracklist,track){
  const wanted=norm(track);
  if(!wanted)return false;
@@ -1448,8 +1496,13 @@ function discogsPageMetadata(raw,requestedArtist='',requestedAlbum='',track=''){
  const doc=new DOMParser().parseFromString(source,'text/html');
  const structured=discogsStructuredAlbum(doc)||{};
  const headingNode=doc.querySelector('main h1, h1');
- const heading=String(headingNode?.textContent||'').replace(/\s+/g,' ').trim();
- const tracklist=discogsPageTracklist(doc);
+ const readerText=descriptionToText(source);
+ const readerLines=readerText.split(/\r?\n/).map(line=>line.replace(/^\s*\\?#{1,6}\s*/,'').replace(/^\s*\\+/,'').trim()).filter(Boolean);
+ const htmlTracklist=discogsPageTracklist(doc);
+ const tracklist=htmlTracklist.length?htmlTracklist:discogsReaderTracklist(source);
+ const heading=String(headingNode?.textContent||readerLines.slice(0,24).find(line=>
+  discogsHeadingArtistAndAlbum(line,requestedArtist,requestedAlbum,tracklist,track)
+ )||'').replace(/\s+/g,' ').trim();
  const headingParts=discogsHeadingArtistAndAlbum(heading,requestedArtist,requestedAlbum,tracklist,track);
  const linkedArtists=[...new Set(
   [...doc.querySelectorAll('a[href*="/artist/"], [itemprop="byArtist"] a, [data-testid*="artist"] a')]
@@ -1551,6 +1604,10 @@ function discogsPageImages(metadata,pageUrl){
   if(typeof value==='string'){add(value,7);return}
   if(value&&typeof value==='object')add(value.url||value.contentUrl||value['@id'],7);
  };
+ const rawSource=String(metadata.raw||'').replace(/\\u002f/gi,'/').replace(/\\\//g,'/');
+ for(const match of rawSource.matchAll(/https?:\/\/i\.discogs\.com\/[^\s"'<>)}\]]+/gi)){
+  add(match[0].replace(/[.,;]+$/,''),5);
+ }
  const structured=discogsStructuredAlbum(metadata.doc);
  if(structured?.image)collectValue(structured.image);
  ['meta[property="og:image"]','meta[name="twitter:image"]','meta[itemprop="image"]'].forEach(selector=>{
@@ -1573,7 +1630,23 @@ function discogsPageImages(metadata,pageUrl){
  }
  return[...found.values()].sort((a,b)=>b.priority-a.priority).slice(0,8).map(item=>item.url);
 }
+async function discogsIndexedSearchUrls(artist,title,type){
+ if(typeof indexedLyricPageUrls!=='function')return[];
+ const needle=String(title||'').trim();
+ if(!needle)return[];
+ const query='site:discogs.com/'+type+' "'+needle+'" "'+artist+'"';
+ const fetchSearchPage=target=>fetchFirstSuccessfulText([
+  {name:'CORS proxy',url:'https://proxy.cors.dev/'+target,opts:{headers:{Accept:'text/html,application/xhtml+xml'}},timeout:12000},
+  {name:'Reader',url:'https://r.jina.ai/'+target,opts:{headers:{Accept:'text/plain','X-Timeout':'15'}},timeout:18000}
+ ],100,'Discogs indexed search page was not readable.');
+ return indexedLyricPageUrls(query,'discogs.com',
+  url=>new RegExp('^/'+type+'/\\d+(?:[-/]|$)','i').test(url.pathname),
+  10,fetchSearchPage,
+  {engines:['https://www.google.com/search?q=','https://www.bing.com/search?q=']}
+ );
+}
 async function findDiscogsAlbumArtwork(artist,albums=[],track=''){
+ const discogsIndexedQueries=new Set();
  const albumNames=[],seenNames=new Set();
  (albums||[]).forEach(item=>{
   const source=typeof item==='string'?{album:item}:(item||{});
@@ -1609,8 +1682,17 @@ async function findDiscogsAlbumArtwork(artist,albums=[],track=''){
    try{
     const searchHtml=await discogsFetchHtml(searchUrl.href);
     candidates=discogsSearchResultUrls(searchHtml,type).slice(0,10);
-    candidatesFound+=candidates.length;
-   }catch(error){lastError=error;continue}
+   }catch(error){lastError=error}
+   if(!candidates.length){
+    const indexTitle=track||album;
+    const fallbackKey=type+'|'+norm(indexTitle);
+    if(indexTitle&&!discogsIndexedQueries.has(fallbackKey)){
+     discogsIndexedQueries.add(fallbackKey);
+     const indexed=await discogsIndexedSearchUrls(artist,indexTitle,type).catch(error=>{lastError=error;return[]});
+     candidates=indexed.map(url=>url.href).slice(0,10);
+    }
+   }
+   candidatesFound+=candidates.length;
    for(const pageUrl of candidates){
     if(checkedPages.has(pageUrl))continue;
     checkedPages.add(pageUrl);

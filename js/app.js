@@ -45,24 +45,6 @@ async function run(){
 
 
 
-  let regionalLyricsPromise=null;
-  if(language==='pt'||language==='es'){
-   status('Primary lyric sources finished. Searching CifraClub…');
-   regionalLyricsPromise=searchLanguageSpecificLyrics(queryTrack,queryArtist,language,queryArtist,[])
-    .then(results=>{
-     assertSearchActive(session);
-     const box=renderAdditionalLyrics(results,[],'CifraClub');
-     if(box)additionalLyricsSlot.appendChild(box);
-     else additionalLyricsSlot.appendChild(E('div','muted','CifraClub search finished without a matching lyric.'));
-     return results;
-    })
-    .catch(error=>{
-     if(session.stopped)throw error;
-     additionalLyricsSlot.appendChild(E('div','note','CifraClub search could not be completed: '+(error.message||'request failed')));
-     return[];
-    });
-  }
-  if(regionalLyricsPromise)await regionalLyricsPromise;
   status('Searching YouTube…');
   const youtubePromise=renderYoutubeLyrics(queryTrack,queryArtist,language).catch(error=>{
    if(session.stopped)throw error;
@@ -321,6 +303,7 @@ async function run(){
   }
 
   if(!musicBrainzBookletsFound&&(activeSearch.albums.length||queryTrack)){
+   status('Searching Discogs album artwork (final step)…');
    secondaryProgress('Searching Discogs album artwork (final step)…');
    let discogsResult={items:[],checked:0,matchedAlbums:0,queryCount:0,error:null};
    try{
