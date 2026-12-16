@@ -1584,7 +1584,7 @@ function discogsImageUrl(value){
   if(/(?:logo|avatar|placeholder|loader|banner|payment)/i.test(url.pathname))return'';
   url.protocol='https:';
   url.hash='';
-  url.pathname=url.pathname.replace(/\/q:\d+\/h:\d+\/w:\d+\//i,'/q:90/h:600/w:600/');
+  // Keep Discogs CDN transform paths intact; rewriting them can invalidate image URLs.
   return url.href;
  }catch(_){return''}
 }
@@ -1723,7 +1723,7 @@ async function findDiscogsAlbumArtwork(artist,albums=[],track=''){
        key:image,url:image,thumb:image,title:displayAlbum,album:displayAlbum,
        year:metadata.year,label:metadata.label,
        sub:['Album artwork',tracklistMatch?'Tracklist match':'Album title match',metadata.year,metadata.label,'Discogs'].filter(Boolean).join(' · '),
-       page:pageUrl,booklet:false
+       page:pageUrl,booklet:false,source:'Discogs'
       });
       if(items.length>=8)break;
      }

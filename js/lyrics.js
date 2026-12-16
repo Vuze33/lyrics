@@ -1,4 +1,12 @@
 'use strict';
+const lyricDiagnostics=Object.create(null);
+function lyricDiag(provider,stage,error){
+ const key=String(provider||'Lyrics').trim()||'Lyrics';
+ const detail=error instanceof Error?(error.message||error.name):
+  error&&typeof error==='object'?String(error.message||error.statusText||error.status||''):
+  String(error||'');
+ lyricDiagnostics[key]={stage:String(stage||'Search completed'),error:detail};
+}
 function H2(t){return E('h2','',t)}
 
 function hasHangulText(value){return /[\u1100-\u11ff\u3130-\u318f\uac00-\uD7AF]/u.test(String(value||''))}
@@ -2317,7 +2325,7 @@ async function searchAdditionalLyrics(track,artist,language='en'){
   found:(Array.isArray(value(i))?value(i).length>0:!!value(i)),
   note:tasks[i].status==='rejected'
    ?`request failed · ${tasks[i].reason?.message||'unknown error'}`
-   :(lyricDiagnostics[provider]?`${lyricDiagnostics[provider].stage} · ${lyricDiagnostics[provider].error}`:'No matching lyrics found')
+   :(lyricDiagnostics[provider]?[lyricDiagnostics[provider].stage,lyricDiagnostics[provider].error].filter(Boolean).join(' · '):'No matching lyrics found')
  }));
  return{box:renderAdditionalLyrics(results,checks),lyrics:results.map(x=>x.lyrics).filter(Boolean),results,checks};
 }
