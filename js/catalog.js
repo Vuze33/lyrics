@@ -709,7 +709,7 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
  });
  const coverArtReleases=new Map();
  all.forEach(r=>{if(r.id&&!coverArtReleases.has(r.id))coverArtReleases.set(r.id,r)});
- const hasReleaseData=all.length>0;
+ const hasData=coverArtGroups.size||coverArtReleases.size;
  const diagnostic={
   artistId,artistLookupGroupCount,artistBrowsePages,browseResultCount,
   groupSearchResults,releaseSearchResults,recordings:recordingCount,
@@ -721,8 +721,8 @@ async function findReleases(track,artist,albumTitle='',artistIdentity=null){
   unboxingAlbums:[...unboxingMap.values()],coverArtGroups:[...coverArtGroups.values()],
   coverArtReleases:[...coverArtReleases.values()],collaborators:[...recordingCollaborators.values()],
   diagnostic,
-  error:!hasReleaseData&&errors.length
-   ?new Error('MusicBrainz matched '+coverArtGroups.size+' album group(s), but returned no release editions. '+errors.slice(0,3).map(e=>e.message||String(e)).join('; '))
+  error:!hasData&&errors.length
+   ?new Error('MusicBrainz did not return usable album or release data: '+errors.slice(0,3).map(e=>e.message||String(e)).join('; '))
    :null
  };
 }
@@ -739,25 +739,16 @@ function isCompilationArtworkTarget(item={}){
   /\b(?:greatest hits|best of|the hits|hits? collection|anthology|compilation|complete collection|essential(?:s)?|definitive collection)\b/i.test(title);
 }
 async function caaScan(rels,groups=[]){
- const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map(),groupBookletGids=new Set();
- const MAX_GROUP_REQUESTS=6,MAX_RELEASES_PER_GROUP=3,MAX_RELEASE_REQUESTS=12;
+ const items=[],seenImages=new Set(),uniqueReleases=new Map(),uniqueGroups=new Map();
+ const MAX_GROUP_REQUESTS=6;
+ (rels||[]).filter(r=>!isBravoHitsAlbum(r.album||r.title||r['release-group']?.title||r.releaseGroup?.title)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
+  if(r?.id&&!uniqueReleases.has(r.id))uniqueReleases.set(r.id,r);
+ });
  (groups||[]).filter(g=>!isBravoHitsAlbum(g.album||g.title)&&!isCompilationArtworkTarget(g)&&/^(album|ep)$/i.test(g?.primaryType||'Album')).forEach(g=>{
   const gid=g?.gid||g?.id;
   if(gid&&!uniqueGroups.has(gid)&&uniqueGroups.size<MAX_GROUP_REQUESTS)uniqueGroups.set(gid,{...g,gid,album:g.album||g.title||''});
  });
- // Input releases are already sorted by album relevance, preferred group and physical format.
- // Keep only a few strongest editions per group instead of querying every country/pressing.
- const releaseCounts=new Map();
- (rels||[]).filter(r=>!isBravoHitsAlbum(r.album||r.title||r['release-group']?.title||r.releaseGroup?.title)&&!isCompilationArtworkTarget(r)&&(!r.primaryType||/^(album|ep)$/i.test(r.primaryType))).forEach(r=>{
-  if(!r?.id||uniqueReleases.has(r.id))return;
-  const groupId=String(r.gid||r.releaseGroup?.id||r['release-group']?.id||'');
-  const groupKey=groupId||'release:'+r.id;
-  const count=releaseCounts.get(groupKey)||0;
-  if(count>=MAX_RELEASES_PER_GROUP||uniqueReleases.size>=MAX_RELEASE_REQUESTS)return;
-  releaseCounts.set(groupKey,count+1);
-  uniqueReleases.set(r.id,{...r,_caaGroupId:groupId});
- });
- let done=0,total=0,failed=0;
+ let done=0,failed=0;
  function addImages(data,item,kind){
   let added=0;
   (data?.images||[]).forEach(im=>{
@@ -773,69 +764,54 @@ async function caaScan(rels,groups=[]){
     key:image,url:image,thumb,title:item.album||item.title||'Booklet',
     album:item.album||item.title||'',year:item.year||'',country:item.country||'',
     label:item.label||'',sub:['Booklet',item.year,item.country,item.label,kind==='group'?'Release-group booklet':'Release booklet'].filter(Boolean).join(' · '),
-    page,booklet:true,releaseId:item.id||'',releaseGroupId:item.gid||item._caaGroupId||''
+    page,booklet:true,releaseId:item.id||'',releaseGroupId:item.gid||''
    });
    added++;
   });
   return added;
  }
- async function request(task,label){
+ async function request(url,item,kind){
   let data=null,lastError=null;
-  const requestUrls=[task.url,'https://proxy.cors.dev/'+task.url];
-  for(let attempt=0;attempt<2;attempt++){
+  const requestUrls=[url,'https://proxy.cors.dev/'+url];
+  for(let attempt=0;attempt<3;attempt++){
    for(const requestUrl of requestUrls){
     try{
-     const result=await fetchJSON(requestUrl,{headers:{Accept:'application/json'},credentials:'omit'},12000);
+     const result=await fetchJSON(requestUrl,{headers:{Accept:'application/json'},credentials:'omit'},18000);
      if(result&&Array.isArray(result.images)){data=result;lastError=null;break}
      lastError=new Error('Cover Art Archive returned an unexpected response.');
-    }catch(error){
-     lastError=error;
-     if(String(error?.message||error).includes('HTTP 404'))break;
-    }
+    }catch(error){lastError=error;if(String(error?.message||error).includes('HTTP 404'))break}
    }
    if(data)break;
    if(String(lastError?.message||lastError).includes('HTTP 404'))break;
-   if(attempt===0)await sleep(1200);
+   if(attempt<2)await sleep(1800*(attempt+1));
   }
   done++;
-  secondaryProgress(label+' '+done+'/'+total+' checked');
-  if(data){
-   const added=addImages(data,task.item,task.kind);
-   if(task.kind==='group'&&added&&task.item.gid)groupBookletGids.add(task.item.gid);
-   return added;
-  }
+  secondaryProgress('Checking booklet scans only… '+done+'/'+(uniqueGroups.size+uniqueReleases.size)+' checked');
+  if(data)return addImages(data,item,kind);
   if(lastError&&!String(lastError?.message||lastError).includes('HTTP 404'))failed++;
   return 0;
  }
- async function runBatch(tasks,label){
-  if(!tasks.length)return;
-  total=done+tasks.length;
-  secondaryProgress(label+' '+done+'/'+total+' checked ('+Math.min(3,tasks.length)+' parallel)');
-  let nextTask=0,nextStartAt=0;
-  async function worker(){
-   while(true){
-    const index=nextTask++;
-    if(index>=tasks.length)return;
-    const startAt=Math.max(Date.now(),nextStartAt);
-    nextStartAt=startAt+250;
-    const wait=startAt-Date.now();
-    if(wait>0)await sleep(wait);
-    await request(tasks[index],label);
-   }
+ const tasks=[
+  ...[...uniqueGroups.values()].map(item=>({url:'https://coverartarchive.org/release-group/'+item.gid,item,kind:'group'})),
+  ...[...uniqueReleases.values()].map(item=>({url:'https://coverartarchive.org/release/'+item.id,item,kind:'release'}))
+ ];
+ const total=tasks.length,MAX_CONCURRENT=3,START_GAP_MS=250;
+ let nextTask=0,nextStartAt=0;
+ secondaryProgress('Checking booklet scans only… 0/'+total+' checked ('+Math.min(MAX_CONCURRENT,total)+' parallel)');
+ async function worker(){
+  while(true){
+   const index=nextTask++;
+   if(index>=total)return;
+   const startAt=Math.max(Date.now(),nextStartAt);
+   nextStartAt=startAt+START_GAP_MS;
+   const wait=startAt-Date.now();
+   if(wait>0)await sleep(wait);
+   const task=tasks[index];
+   await request(task.url,task.item,task.kind);
   }
-  await Promise.all(Array.from({length:Math.min(3,tasks.length)},()=>worker()));
  }
- const groupTasks=[...uniqueGroups.values()].map(item=>({
-  url:'https://coverartarchive.org/release-group/'+item.gid,item,kind:'group'
- }));
- await runBatch(groupTasks,'Checking album-group booklets…');
- // Group endpoints cover the whole album group. Only inspect release editions if
- // the group-level response did not already provide booklet pages.
- const releaseTasks=[...uniqueReleases.values()]
-  .filter(item=>!item._caaGroupId||!groupBookletGids.has(item._caaGroupId))
-  .map(item=>({url:'https://coverartarchive.org/release/'+item.id,item,kind:'release'}));
- await runBatch(releaseTasks,'Checking selected release editions…');
- return{items,failed,checked:done,groups:uniqueGroups.size,releases:releaseTasks.length,releaseCandidates:uniqueReleases.size};
+ await Promise.all(Array.from({length:Math.min(MAX_CONCURRENT,total)},()=>worker()));
+ return{items,failed,checked:done,groups:uniqueGroups.size,releases:uniqueReleases.size};
 }
 function extractDcardImageUrls(raw,doc=null){
  const found=new Map();
@@ -1325,22 +1301,34 @@ async function dcardSearchLyricCards(track,artist,albums=[]){
 }
 
 const discogsPageCache=new Map();
-let discogsRequestQueue=Promise.resolve(),discogsLastRequestAt=0;
+let discogsRequestQueue=Promise.resolve(),discogsLastRequestAt=0,discogsRetryAfterAt=0;
+function discogsRetryAfterMs(error){
+ const value=String(error?.retryAfter||'').trim();
+ if(!value)return 0;
+ const seconds=Number(value);
+ if(Number.isFinite(seconds)&&seconds>=0)return Math.min(seconds*1000,120000);
+ const date=Date.parse(value);
+ return Number.isFinite(date)?Math.max(0,Math.min(date-Date.now(),120000)):0;
+}
+async function discogsWaitForRequest(){
+ const wait=Math.max(0,1500-(Date.now()-discogsLastRequestAt),discogsRetryAfterAt-Date.now());
+ if(wait>0)await sleep(wait);
+ discogsLastRequestAt=Date.now();
+}
 async function discogsFetchHtml(url){
  const cached=discogsPageCache.get(url);
  if(cached&&cached.expires>Date.now())return cached.html;
  if(cached)discogsPageCache.delete(url);
  const task=discogsRequestQueue.then(async()=>{
-  const wait=Math.max(0,650-(Date.now()-discogsLastRequestAt));
-  if(wait)await sleep(wait);
-  discogsLastRequestAt=Date.now();
   const attempts=[
    {name:'CORS proxy',url:'https://proxy.cors.dev/'+url,timeout:16000},
    {name:'Alternate proxy',url:'https://api.allorigins.win/raw?url='+encodeURIComponent(url),timeout:12000},
    {name:'Direct',url,timeout:8000}
   ];
   const failures=[];
-  for(const attempt of attempts){
+  for(let index=0;index<attempts.length;index++){
+   const attempt=attempts[index];
+   await discogsWaitForRequest();
    try{
     const html=await fetchText(attempt.url,{headers:{Accept:'text/html,application/xhtml+xml'}},attempt.timeout);
     if(!html||html.length<300)throw new Error('The page returned incomplete HTML.');
@@ -1351,9 +1339,17 @@ async function discogsFetchHtml(url){
     return html;
    }catch(error){
     failures.push(attempt.name+': '+(error?.message||String(error)));
+    const status=Number(error?.status)||Number(String(error?.message||'').match(/HTTP (\d{3})/)?.[1])||0;
+    if(status===403||status===429){
+     const retryAfter=discogsRetryAfterMs(error);
+     const defaultDelay=status===429?15000*(index+1):5000*(index+1);
+     const cooldown=retryAfter||defaultDelay;
+     discogsRetryAfterAt=Math.max(discogsRetryAfterAt,Date.now()+cooldown);
+     failures.push('Rate-limit cooldown '+Math.ceil(cooldown/1000)+'s');
+    }
    }
   }
-  throw new Error('Could not load Discogs HTML. '+failures.join(' | ').slice(0,300));
+  throw new Error('Could not load Discogs HTML. '+failures.join(' | ').slice(0,420));
  });
  discogsRequestQueue=task.then(()=>undefined,()=>undefined);
  return task;
