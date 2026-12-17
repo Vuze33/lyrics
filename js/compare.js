@@ -17,7 +17,7 @@ function createCompareWidget(){
     '<label class="compare-option"><input type="checkbox" data-option="marks"> Show whitespace marks</label>'+
    '</div>'+
    '<div class="compare-summary" data-stats></div>'+
-   '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span><i class="compare-missing-swatch">−</i>Missing from B</span><span><i class="compare-swatch" style="background:#fff3d6"></i>Extra repeat</span><span class="compare-legend-note"><span>Whitespace symbols appear when enabled.</span><button id="cacheVersion" type="button" aria-label="Asset cache version" title="Click to copy cache version"></button></span></div>'+
+   '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span><i class="compare-swatch" style="background:#fff3d6"></i>Extra repeat</span><span class="compare-legend-note"><span>Whitespace symbols appear when enabled.</span><button id="cacheVersion" type="button" aria-label="Asset cache version" title="Click to copy cache version"></button></span></div>'+
    '<div class="compare-diff-grid">'+
     '<section class="compare-diff-panel"><div class="compare-diff-title">A — original <span class="compare-diff-count" data-diff-count="a"></span></div><div class="compare-output" data-output="a"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
     '<section class="compare-diff-panel"><div class="compare-diff-title">B — comparison <span class="compare-diff-count" data-diff-count="b"></span></div><div class="compare-output" data-output="b"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
@@ -219,9 +219,7 @@ function createCompareWidget(){
      const phrase=missing.join('');
      const sourceState=otherLineState.status[startOther]||'changed';
      const wordCount=(phrase.match(/[\p{L}\p{N}]+/gu)||[]).length;
-     if(sourceState==='changed'&&wordCount>=1){
-      html+='<span class="compare-missing-marker" title="Present in A but missing from B">−</span>';
-     }
+
     }
    }
   }
