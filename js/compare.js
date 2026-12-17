@@ -17,7 +17,7 @@ function createCompareWidget(){
     '<label class="compare-option"><input type="checkbox" data-option="marks"> Show whitespace marks</label>'+
    '</div>'+
    '<div class="compare-summary" data-stats></div>'+
-   '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span><i class="compare-swatch" style="background:#fff3d6"></i>Missing from B / extra repeat</span><span class="compare-legend-note"><span>Whitespace symbols appear when enabled.</span><button id="cacheVersion" type="button" aria-label="Asset cache version" title="Click to copy cache version"></button></span></div>'+
+   '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span><i class="compare-missing-swatch">−</i>Missing from B</span><span><i class="compare-swatch" style="background:#fff3d6"></i>Extra repeat</span><span class="compare-legend-note"><span>Whitespace symbols appear when enabled.</span><button id="cacheVersion" type="button" aria-label="Asset cache version" title="Click to copy cache version"></button></span></div>'+
    '<div class="compare-diff-grid">'+
     '<section class="compare-diff-panel"><div class="compare-diff-title">A — original <span class="compare-diff-count" data-diff-count="a"></span></div><div class="compare-output" data-output="a"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
     '<section class="compare-diff-panel"><div class="compare-diff-title">B — comparison <span class="compare-diff-count" data-diff-count="b"></span></div><div class="compare-output" data-output="b"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
@@ -141,22 +141,56 @@ function createCompareWidget(){
    if(start<tokens.length||!out.length)out.push({start,end:tokens.length,fullEnd:tokens.length});
    return out;
   };
-  const lineKey=(tokens,range)=>tokens.slice(range.start,range.end).map(token=>{
-   const value=tokenKey(token);
-   if(value==='\u0000IGNORED_SPACE'||value==='\u0000IGNORED_PUNCT')return '';
-   return value;
-  }).join('');
-  const classify=(own,other)=>{
-   const otherCounts=new Map();
-   ranges(other).forEach(range=>{
-    const key=lineKey(other,range);if(key)otherCounts.set(key,(otherCounts.get(key)||0)+1);
+  const stripParenthetical=(value,removeContents)=>{
+   const chars=Array.from(String(value||''));
+   if(!removeContents)return chars.filter(char=>char!=='('&&char!==')').join('');
+   let depth=0,result='';
+   chars.forEach(char=>{
+    if(char==='('){depth++;return}
+    if(char===')'&&depth>0){depth--;return}
+    if(depth===0&&char!==')')result+=char;
    });
-   const ownCounts=new Map(),status=new Array(own.length).fill('changed'),lineStart=new Array(own.length).fill(0);
-   ranges(own).forEach(range=>{
-    const key=lineKey(own,range);
-    const occurrence=key?(ownCounts.set(key,(ownCounts.get(key)||0)+1),ownCounts.get(key)):0;
-    const available=key?(otherCounts.get(key)||0):0;
-    const state=!key?'changed':occurrence<=available?'matched':available>0?'duplicate':'changed';
+   return result;
+  };
+  const normalize=value=>String(value||'').normalize('NFKC')
+   .replace(/[’‘ʼ＇]/gu,"'")
+   .toLowerCase()
+   .replace(/\s+/gu,' ')
+   .trim();
+  const lineVariants=(tokens,range)=>{
+   const raw=tokens.slice(range.start,range.end).join('');
+   const full=normalize(stripParenthetical(raw,false));
+   const core=normalize(stripParenthetical(raw,true));
+   return [...new Set([full,core].filter(Boolean))];
+  };
+  const phrasePresent=(phrase,haystack)=>{
+   if(!phrase||phrase.replace(/\s/gu,'').length<3)return false;
+   return (' '+haystack+' ').includes(' '+phrase+' ');
+  };
+  const classify=(own,other)=>{
+   const ownRanges=ranges(own),otherRanges=ranges(other);
+   const otherCounts=new Map(),ownCounts=new Map();
+   const otherVariants=otherRanges.map(range=>lineVariants(other,range));
+   otherVariants.forEach(keys=>keys.forEach(key=>otherCounts.set(key,(otherCounts.get(key)||0)+1)));
+   const otherFullText=otherVariants.map(keys=>keys[0]||'').filter(Boolean).join(' ');
+   const otherCoreText=otherRanges.map(range=>{
+    const raw=other.slice(range.start,range.end).join('');
+    return normalize(stripParenthetical(raw,true));
+   }).filter(Boolean).join(' ');
+   const status=new Array(own.length).fill('changed'),lineStart=new Array(own.length).fill(0);
+   ownRanges.forEach((range,index)=>{
+    const keys=lineVariants(own,range);
+    let matched=false,duplicate=false;
+    keys.forEach(key=>{
+     const occurrence=(ownCounts.set(key,(ownCounts.get(key)||0)+1),ownCounts.get(key));
+     const available=otherCounts.get(key)||0;
+     if(occurrence<=available)matched=true;
+     else if(available>0)duplicate=true;
+    });
+    if(!matched){
+     matched=keys.some(key=>phrasePresent(key,otherFullText)||phrasePresent(key,otherCoreText));
+    }
+    const state=!keys.length?'changed':matched?'matched':duplicate?'duplicate':'changed';
     for(let i=range.start;i<range.fullEnd;i++){status[i]=state;lineStart[i]=range.start}
    });
    return{status,lineStart};
@@ -185,8 +219,8 @@ function createCompareWidget(){
      const phrase=missing.join('');
      const sourceState=otherLineState.status[startOther]||'changed';
      const wordCount=(phrase.match(/[\p{L}\p{N}]+/gu)||[]).length;
-     if(sourceState==='changed'&&wordCount>=2){
-      html+='<span class="compare-soft" title="Missing from B">'+visible(phrase)+'</span>';
+     if(sourceState==='changed'&&wordCount>=1){
+      html+='<span class="compare-missing-marker" title="Present in A but missing from B">−</span>';
      }
     }
    }
