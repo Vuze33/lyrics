@@ -133,7 +133,7 @@ async function run(){
   appendExtra(renderAlbums(activeSearch.albums,[]));
   secondaryProgress('Preparing matched album edition scans…');
   let bookletSession=session;
-  let bookletHeading=null,bookletGrid=null,bookletTotal=0;
+  let bookletHeading=null,bookletGrid=null,bookletTotal=0,bookletScanTargetCount=0;
   const displayedBookletKeys=new Set();
   const pendingBookletImages=[];
   const pendingBookletImageKeys=new Set();
@@ -210,6 +210,8 @@ async function run(){
      bookletGrid=E('div','grid');bookletSlot.appendChild(bookletGrid);
     }
     bookletGrid.appendChild(bookletCard(item));added++;
+    const artworkType=String(item.artType||'Booklet');
+    if(artworkType.split(/\s*\+\s*/).includes('Booklet'))bookletScanTargetCount++;
    });
    if(added){
     bookletTotal+=added;
@@ -249,10 +251,10 @@ async function run(){
    secondaryProgress(initial
     ?'Checking matched album editions for booklet and liner scans…'
     :'Checking more matched album editions for booklet and liner scans…');
-   const result=await caaScan(releaseRows,[],0,Math.max(1,maxNewImages),initial?5:3);
+   // Liner images are collected too, but must not satisfy the 20-booklet discovery target.
+   const result=await caaScan(releaseRows,[],0,0,initial?5:3);
    assertSearchActive(bookletSession||session);
-   appendBookletItems(result.items||[]);
-   queueOverflowBooklets(result.overflowItems||[]);
+   queueOverflowBooklets([...(result.items||[]),...(result.overflowItems||[])]);
    return true;
   };
   const loadNextMatchedRecordingBatch=async()=>{
@@ -263,25 +265,24 @@ async function run(){
    return true;
   };
   const continueBookletDiscovery=async(maxNewImages=20,initial=false)=>{
-   const startingTotal=bookletTotal;
-   const targetTotal=startingTotal+maxNewImages;
-   if(pendingBookletImages.length){
-    const firstPage=pendingBookletImages.splice(0,maxNewImages);
-    firstPage.forEach(item=>pendingBookletImageKeys.delete(String(item.key||item.url||'')));
-    appendBookletItems(firstPage);
-   }
+   const targetTotal=bookletScanTargetCount+maxNewImages;
+   let pageRemaining=maxNewImages;
+   const flushPendingImages=()=>{
+    if(pageRemaining<=0||!pendingBookletImages.length)return;
+    const page=pendingBookletImages.splice(0,pageRemaining);
+    page.forEach(item=>pendingBookletImageKeys.delete(String(item.key||item.url||'')));
+    const added=appendBookletItems(page);
+    pageRemaining=Math.max(0,pageRemaining-added);
+   };
+   flushPendingImages();
    let safety=0;
-   while(bookletTotal<targetTotal&&safety++<200){
+   while(bookletScanTargetCount<targetTotal&&safety++<200){
     assertSearchActive(bookletSession||session);
     const groups=getMatchedBookletGroups();
     if(groups.length){
-     const remaining=targetTotal-bookletTotal;
+     const remaining=targetTotal-bookletScanTargetCount;
      await scanNewMatchedBookletGroups(remaining,initial);
-     if(pendingBookletImages.length&&bookletTotal<targetTotal){
-      const nextPage=pendingBookletImages.splice(0,targetTotal-bookletTotal);
-      nextPage.forEach(item=>pendingBookletImageKeys.delete(String(item.key||item.url||'')));
-      appendBookletItems(nextPage);
-     }
+     flushPendingImages();
      continue;
     }
     if(!(await loadNextMatchedRecordingBatch()))break;
