@@ -210,8 +210,6 @@ async function run(){
      bookletGrid=E('div','grid');bookletSlot.appendChild(bookletGrid);
     }
     bookletGrid.appendChild(bookletCard(item));added++;
-    const artworkType=String(item.artType||'Booklet');
-    if(artworkType.split(/\s*\+\s*/).includes('Booklet'))bookletScanTargetCount++;
    });
    if(added){
     bookletTotal+=added;
@@ -224,6 +222,8 @@ async function run(){
    (items||[]).forEach(item=>{
     const key=String(item.key||item.url||'').trim();
     if(!key||displayedBookletKeys.has(key)||pendingBookletImageKeys.has(key))return;
+    const artworkType=String(item.artType||'Booklet');
+    if(artworkType.split(/\s*\+\s*/).includes('Booklet'))bookletScanTargetCount++;
     pendingBookletImageKeys.add(key);
     pendingBookletImages.push(item);
    });
