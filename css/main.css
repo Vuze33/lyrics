@@ -67,3 +67,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 #cacheVersion:hover{text-decoration:underline;text-decoration-style:dotted;opacity:1}
 #cacheVersion:focus-visible{outline:1px dotted var(--accent);outline-offset:3px}
 @media(max-width:700px){.compare-legend-note{flex-basis:100%}#cacheVersion{font-size:9px}}
+
+.compare-confusables{margin-top:10px;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--card)}
+.compare-confusable-items{padding:7px 10px;max-height:220px;overflow:auto}
+.compare-confusable-item{display:flex;align-items:flex-start;gap:9px;padding:6px 0;border-bottom:1px solid var(--line);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.compare-confusable-item:last-child{border-bottom:0}
+.compare-confusable-char{display:inline-grid;place-items:center;min-width:25px;padding:1px 5px;border:1px solid var(--warn);border-radius:4px;color:var(--warn);font-size:14px;font-weight:700}
