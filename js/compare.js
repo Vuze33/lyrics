@@ -376,6 +376,10 @@ function createCompareWidget(){
    list.appendChild(row);
   });
  }
+ function refreshConfusables(){
+  renderConfusables();
+ }
+
  function compare(){
   const a=split(inputA.value),b=split(inputB.value);
   if(!inputA.value&&!inputB.value){
@@ -415,13 +419,14 @@ function createCompareWidget(){
   }
   setTimeout(()=>{button.textContent='Copy compared texts'},1800);
  }
- const onInput=()=>{hasCompared=false;copyButton.disabled=true;count()};
+ const onInput=()=>{hasCompared=false;copyButton.disabled=true;count();refreshConfusables()};
  inputA.addEventListener('input',onInput);inputB.addEventListener('input',onInput);
  q('[data-action="compare"]').addEventListener('click',compare);
  q('[data-action="clear"]').addEventListener('click',clear);
  q('[data-action="copy"]').addEventListener('click',copy);
  widget.querySelectorAll('[data-option]').forEach(el=>el.addEventListener('change',()=>{if(hasCompared||inputA.value||inputB.value)compare()}));
  count();
+ refreshConfusables();
  return widget;
 }
 $('#compareMount').appendChild(createCompareWidget());
