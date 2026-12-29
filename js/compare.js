@@ -349,7 +349,7 @@ function createCompareWidget(){
   for(const [side,value] of [['A',inputA.value],['B',inputB.value]]){
    let line=1,column=1;
    for(const char of value){
-    const latin=cyrillicLookalikes.get(char);
+    const latin=cyrillicLookalikes.get(char.toLowerCase());
     if(latin){
      found.push({side,char,latin,code:char.codePointAt(0).toString(16).toUpperCase().padStart(4,'0'),line,column});
     }
