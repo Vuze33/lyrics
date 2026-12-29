@@ -408,7 +408,7 @@ function createCompareWidget(){
   q('[data-diff-count="b"]').textContent=added?added+' added':'';
  }
  function clear(){
-  inputA.value='';inputB.value='';count();compare();
+  inputA.value='';inputB.value='';count();compare();refreshConfusables();
   stats.textContent='';
  }
  async function copy(){
