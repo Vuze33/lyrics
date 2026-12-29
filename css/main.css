@@ -31,6 +31,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 .compare-controls{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:11px 0}
 .compare-controls button{padding:7px 10px;font-size:12px}
 .compare-controls button.compare-primary{background:#1DB954;border-color:#1DB954;color:#fff}
+.compare-controls button.compare-alphabet{border-color:var(--accent);color:var(--accent);font-weight:700}
 .compare-option{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);margin:2px 5px}
 .compare-option input{accent-color:#1DB954}
 .compare-summary{font-size:12px;color:var(--muted);margin:5px 0 8px}
