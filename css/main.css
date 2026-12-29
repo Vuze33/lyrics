@@ -31,7 +31,6 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 .compare-controls{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:11px 0}
 .compare-controls button{padding:7px 10px;font-size:12px}
 .compare-controls button.compare-primary{background:#1DB954;border-color:#1DB954;color:#fff}
-.compare-controls button.compare-alphabet{border-color:var(--accent);color:var(--accent);font-weight:700}
 .compare-option{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);margin:2px 5px}
 .compare-option input{accent-color:#1DB954}
 .compare-summary{font-size:12px;color:var(--muted);margin:5px 0 8px}
@@ -70,7 +69,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,SFMo
 @media(max-width:700px){.compare-legend-note{flex-basis:100%}#cacheVersion{font-size:9px}}
 
 .compare-confusables{margin-top:10px;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--card)}
-.compare-confusable-items{padding:7px 10px;max-height:220px;overflow:auto}
-.compare-confusable-item{display:flex;align-items:flex-start;gap:9px;padding:6px 0;border-bottom:1px solid var(--line);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
-.compare-confusable-item:last-child{border-bottom:0}
-.compare-confusable-char{display:inline-grid;place-items:center;min-width:25px;padding:1px 5px;border:1px solid var(--warn);border-radius:4px;color:var(--warn);font-size:14px;font-weight:700}
+.compare-confusable-items{padding:9px;}
+.compare-alphabet-preview-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.compare-alphabet-preview-panel{min-width:0;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--bg)}
+.compare-alphabet-preview-title{padding:7px 9px;border-bottom:1px solid var(--line);font-size:12px;font-weight:700}
+.compare-alphabet-preview-text{padding:10px;min-height:52px;max-height:360px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card)}
+.compare-alphabet-highlight{background:#ffe58a;color:#594300;border-radius:2px;padding:0 1px;font-weight:800;box-shadow:0 0 0 1px rgba(89,67,0,.16)}
+@media(prefers-color-scheme:dark){.compare-alphabet-highlight{background:#66521b;color:#fff1b8;box-shadow:0 0 0 1px rgba(255,241,184,.2)}}
+@media(max-width:700px){.compare-alphabet-preview-grid{grid-template-columns:1fr}}
