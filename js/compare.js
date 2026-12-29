@@ -93,8 +93,14 @@ function createCompareWidget(){
    return rows;
   };
   const leftLines=lineRanges(a),rightLines=lineRanges(b);
+  const isBlankLine=line=>{
+   const text=line.join('').replace(/(?:\\r\\n|\\r|\\n)$/u,'');
+   return /^\\s*$/u.test(text);
+  };
+  const meaningfulLeft=leftLines.filter(line=>!isBlankLine(line));
+  const meaningfulRight=rightLines.filter(line=>!isBlankLine(line));
   const lineKey=line=>line.map(tokenKey).join('');
-  const lineOps=myersDiff(leftLines,rightLines,lineKey,240);
+  const lineOps=myersDiff(meaningfulLeft,meaningfulRight,lineKey,240);
   if(!lineOps)return fallback();
   const output=[];
   const appendCharDiff=(left,right)=>{
@@ -106,19 +112,33 @@ function createCompareWidget(){
    if(ops)output.push(...ops);
    else output.push(...left.map(token=>({t:'del',s:token})),...right.map(token=>({t:'add',s:token})));
   };
+  let leftIndex=0,rightIndex=0;
+  const appendBlankLines=side=>{
+   const lines=side==='a'?leftLines:rightLines;
+   let index=side==='a'?leftIndex:rightIndex;
+   while(index<lines.length&&isBlankLine(lines[index])){
+    const type=side==='a'?'skipA':'skipB';
+    lines[index].forEach(token=>output.push({t:type,s:token}));
+    index++;
+   }
+   if(side==='a')leftIndex=index;else rightIndex=index;
+  };
   for(let i=0;i<lineOps.length;){
    if(lineOps[i].t==='eq'){
+    appendBlankLines('a');appendBlankLines('b');
     appendCharDiff(lineOps[i].a,lineOps[i].b);
-    i++;continue;
+    leftIndex++;rightIndex++;i++;continue;
    }
+   appendBlankLines('a');appendBlankLines('b');
    const deleted=[],added=[];
    while(i<lineOps.length&&lineOps[i].t!=='eq'){
     const op=lineOps[i++];
-    if(op.t==='del')deleted.push(...op.s);
-    else added.push(...op.s);
+    if(op.t==='del'){deleted.push(...op.s);leftIndex++}
+    else{added.push(...op.s);rightIndex++}
    }
    appendCharDiff(deleted,added);
   }
+  appendBlankLines('a');appendBlankLines('b');
   return output;
  }
  function esc(text){return String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -206,6 +226,10 @@ function createCompareWidget(){
    const op=ops[i++];
    if(op.t==='eq'){
     html+=visible(isA?op.a:op.b);cursor++;otherCursor++;
+   }else if(op.t==='skipA'){
+    if(isA){html+=visible(op.s);cursor++}else otherCursor++;
+   }else if(op.t==='skipB'){
+    if(!isA){html+=visible(op.s);cursor++}else otherCursor++;
    }else if((isA&&op.t==='del')||(!isA&&op.t==='add')){
     const state=lineState.status[cursor]||'changed';
     const line=lineState.lineStart[cursor]??cursor;cursor++;
@@ -279,8 +303,14 @@ function createCompareWidget(){
    if(ops[i].t==='eq'){
     posA=advance(posA,ops[i].a);posB=advance(posB,ops[i].b);cursorA++;cursorB++;i++;continue;
    }
+   if(ops[i].t==='skipA'){
+    posA=advance(posA,ops[i].s);cursorA++;i++;continue;
+   }
+   if(ops[i].t==='skipB'){
+    posB=advance(posB,ops[i].s);cursorB++;i++;continue;
+   }
    const startA={...posA},startB={...posB},del=[],add=[],delSoft=[],addSoft=[];
-   while(i<ops.length&&ops[i].t!=='eq'){
+   while(i<ops.length&&ops[i].t!=='eq'&&ops[i].t!=='skipA'&&ops[i].t!=='skipB'){
     const op=ops[i++];
     if(op.t==='del'){
      const state=lineStates.a.status[cursorA]||'changed';cursorA++;
@@ -333,7 +363,7 @@ function createCompareWidget(){
   let text='';
   for(const op of ops){
    if(op.t==='eq')text+=side==='a'?op.a:op.b;
-   else if((side==='a'&&op.t==='del')||(side==='b'&&op.t==='add'))text+=op.s;
+   else if((side==='a'&&op.t==='del')||(side==='b'&&op.t==='add')||(side==='a'&&op.t==='skipA')||(side==='b'&&op.t==='skipB'))text+=op.s;
   }
   return text;
  }
