@@ -10,7 +10,7 @@ function createCompareWidget(){
    '</div>'+
    '<div class="compare-controls">'+
     '<button type="button" class="compare-primary" data-action="compare">Compare</button>'+
-    '<button type="button" class="compare-alphabet" data-action="alphabet">Check Alphabet</button>'+
+    '<button type="button" class="compare-primary" data-action="alphabet">Check Alphabet</button>'+
     '<button type="button" data-action="copy">Copy compared texts</button>'+
     '<button type="button" data-action="clear">Clear</button>'+
     '<label class="compare-option"><input type="checkbox" data-option="space"> Ignore whitespace</label>'+
@@ -346,36 +346,32 @@ function createCompareWidget(){
   const root=q('[data-confusables]');
   const list=root.querySelector('.compare-confusable-items');
   list.replaceChildren();
-  const found=[];
-  for(const [side,value] of [['A',inputA.value],['B',inputB.value]]){
-   let line=1,column=1;
+  let total=0;
+  const sides=[['A',inputA.value],['B',inputB.value]];
+  sides.forEach(([side,value])=>{
+   const panel=E('section','compare-alphabet-preview-panel');
+   const body=E('div','compare-alphabet-preview-text');
+   let line=1,column=1,sideCount=0,rendered='';
    for(const char of value){
     const latin=cyrillicLookalikes.get(char.toLowerCase());
     if(latin){
-     found.push({side,char,latin,code:char.codePointAt(0).toString(16).toUpperCase().padStart(4,'0'),line,column});
-    }
+     const code=char.codePointAt(0).toString(16).toUpperCase().padStart(4,'0');
+     const title='Cyrillic U+'+code+' → Latin '+JSON.stringify(latin)+' · line '+line+', column '+column;
+     rendered+='<mark class="compare-alphabet-highlight" title="'+esc(title)+'">'+esc(char)+'</mark>';
+     sideCount++;total++;
+    }else rendered+=esc(char);
     if(char==='\n'){line++;column=1}else column++;
    }
-  }
-  root.querySelector('.compare-change-head').textContent='Cyrillic look-alike characters · '+found.length+' found';
-  if(!found.length){
-   list.appendChild(E('span','empty','No visually similar Cyrillic characters found in either text.'));
-   return;
-  }
-  const grouped=new Map();
-  found.forEach(item=>{
-   const key=item.side+'|'+item.char;
-   if(!grouped.has(key))grouped.set(key,{...item,count:0,positions:[]});
-   const group=grouped.get(key);group.count++;group.positions.push('line '+item.line+', column '+item.column);
+   const heading=E('div','compare-alphabet-preview-title','Lyrics '+side+' · '+sideCount+' found');
+   if(value)body.innerHTML=rendered;
+   else body.appendChild(E('span','empty','No text provided.'));
+   panel.append(heading,body);
+   list.appendChild(panel);
   });
-  grouped.forEach(item=>{
-   const row=E('div','compare-confusable-item');
-   const character=E('code','compare-confusable-char',item.char);
-   const detail=E('span');
-   detail.textContent='Cyrillic U+'+item.code+' → Latin "'+item.latin+'" · '+item.side+' · '+item.count+' occurrence(s) · '+item.positions.join('; ');
-   row.append(character,detail);
-   list.appendChild(row);
-  });
+  root.querySelector('.compare-change-head').textContent='Cyrillic look-alike characters · '+total+' found';
+  if(!inputA.value&&!inputB.value){
+   list.replaceChildren(E('span','empty','Paste lyrics and press Check Alphabet to scan for Cyrillic look-alike characters.'));
+  }
  }
  function refreshConfusables(){
   const root=q('[data-confusables]');
