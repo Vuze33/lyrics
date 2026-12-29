@@ -10,6 +10,7 @@ function createCompareWidget(){
    '</div>'+
    '<div class="compare-controls">'+
     '<button type="button" class="compare-primary" data-action="compare">Compare</button>'+
+    '<button type="button" class="compare-alphabet" data-action="alphabet">Check Alphabet</button>'+
     '<button type="button" data-action="copy">Copy compared texts</button>'+
     '<button type="button" data-action="clear">Clear</button>'+
     '<label class="compare-option"><input type="checkbox" data-option="space"> Ignore whitespace</label>'+
@@ -17,7 +18,7 @@ function createCompareWidget(){
     '<label class="compare-option"><input type="checkbox" data-option="marks"> Show whitespace marks</label>'+
    '</div>'+
    '<div class="compare-summary" data-stats></div>'+
-   '<div class="compare-confusables" data-confusables aria-live="polite"><div class="compare-change-head">Cyrillic look-alike characters</div><div class="compare-confusable-items"><span class="empty">Run Compare to check for visually similar Cyrillic characters.</span></div></div>'+
+   '<div class="compare-confusables" data-confusables aria-live="polite"><div class="compare-change-head">Alphabet check</div><div class="compare-confusable-items"><span class="empty">Paste lyrics and press Check Alphabet to scan for Cyrillic look-alike characters.</span></div></div>'+
    '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span><i class="compare-swatch" style="background:#fff3d6"></i>Extra repeat</span><span class="compare-legend-note"><span>Whitespace symbols appear when enabled.</span><button id="cacheVersion" type="button" aria-label="Asset cache version" title="Click to copy cache version"></button></span></div>'+
    '<div class="compare-diff-grid">'+
     '<section class="compare-diff-panel"><div class="compare-diff-title">A — original <span class="compare-diff-count" data-diff-count="a"></span></div><div class="compare-output" data-output="a"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
@@ -377,6 +378,11 @@ function createCompareWidget(){
   });
  }
  function refreshConfusables(){
+  const root=q('[data-confusables]');
+  root.querySelector('.compare-change-head').textContent='Alphabet check';
+  root.querySelector('.compare-confusable-items').innerHTML='<span class="empty">Text changed. Press Check Alphabet to scan again.</span>';
+ }
+ function checkAlphabet(){
   renderConfusables();
  }
 
@@ -387,12 +393,10 @@ function createCompareWidget(){
    outputA.innerHTML=outputB.innerHTML='<span class="empty">Paste both lyrics and press Compare.</span>';
    changeItems.innerHTML='<span class="empty">Differences will appear here.</span>';
    q('[data-change-total]').textContent='';stats.textContent='';
-   renderConfusables();
    q('[data-diff-count="a"]').textContent='';q('[data-diff-count="b"]').textContent='';
    return;
   }
   lastOps=makeDiff(a,b);hasCompared=true;copyButton.disabled=false;
-  renderConfusables();
   const lineStates=buildLineStates(a,b);
   const ra=renderSide(lastOps,'a',lineStates.a,lineStates.b),rb=renderSide(lastOps,'b',lineStates.b,lineStates.a);
   outputA.innerHTML=ra.html||'<span class="empty">(empty)</span>';
@@ -422,6 +426,7 @@ function createCompareWidget(){
  const onInput=()=>{hasCompared=false;copyButton.disabled=true;count();refreshConfusables()};
  inputA.addEventListener('input',onInput);inputB.addEventListener('input',onInput);
  q('[data-action="compare"]').addEventListener('click',compare);
+ q('[data-action="alphabet"]').addEventListener('click',checkAlphabet);
  q('[data-action="clear"]').addEventListener('click',clear);
  q('[data-action="copy"]').addEventListener('click',copy);
  widget.querySelectorAll('[data-option]').forEach(el=>el.addEventListener('change',()=>{if(hasCompared||inputA.value||inputB.value)compare()}));
