@@ -99,46 +99,64 @@ function createCompareWidget(){
   };
   const meaningfulLeft=leftLines.filter(line=>!isBlankLine(line));
   const meaningfulRight=rightLines.filter(line=>!isBlankLine(line));
+  const collectBlankLines=lines=>{
+   const map=new Map();let boundary=0;
+   lines.forEach(line=>{
+    if(isBlankLine(line)){
+     if(!map.has(boundary))map.set(boundary,[]);
+     map.get(boundary).push(line);
+    }else boundary++;
+   });
+   return map;
+  };
+  const blankA=collectBlankLines(leftLines),blankB=collectBlankLines(rightLines);
   const lineKey=line=>line.map(tokenKey).join('');
   const lineOps=myersDiff(meaningfulLeft,meaningfulRight,lineKey,240);
   if(!lineOps)return fallback();
-  const output=[];
+  const core=[];
   const appendCharDiff=(left,right)=>{
    if(left.length+right.length>900){
-    output.push(...left.map(token=>({t:'del',s:token})),...right.map(token=>({t:'add',s:token})));
+    core.push(...left.map(token=>({t:'del',s:token})),...right.map(token=>({t:'add',s:token})));
     return;
    }
    const ops=myersDiff(left,right,tokenKey,360);
-   if(ops)output.push(...ops);
-   else output.push(...left.map(token=>({t:'del',s:token})),...right.map(token=>({t:'add',s:token})));
-  };
-  let leftIndex=0,rightIndex=0;
-  const appendBlankLines=side=>{
-   const lines=side==='a'?leftLines:rightLines;
-   let index=side==='a'?leftIndex:rightIndex;
-   while(index<lines.length&&isBlankLine(lines[index])){
-    const type=side==='a'?'skipA':'skipB';
-    lines[index].forEach(token=>output.push({t:type,s:token}));
-    index++;
-   }
-   if(side==='a')leftIndex=index;else rightIndex=index;
+   if(ops)core.push(...ops);
+   else core.push(...left.map(token=>({t:'del',s:token})),...right.map(token=>({t:'add',s:token})));
   };
   for(let i=0;i<lineOps.length;){
    if(lineOps[i].t==='eq'){
-    appendBlankLines('a');appendBlankLines('b');
     appendCharDiff(lineOps[i].a,lineOps[i].b);
-    leftIndex++;rightIndex++;i++;continue;
+    i++;continue;
    }
-   appendBlankLines('a');appendBlankLines('b');
    const deleted=[],added=[];
    while(i<lineOps.length&&lineOps[i].t!=='eq'){
     const op=lineOps[i++];
-    if(op.t==='del'){deleted.push(...op.s);leftIndex++}
-    else{added.push(...op.s);rightIndex++}
+    if(op.t==='del')deleted.push(...op.s);
+    else added.push(...op.s);
    }
    appendCharDiff(deleted,added);
   }
-  appendBlankLines('a');appendBlankLines('b');
+  const output=[];
+  let leftLine=0,rightLine=0;
+  const isLineBreak=token=>token==='\\n'||token==='\\r'||token==='\\r\\n';
+  const appendBlankRows=(side,boundary)=>{
+   const map=side==='a'?blankA:blankB;
+   const rows=map.get(boundary)||[];
+   rows.forEach(row=>row.forEach(token=>output.push({t:side==='a'?'skipA':'skipB',s:token})));
+   map.delete(boundary);
+  };
+  appendBlankRows('a',0);appendBlankRows('b',0);
+  core.forEach(op=>{
+   output.push(op);
+   if(op.t==='eq'){
+    if(isLineBreak(op.a)){leftLine++;appendBlankRows('a',leftLine)}
+    if(isLineBreak(op.b)){rightLine++;appendBlankRows('b',rightLine)}
+   }else if(op.t==='del'&&isLineBreak(op.s)){
+    leftLine++;appendBlankRows('a',leftLine);
+   }else if(op.t==='add'&&isLineBreak(op.s)){
+    rightLine++;appendBlankRows('b',rightLine);
+   }
+  });
   return output;
  }
  function esc(text){return String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
