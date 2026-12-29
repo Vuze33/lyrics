@@ -94,8 +94,8 @@ function createCompareWidget(){
   };
   const leftLines=lineRanges(a),rightLines=lineRanges(b);
   const isBlankLine=line=>{
-   const text=line.join('').replace(/(?:\\r\\n|\\r|\\n)$/u,'');
-   return /^\\s*$/u.test(text);
+   const text=line.join('').replace(/(?:\r\n|\r|\n)$/u,'');
+   return /^\s*$/u.test(text);
   };
   const meaningfulLeft=leftLines.filter(line=>!isBlankLine(line));
   const meaningfulRight=rightLines.filter(line=>!isBlankLine(line));
@@ -138,7 +138,7 @@ function createCompareWidget(){
   }
   const output=[];
   let leftLine=0,rightLine=0;
-  const isLineBreak=token=>token==='\\n'||token==='\\r'||token==='\\r\\n';
+  const isLineBreak=token=>token==='\n'||token==='\r'||token==='\r\n';
   const appendBlankRows=(side,boundary)=>{
    const map=side==='a'?blankA:blankB;
    const rows=map.get(boundary)||[];
