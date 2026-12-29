@@ -346,6 +346,7 @@ function createCompareWidget(){
   const root=q('[data-confusables]');
   const list=root.querySelector('.compare-confusable-items');
   list.replaceChildren();
+  list.classList.add('compare-alphabet-preview-grid');
   let total=0;
   const sides=[['A',inputA.value],['B',inputB.value]];
   sides.forEach(([side,value])=>{
@@ -370,12 +371,14 @@ function createCompareWidget(){
   });
   root.querySelector('.compare-change-head').textContent='Cyrillic look-alike characters · '+total+' found';
   if(!inputA.value&&!inputB.value){
+   list.classList.remove('compare-alphabet-preview-grid');
    list.replaceChildren(E('span','empty','Paste lyrics and press Check Alphabet to scan for Cyrillic look-alike characters.'));
   }
  }
  function refreshConfusables(){
   const root=q('[data-confusables]');
   root.querySelector('.compare-change-head').textContent='Alphabet check';
+  root.querySelector('.compare-confusable-items').classList.remove('compare-alphabet-preview-grid');
   root.querySelector('.compare-confusable-items').innerHTML='<span class="empty">Text changed. Press Check Alphabet to scan again.</span>';
  }
  function checkAlphabet(){
