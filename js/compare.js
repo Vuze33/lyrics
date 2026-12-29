@@ -17,6 +17,7 @@ function createCompareWidget(){
     '<label class="compare-option"><input type="checkbox" data-option="marks"> Show whitespace marks</label>'+
    '</div>'+
    '<div class="compare-summary" data-stats></div>'+
+   '<div class="compare-confusables" data-confusables aria-live="polite"><div class="compare-change-head">Cyrillic look-alike characters</div><div class="compare-confusable-items"><span class="empty">Run Compare to check for visually similar Cyrillic characters.</span></div></div>'+
    '<div class="compare-legend"><span><i class="compare-swatch" style="background:#fde2e0"></i>Removed from A</span><span><i class="compare-swatch" style="background:#d9f7df"></i>Added in B</span><span><i class="compare-swatch" style="background:#fff3d6"></i>Extra repeat</span><span class="compare-legend-note"><span>Whitespace symbols appear when enabled.</span><button id="cacheVersion" type="button" aria-label="Asset cache version" title="Click to copy cache version"></button></span></div>'+
    '<div class="compare-diff-grid">'+
     '<section class="compare-diff-panel"><div class="compare-diff-title">A — original <span class="compare-diff-count" data-diff-count="a"></span></div><div class="compare-output" data-output="a"><span class="empty">Paste both lyrics and press Compare.</span></div></section>'+
@@ -335,6 +336,46 @@ function createCompareWidget(){
   }
   return text;
  }
+ const cyrillicLookalikes=new Map([
+  ['а','a'],['е','e'],['о','o'],['р','p'],['с','c'],['у','y'],['х','x'],
+  ['к','k'],['м','m'],['т','t'],['в','b'],['н','h'],['і','i'],['ј','j'],
+  ['ѕ','s'],['ԁ','d'],['ԛ','q'],['һ','h'],['ӏ','l']
+ ]);
+ function renderConfusables(){
+  const root=q('[data-confusables]');
+  const list=root.querySelector('.compare-confusable-items');
+  list.replaceChildren();
+  const found=[];
+  for(const [side,value] of [['A',inputA.value],['B',inputB.value]]){
+   let line=1,column=1;
+   for(const char of value){
+    const latin=cyrillicLookalikes.get(char);
+    if(latin){
+     found.push({side,char,latin,code:char.codePointAt(0).toString(16).toUpperCase().padStart(4,'0'),line,column});
+    }
+    if(char==='\n'){line++;column=1}else column++;
+   }
+  }
+  root.querySelector('.compare-change-head').textContent='Cyrillic look-alike characters · '+found.length+' found';
+  if(!found.length){
+   list.appendChild(E('span','empty','No visually similar Cyrillic characters found in either text.'));
+   return;
+  }
+  const grouped=new Map();
+  found.forEach(item=>{
+   const key=item.side+'|'+item.char;
+   if(!grouped.has(key))grouped.set(key,{...item,count:0,positions:[]});
+   const group=grouped.get(key);group.count++;group.positions.push('line '+item.line+', column '+item.column);
+  });
+  grouped.forEach(item=>{
+   const row=E('div','compare-confusable-item');
+   const character=E('code','compare-confusable-char',item.char);
+   const detail=E('span');
+   detail.textContent='Cyrillic U+'+item.code+' → Latin "'+item.latin+'" · '+item.side+' · '+item.count+' occurrence(s) · '+item.positions.join('; ');
+   row.append(character,detail);
+   list.appendChild(row);
+  });
+ }
  function compare(){
   const a=split(inputA.value),b=split(inputB.value);
   if(!inputA.value&&!inputB.value){
@@ -342,10 +383,12 @@ function createCompareWidget(){
    outputA.innerHTML=outputB.innerHTML='<span class="empty">Paste both lyrics and press Compare.</span>';
    changeItems.innerHTML='<span class="empty">Differences will appear here.</span>';
    q('[data-change-total]').textContent='';stats.textContent='';
+   renderConfusables();
    q('[data-diff-count="a"]').textContent='';q('[data-diff-count="b"]').textContent='';
    return;
   }
   lastOps=makeDiff(a,b);hasCompared=true;copyButton.disabled=false;
+  renderConfusables();
   const lineStates=buildLineStates(a,b);
   const ra=renderSide(lastOps,'a',lineStates.a,lineStates.b),rb=renderSide(lastOps,'b',lineStates.b,lineStates.a);
   outputA.innerHTML=ra.html||'<span class="empty">(empty)</span>';
