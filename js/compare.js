@@ -40,8 +40,13 @@ function createCompareWidget(){
   q('[data-count="b"]').textContent=split(inputB.value).length.toLocaleString()+' characters';
  }
  function tokenKey(token){
-  let value=String(token).replace(/[’‘ʼ＇]/gu,"'").toLowerCase();
-  if(q('[data-option="space"]').checked&&/^\s+$/u.test(value))return '\u0000IGNORED_SPACE';
+  let value=String(token).normalize('NFKC').replace(/[’‘ʼ＇]/gu,"'").toLowerCase();
+  if(/^\s+$/u.test(value)){
+   if(q('[data-option="space"]').checked)return '\u0000IGNORED_SPACE';
+   // Treat a visual line wrap and a normal word separator as equivalent.
+   // The number of whitespace characters is still compared.
+   if(value===' '||value==='\n'||value==='\r'||value==='\r\n')return '\u0000LINE_LAYOUT';
+  }
   if(q('[data-option="punct"]').checked&&/^\p{P}+$/u.test(value))return '\u0000IGNORED_PUNCT';
   return value;
  }
@@ -171,74 +176,96 @@ function createCompareWidget(){
   return esc(token);
  }
  function buildLineStates(a,b){
-  const ranges=tokens=>{
-   const out=[];let start=0;
-   for(let i=0;i<tokens.length;i++){
-    if(tokens[i]==='\n'||tokens[i]==='\r'||tokens[i]==='\r\n'){
-     out.push({start,end:i,fullEnd:i+1});start=i+1;
+  // Match words across the complete lyric, not line by line. This prevents
+  // merged lines, moved ad-libs and parenthetical vocals from colouring
+  // otherwise identical text as a full-line mismatch.
+  const extractWords=tokens=>{
+   const words=[];let start=-1,key='';
+   for(let i=0;i<=tokens.length;i++){
+    const token=i<tokens.length?tokens[i]:'';
+    if(i<tokens.length&&/[\p{L}\p{N}\p{M}]/u.test(token)){
+     if(start<0)start=i;
+     key+=token;
+    }else if(start>=0){
+     words.push({start,end:i,key:key.normalize('NFKC').toLowerCase()});
+     start=-1;key='';
     }
    }
-   if(start<tokens.length||!out.length)out.push({start,end:tokens.length,fullEnd:tokens.length});
-   return out;
+   return words;
   };
-  const stripParenthetical=(value,removeContents)=>{
-   const chars=Array.from(String(value||''));
-   if(!removeContents)return chars.filter(char=>char!=='('&&char!==')').join('');
-   let depth=0,result='';
-   chars.forEach(char=>{
-    if(char==='('){depth++;return}
-    if(char===')'&&depth>0){depth--;return}
-    if(depth===0&&char!==')')result+=char;
-   });
-   return result;
+  const lineStarts=tokens=>{
+   const starts=new Array(tokens.length).fill(0);let current=0;
+   for(let i=0;i<tokens.length;i++){
+    starts[i]=current;
+    if(tokens[i]==='\n'||tokens[i]==='\r'||tokens[i]==='\r\n')current=i+1;
+   }
+   return starts;
   };
-  // Ignore punctuation only while detecting lines that are the same text
-  // split or joined differently. The actual diff still reports punctuation.
-  const normalize=value=>String(value||'').normalize('NFKC')
-   .replace(/[’‘ʼ＇]/gu,"'")
-   .toLowerCase()
-   .replace(/\p{P}+/gu,' ')
-   .replace(/\s+/gu,' ')
-   .trim();
-  const lineVariants=(tokens,range)=>{
-   const raw=tokens.slice(range.start,range.end).join('');
-   const full=normalize(stripParenthetical(raw,false));
-   const core=normalize(stripParenthetical(raw,true));
-   return [...new Set([full,core].filter(Boolean))];
+  const wordsA=extractWords(a),wordsB=extractWords(b);
+  const statusA=new Array(a.length).fill('changed');
+  const statusB=new Array(b.length).fill('changed');
+  const startsA=lineStarts(a),startsB=lineStarts(b);
+  const countWords=words=>{
+   const counts=new Map();
+   words.forEach(word=>counts.set(word.key,(counts.get(word.key)||0)+1));
+   return counts;
   };
-  const phrasePresent=(phrase,haystack)=>{
-   if(!phrase||phrase.replace(/\s/gu,'').length<3)return false;
-   return (' '+haystack+' ').includes(' '+phrase+' ');
+  const countsA=countWords(wordsA),countsB=countWords(wordsB);
+  const markWord=(status,word,state)=>{
+   for(let i=word.start;i<word.end;i++)status[i]=state;
   };
-  const classify=(own,other)=>{
-   const ownRanges=ranges(own),otherRanges=ranges(other);
-   const otherCounts=new Map(),ownCounts=new Map();
-   const otherVariants=otherRanges.map(range=>lineVariants(other,range));
-   otherVariants.forEach(keys=>keys.forEach(key=>otherCounts.set(key,(otherCounts.get(key)||0)+1)));
-   const otherFullText=otherVariants.map(keys=>keys[0]||'').filter(Boolean).join(' ');
-   const otherCoreText=otherRanges.map(range=>{
-    const raw=other.slice(range.start,range.end).join('');
-    return normalize(stripParenthetical(raw,true));
-   }).filter(Boolean).join(' ');
-   const status=new Array(own.length).fill('changed'),lineStart=new Array(own.length).fill(0);
-   ownRanges.forEach((range,index)=>{
-    const keys=lineVariants(own,range);
-    let matched=false,duplicate=false;
-    keys.forEach(key=>{
-     const occurrence=(ownCounts.set(key,(ownCounts.get(key)||0)+1),ownCounts.get(key));
-     const available=otherCounts.get(key)||0;
-     if(occurrence<=available)matched=true;
-     else if(available>0)duplicate=true;
-    });
-    if(!matched){
-     matched=keys.some(key=>phrasePresent(key,otherFullText)||phrasePresent(key,otherCoreText));
+  const wordOps=myersDiff(
+   wordsA,wordsB,word=>word.key,
+   Math.min(wordsA.length+wordsB.length,1200)
+  );
+  if(wordOps){
+   wordOps.forEach(op=>{
+    if(op.t==='eq'){
+     markWord(statusA,op.a,'matched');
+     markWord(statusB,op.b,'matched');
+    }else if(op.t==='del'){
+     markWord(statusA,op.s,countsB.has(op.s.key)?'duplicate':'changed');
+    }else{
+     markWord(statusB,op.s,countsA.has(op.s.key)?'duplicate':'changed');
     }
-    const state=!keys.length?'changed':matched?'matched':duplicate?'duplicate':'changed';
-    for(let i=range.start;i<range.fullEnd;i++){status[i]=state;lineStart[i]=range.start}
    });
-   return{status,lineStart};
+  }else{
+   // Safe fallback for unusually large edits: match identical word occurrences
+   // by their text, even when their order or line placement has changed.
+   const available=new Map();
+   wordsB.forEach(word=>{
+    if(!available.has(word.key))available.set(word.key,[]);
+    available.get(word.key).push(word);
+   });
+   wordsA.forEach(word=>{
+    const candidates=available.get(word.key);
+    if(candidates&&candidates.length){
+     const other=candidates.shift();
+     markWord(statusA,word,'matched');
+     markWord(statusB,other,'matched');
+    }
+   });
+   wordsA.forEach(word=>{
+    if(!statusA.slice(word.start,word.end).includes('matched')&&countsB.has(word.key))
+     markWord(statusA,word,'duplicate');
+   });
+   wordsB.forEach(word=>{
+    if(!statusB.slice(word.start,word.end).includes('matched')&&countsA.has(word.key))
+     markWord(statusB,word,'duplicate');
+   });
+  }
+  // Line breaks are layout, not lyric content. Actual spaces between words
+  // remain comparable, including missing or duplicated spaces.
+  a.forEach((token,i)=>{
+   if(token==='\n'||token==='\r'||token==='\r\n')statusA[i]='matched';
+  });
+  b.forEach((token,i)=>{
+   if(token==='\n'||token==='\r'||token==='\r\n')statusB[i]='matched';
+  });
+  return{
+   a:{status:statusA,lineStart:startsA},
+   b:{status:statusB,lineStart:startsB}
   };
-  return{a:classify(a,b),b:classify(b,a)};
  }
  function renderSide(ops,side,lineState,otherLineState){
   let html='',marked=0;const softLines=new Set();let cursor=0,otherCursor=0;
