@@ -192,9 +192,12 @@ function createCompareWidget(){
    });
    return result;
   };
+  // Ignore punctuation only while detecting lines that are the same text
+  // split or joined differently. The actual diff still reports punctuation.
   const normalize=value=>String(value||'').normalize('NFKC')
    .replace(/[’‘ʼ＇]/gu,"'")
    .toLowerCase()
+   .replace(/\p{P}+/gu,' ')
    .replace(/\s+/gu,' ')
    .trim();
   const lineVariants=(tokens,range)=>{
@@ -251,8 +254,8 @@ function createCompareWidget(){
    }else if((isA&&op.t==='del')||(!isA&&op.t==='add')){
     const state=lineState.status[cursor]||'changed';
     const line=lineState.lineStart[cursor]??cursor;cursor++;
-    if(state==='matched'){html+=visible(op.s);continue}
-    if(state==='duplicate'){
+    if(state==='matched'&&!/\p{P}/u.test(op.s)){html+=visible(op.s);continue}
+    if(state==='duplicate'&&!/\p{P}/u.test(op.s)){
      html+='<span class="compare-soft">'+visible(op.s)+'</span>';softLines.add(line);continue;
     }
     html+='<span class="'+(isA?'compare-removed':'compare-added')+'">'+visible(op.s)+'</span>';marked++;
@@ -332,14 +335,14 @@ function createCompareWidget(){
     const op=ops[i++];
     if(op.t==='del'){
      const state=lineStates.a.status[cursorA]||'changed';cursorA++;
-     if(state==='matched')ignoredMoved++;
-     else if(state==='duplicate')delSoft.push(op.s);
+     if(state==='matched'&&!/\p{P}/u.test(op.s))ignoredMoved++;
+     else if(state==='duplicate'&&!/\p{P}/u.test(op.s))delSoft.push(op.s);
      else del.push(op.s);
      posA=advance(posA,op.s);
     }else{
      const state=lineStates.b.status[cursorB]||'changed';cursorB++;
-     if(state==='matched')ignoredMoved++;
-     else if(state==='duplicate')addSoft.push(op.s);
+     if(state==='matched'&&!/\p{P}/u.test(op.s))ignoredMoved++;
+     else if(state==='duplicate'&&!/\p{P}/u.test(op.s))addSoft.push(op.s);
      else add.push(op.s);
      posB=advance(posB,op.s);
     }
