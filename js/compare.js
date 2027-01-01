@@ -228,9 +228,11 @@ function createCompareWidget(){
      markWord(statusA,op.a,'matched');
      markWord(statusB,op.b,'matched');
     }else if(op.t==='del'){
-     markWord(statusA,op.s,countsB.has(op.s.key)?'duplicate':'changed');
+     // Yellow is reserved for an excess occurrence on this side.
+     // A word merely existing on the other side is not enough.
+     markWord(statusA,op.s,(countsA.get(op.s.key)||0)>(countsB.get(op.s.key)||0)?'duplicate':'changed');
     }else{
-     markWord(statusB,op.s,countsA.has(op.s.key)?'duplicate':'changed');
+     markWord(statusB,op.s,(countsB.get(op.s.key)||0)>(countsA.get(op.s.key)||0)?'duplicate':'changed');
     }
    });
   }else{
@@ -250,11 +252,13 @@ function createCompareWidget(){
     }
    });
    wordsA.forEach(word=>{
-    if(!statusA.slice(word.start,word.end).includes('matched')&&countsB.has(word.key))
+    if(!statusA.slice(word.start,word.end).includes('matched')&&
+       (countsA.get(word.key)||0)>(countsB.get(word.key)||0))
      markWord(statusA,word,'duplicate');
    });
    wordsB.forEach(word=>{
-    if(!statusB.slice(word.start,word.end).includes('matched')&&countsA.has(word.key))
+    if(!statusB.slice(word.start,word.end).includes('matched')&&
+       (countsB.get(word.key)||0)>(countsA.get(word.key)||0))
      markWord(statusB,word,'duplicate');
    });
   }
