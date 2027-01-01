@@ -180,15 +180,19 @@ function createCompareWidget(){
   // merged lines, moved ad-libs and parenthetical vocals from colouring
   // otherwise identical text as a full-line mismatch.
   const extractWords=tokens=>{
-   const words=[];let start=-1,key='';
+   const words=[];let start=-1,key='',depth=0,wordParenthetical=false;
    for(let i=0;i<=tokens.length;i++){
     const token=i<tokens.length?tokens[i]:'';
-    if(i<tokens.length&&/[\p{L}\p{N}\p{M}]/u.test(token)){
-     if(start<0)start=i;
+    if(token==='('||token===')'||i===tokens.length||!/[\p{L}\p{N}\p{M}]/u.test(token)){
+     if(start>=0){
+      words.push({start,end:i,key:key.normalize('NFKC').toLowerCase(),parenthetical:wordParenthetical});
+      start=-1;key='';
+     }
+     if(token==='(')depth++;
+     else if(token===')'&&depth>0)depth--;
+    }else{
+     if(start<0){start=i;wordParenthetical=depth>0;}
      key+=token;
-    }else if(start>=0){
-     words.push({start,end:i,key:key.normalize('NFKC').toLowerCase()});
-     start=-1;key='';
     }
    }
    return words;
@@ -254,6 +258,24 @@ function createCompareWidget(){
      markWord(statusB,word,'duplicate');
    });
   }
+  // Parenthetical ad-libs can move when separate lines are consolidated.
+  // If the same parenthetical word exists on both sides, keep it matched.
+  const availableAdlibs=new Map();
+  wordsB.forEach(word=>{
+   if(word.parenthetical&&statusB[word.start]!=='matched'){
+    if(!availableAdlibs.has(word.key))availableAdlibs.set(word.key,[]);
+    availableAdlibs.get(word.key).push(word);
+   }
+  });
+  wordsA.forEach(word=>{
+   if(!word.parenthetical||statusA[word.start]==='matched')return;
+   const candidates=availableAdlibs.get(word.key);
+   if(candidates&&candidates.length){
+    const other=candidates.shift();
+    markWord(statusA,word,'matched');
+    markWord(statusB,other,'matched');
+   }
+  });
   // Line breaks are layout, not lyric content. Actual spaces between words
   // remain comparable, including missing or duplicated spaces.
   a.forEach((token,i)=>{
